@@ -3,23 +3,31 @@
 namespace App\Services\Reports;
 
 use App\Support\People\PersonName;
+use App\Services\Sedes\SedeContext;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 class ReportQueryService
 {
+    public function __construct(private readonly SedeContext $sedeContext) {}
+
     public function deliveries(array $filters)
     {
-        return DB::table('entrega_detalle')
-            ->join('entregas', 'entregas.entrega_id', '=', 'entrega_detalle.entrega_id')
+        return $this->sedeContext->scope(DB::table('entregas'), 'entregas.sede_id')
+            ->join('entrega_detalle', 'entrega_detalle.entrega_id', '=', 'entregas.entrega_id')
             ->join('pacientes', 'pacientes.rut', '=', 'entregas.paciente_rut')
             ->join('productos', 'productos.producto_id', '=', 'entrega_detalle.producto_id')
             ->leftJoin('unidades_medida as base_units', 'base_units.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
             ->join('lotes', 'lotes.lote_id', '=', 'entrega_detalle.lote_id')
             ->join('usuarios', 'usuarios.rut', '=', 'entregas.usuario_rut')
             ->where('entregas.estado', 'CONFIRMADA')
+            ->when(isset($filters['sede_id']), fn ($query) => $query->where('entregas.sede_id', $filters['sede_id']))
             ->when(isset($filters['desde']), fn ($query) => $query->where('entregas.fecha_hora', '>=', $filters['desde']))
             ->when(isset($filters['hasta']), fn ($query) => $query->where('entregas.fecha_hora', '<', Carbon::parse($filters['hasta'])->addDay()->toDateString()))
+            ->when($filters['buscar_producto'] ?? null, fn ($query, $search) => $query->where(function ($q) use ($search) {
+                $q->where('productos.nombre', 'like', '%'.$search.'%')->orWhere('productos.numero_serie', 'like', '%'.$search.'%');
+            }))
+            ->when($filters['buscar_lote'] ?? null, fn ($query, $search) => $query->where('lotes.numero_lote', 'like', '%'.$search.'%'))
             ->when($filters['buscar_entrega'] ?? null, function ($query, string $search) {
                 $term = '%'.$search.'%';
                 $query->where(function ($query) use ($term, $search) {
@@ -46,19 +54,24 @@ class ReportQueryService
             ]);
     }
 
-    public function inventory()
+    public function inventory(array $filters = [])
     {
-        return DB::table('inventario')
-            ->join('lotes', 'lotes.lote_id', '=', 'inventario.lote_id')
-            ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
+        return $this->sedeContext->scope(DB::table('productos'), 'productos.sede_id')
+            ->join('lotes', 'lotes.producto_id', '=', 'productos.producto_id')
+            ->join('inventario', 'inventario.lote_id', '=', 'lotes.lote_id')
             ->join('categorias_producto', 'categorias_producto.categoria_id', '=', 'productos.categoria_id')
             ->leftJoin('unidades_medida as base_units', 'base_units.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
             ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id')
+            ->whereColumn('ubicaciones.sede_id', 'productos.sede_id')
             ->leftJoin('stock_minimos_ubicacion', function ($join) {
                 $join->on('stock_minimos_ubicacion.producto_id', '=', 'lotes.producto_id')
                     ->on('stock_minimos_ubicacion.ubicacion_id', '=', 'inventario.ubicacion_id');
             })
             ->where('inventario.cantidad', '>', 0)
+            ->when($filters['buscar_producto'] ?? null, fn ($query, $search) => $query->where(function ($q) use ($search) {
+                $q->where('productos.nombre', 'like', '%'.$search.'%')->orWhere('productos.numero_serie', 'like', '%'.$search.'%');
+            }))
+            ->when($filters['buscar_lote'] ?? null, fn ($query, $search) => $query->where('lotes.numero_lote', 'like', '%'.$search.'%'))
             ->orderBy('inventario.inventario_id')
             ->select([
                 'inventario.inventario_id',
@@ -75,17 +88,22 @@ class ReportQueryService
             ]);
     }
 
-    public function expiring()
+    public function expiring(array $filters = [])
     {
-        return DB::table('inventario')
-            ->join('lotes', 'lotes.lote_id', '=', 'inventario.lote_id')
-            ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
+        return $this->sedeContext->scope(DB::table('productos'), 'productos.sede_id')
+            ->join('lotes', 'lotes.producto_id', '=', 'productos.producto_id')
+            ->join('inventario', 'inventario.lote_id', '=', 'lotes.lote_id')
             ->leftJoin('unidades_medida as base_units', 'base_units.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
             ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id')
+            ->whereColumn('ubicaciones.sede_id', 'productos.sede_id')
             ->where('productos.activo', true)
             ->where('lotes.estado', 'ACTIVO')
             ->where('inventario.cantidad', '>', 0)
-            ->whereDate('lotes.fecha_vencimiento', '<=', now()->addDays(30)->toDateString())
+            ->where('lotes.fecha_vencimiento', '<=', now()->addDays(30)->toDateString())
+            ->when($filters['buscar_producto'] ?? null, fn ($query, $search) => $query->where(function ($q) use ($search) {
+                $q->where('productos.nombre', 'like', '%'.$search.'%')->orWhere('productos.numero_serie', 'like', '%'.$search.'%');
+            }))
+            ->when($filters['buscar_lote'] ?? null, fn ($query, $search) => $query->where('lotes.numero_lote', 'like', '%'.$search.'%'))
             ->orderBy('lotes.fecha_vencimiento')
             ->orderBy('inventario.inventario_id')
             ->select([
@@ -102,13 +120,17 @@ class ReportQueryService
 
     public function movements(array $filters)
     {
-        return DB::table('movimientos_inventario')
+        return $this->sedeContext->scope(DB::table('movimientos_inventario'), 'movimientos_inventario.sede_id')
             ->join('lotes', 'lotes.lote_id', '=', 'movimientos_inventario.lote_id')
             ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
             ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'movimientos_inventario.ubicacion_id')
             ->join('usuarios', 'usuarios.rut', '=', 'movimientos_inventario.usuario_rut')
-            ->when(isset($filters['desde']), fn ($query) => $query->whereDate('movimientos_inventario.fecha_hora', '>=', $filters['desde']))
-            ->when(isset($filters['hasta']), fn ($query) => $query->whereDate('movimientos_inventario.fecha_hora', '<=', $filters['hasta']))
+            ->when(isset($filters['desde']), fn ($query) => $query->where('movimientos_inventario.fecha_hora', '>=', $filters['desde']))
+            ->when(isset($filters['hasta']), fn ($query) => $query->where('movimientos_inventario.fecha_hora', '<', Carbon::parse($filters['hasta'])->addDay()->toDateString()))
+            ->when($filters['buscar_producto'] ?? null, fn ($query, $search) => $query->where(function ($q) use ($search) {
+                $q->where('productos.nombre', 'like', '%'.$search.'%')->orWhere('productos.numero_serie', 'like', '%'.$search.'%');
+            }))
+            ->when($filters['buscar_lote'] ?? null, fn ($query, $search) => $query->where('lotes.numero_lote', 'like', '%'.$search.'%'))
             ->when($filters['tipo_movimiento'] ?? null, fn ($query, $type) => $query->where('movimientos_inventario.tipo_movimiento', $type))
             ->when($filters['buscar_movimiento'] ?? null, function ($query, string $search) {
                 $term = '%'.$search.'%';
@@ -151,7 +173,7 @@ class ReportQueryService
 
     public function controlledMovements(array $filters)
     {
-        return DB::table('movimientos_controlados')
+        return $this->sedeContext->scope(DB::table('movimientos_controlados'), 'movimientos_controlados.sede_id')
             ->join('productos', 'productos.producto_id', '=', 'movimientos_controlados.producto_id')
             ->leftJoin('unidades_medida as base_units', 'base_units.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
             ->join('lotes', 'lotes.lote_id', '=', 'movimientos_controlados.lote_id')
@@ -159,6 +181,10 @@ class ReportQueryService
             ->leftJoin('usuarios as authorizer', 'authorizer.rut', '=', 'movimientos_controlados.usuario_autoriza_rut')
             ->when(isset($filters['desde']), fn ($query) => $query->where('movimientos_controlados.fecha_hora', '>=', $filters['desde']))
             ->when(isset($filters['hasta']), fn ($query) => $query->where('movimientos_controlados.fecha_hora', '<', Carbon::parse($filters['hasta'])->addDay()->toDateString()))
+            ->when($filters['buscar_producto'] ?? null, fn ($query, $search) => $query->where(function ($q) use ($search) {
+                $q->where('productos.nombre', 'like', '%'.$search.'%')->orWhere('productos.numero_serie', 'like', '%'.$search.'%');
+            }))
+            ->when($filters['buscar_lote'] ?? null, fn ($query, $search) => $query->where('lotes.numero_lote', 'like', '%'.$search.'%'))
             ->orderByDesc('movimientos_controlados.fecha_hora')->orderByDesc('movimientos_controlados.movimiento_controlado_id')
             ->select([
                 'movimientos_controlados.fecha_hora', 'productos.nombre as producto', 'productos.numero_serie as codigo_producto',
@@ -172,13 +198,13 @@ class ReportQueryService
 
     public function kardex(array $filters)
     {
-        return DB::table('kardex_inventario')
+        return $this->sedeContext->scope(DB::table('kardex_inventario'), 'kardex_inventario.sede_id')
             ->join('lotes', 'lotes.lote_id', '=', 'kardex_inventario.lote_id')
             ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
             ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'kardex_inventario.ubicacion_id')
             ->leftJoin('usuarios', 'usuarios.rut', '=', 'kardex_inventario.usuario_rut')
-            ->when(isset($filters['desde']), fn ($query) => $query->whereDate('kardex_inventario.fecha_hora', '>=', $filters['desde']))
-            ->when(isset($filters['hasta']), fn ($query) => $query->whereDate('kardex_inventario.fecha_hora', '<=', $filters['hasta']))
+            ->when(isset($filters['desde']), fn ($query) => $query->where('kardex_inventario.fecha_hora', '>=', $filters['desde']))
+            ->when(isset($filters['hasta']), fn ($query) => $query->where('kardex_inventario.fecha_hora', '<', Carbon::parse($filters['hasta'])->addDay()->toDateString()))
             ->when($filters['buscar_kardex'] ?? null, function ($query, string $search) {
                 $term = '%'.$search.'%';
                 $query->where(function ($searchQuery) use ($term) {
@@ -190,6 +216,10 @@ class ReportQueryService
                         ->orWhere('kardex_inventario.motivo', 'like', $term);
                 });
             })
+            ->when($filters['buscar_producto'] ?? null, fn ($query, $search) => $query->where(function ($q) use ($search) {
+                $q->where('productos.nombre', 'like', '%'.$search.'%')->orWhere('productos.numero_serie', 'like', '%'.$search.'%');
+            }))
+            ->when($filters['buscar_lote'] ?? null, fn ($query, $search) => $query->where('lotes.numero_lote', 'like', '%'.$search.'%'))
             ->orderByDesc('kardex_inventario.fecha_hora')
             ->orderByDesc('kardex_inventario.kardex_id')
             ->select([

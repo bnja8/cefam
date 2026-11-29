@@ -5,6 +5,7 @@ namespace App\Http\Requests\Inventory;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
+use App\Services\Sedes\SedeContext;
 
 class SaveProductRequest extends InventoryRequest
 {
@@ -51,8 +52,8 @@ class SaveProductRequest extends InventoryRequest
 
         if ($this->input('tipo_producto') === 'MEDICAMENTO') {
             $unitId = $this->input('contenido_envase_unidad_id');
-        } elseif ($productId = $this->route('productId')) {
-            $unitId = DB::table('productos')->where('producto_id', $productId)->value('unidad_base_inventario_id');
+        } elseif ($productId = $this->productId()) {
+            $unitId = app(SedeContext::class)->scope(DB::table('productos'))->where('producto_id', $productId)->value('unidad_base_inventario_id');
         } else {
             $unitId = DB::table('unidades_medida')->where('codigo', 'unidad')->value('unidad_medida_id');
         }
@@ -65,20 +66,23 @@ class SaveProductRequest extends InventoryRequest
     // Define las reglas para crear o actualizar un producto.
     public function rules(): array
     {
-        $productId = $this->route('productId');
-        $productCodeRule = Rule::unique('productos', 'numero_serie');
-        $barcodeRule = Rule::unique('productos_codigo_barra', 'codigo_barra');
+        $productId = $this->productId();
+        $sedeId = app(SedeContext::class)->writeSedeId();
+        $productCodeRule = Rule::unique('productos', 'numero_serie')->where('sede_id', $sedeId);
+        $barcodeRule = Rule::unique('productos_codigo_barra', 'codigo_barra')->where('sede_id', $sedeId);
 
         if ($productId) {
             $productCodeRule->ignore($productId, 'producto_id');
             $barcodeValue = $this->input('codigo_barra');
             $barcodeId = is_string($barcodeValue) && $barcodeValue !== ''
                 ? DB::table('productos_codigo_barra')
+                    ->where('sede_id', $sedeId)
                     ->where('producto_id', $productId)
                     ->where('codigo_barra', $barcodeValue)
                     ->value('codigo_barra_id')
                 : null;
             $barcodeId ??= DB::table('productos_codigo_barra')
+                ->where('sede_id', $sedeId)
                 ->where('producto_id', $productId)
                 ->where('activo', true)
                 ->value('codigo_barra_id');
@@ -93,7 +97,7 @@ class SaveProductRequest extends InventoryRequest
             'presentaciones_comerciales_present' => ['sometimes', 'boolean'],
             'presentaciones_comerciales' => ['sometimes', 'array', 'max:20'],
             'presentaciones_comerciales.*' => ['required', 'string', 'max:150', 'distinct:ignore_case'],
-            'categoria_id' => ['required', 'integer', 'exists:categorias_producto,categoria_id'],
+            'categoria_id' => ['required', 'integer', Rule::exists('categorias_producto', 'categoria_id')->where('sede_id', $sedeId)],
             'descripcion' => ['nullable', 'string'],
             'codigo_barra' => ['nullable', 'string', 'max:100', $barcodeRule],
             'tipo_producto' => ['required', Rule::in(['MEDICAMENTO', 'INSUMO_CLINICO', 'DISPOSITIVO_MEDICO'])],
@@ -112,7 +116,7 @@ class SaveProductRequest extends InventoryRequest
                 'exclude_unless:tipo_producto,MEDICAMENTO',
                 'required',
                 'string',
-                Rule::in(['ORAL', 'TOPICA', 'INTRAVENOSA', 'INTRAMUSCULAR', 'SUBCUTANEA', 'INHALATORIA', 'OFTALMICA', 'OTICA', 'RECTAL', 'VAGINAL', 'NASAL', 'TRANSDERMICA', 'BUCAL', 'SUBLINGUAL']),
+                Rule::in(array_keys(config('pharmacy.administration_routes'))),
             ],
             'principios_activos' => ['exclude_unless:tipo_producto,MEDICAMENTO', 'required', 'array', 'min:1'],
             'principios_activos.*.nombre' => ['required', 'string', 'max:150', 'distinct:ignore_case'],
@@ -235,5 +239,18 @@ class SaveProductRequest extends InventoryRequest
                 }
             },
         ];
+    }
+
+    private function productId(): ?int
+    {
+        $publicId = $this->route('productPublicId');
+        if (! is_string($publicId) || $publicId === '') {
+            return null;
+        }
+
+        $productId = app(SedeContext::class)->scope(DB::table('productos'), 'productos.sede_id')
+            ->where('public_id', $publicId)->value('producto_id');
+
+        return $productId === null ? null : (int) $productId;
     }
 }

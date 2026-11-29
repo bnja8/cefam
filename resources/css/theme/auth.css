@@ -2,3 +2,5 @@
 .login-page { background: linear-gradient(135deg,#edf4f8,#f3f6f8 55%,#eef7f7); }
 .login-card { border-color: var(--border); border-radius: var(--radius-card); box-shadow: 0 12px 32px rgba(15,50,70,.08); }
 .login-brand .sidebar-logo-icon { width: 42px; height: 42px; }
+.login-card .login-cooldown { margin: -5px 0 0; color: var(--muted); text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
+.login-card [data-login-submit]:disabled { color: #526b7b; background: #edf2f5; border-color: #cbd5dc; box-shadow: none; }

@@ -5,15 +5,17 @@
     .dashboard-analytics-grid { grid-template-columns: minmax(0,1.35fr) minmax(260px,.9fr); }
     .dashboard-secondary-charts { grid-template-columns: 1fr; }
     .patient-filter-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .site-filter-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .site-filter-grid .form-actions { grid-column: 1 / -1; justify-self: end; }
     .prescription-detail-row {
         grid-template-columns: repeat(5,minmax(0,1fr)) 38px;
         grid-template-areas:
-            "product product dose dose remove"
-            "duration duration frequency frequency ."
-            "quantity quantity quantity sos sos"
-            "instructions instructions instructions instructions .";
+            "product product dose dose . remove"
+            "duration duration frequency frequency quantity quantity"
+            "instructions instructions instructions instructions instructions .";
     }
     .prescription-detail-row.dispensation-prescription-row {
+        grid-template-columns: repeat(5,minmax(0,1fr)) 38px;
         grid-template-areas:
             "prescription-heading prescription-heading prescription-heading prescription-heading prescription-heading prescription-heading"
             "product product dose dose remove"
@@ -28,6 +30,17 @@
             "quantity period-start period-end";
     }
     .unidosis-detail-row { grid-template-columns: minmax(0, 2fr) minmax(145px, 1fr) minmax(125px, .9fr) 38px; }
+    .supply-receipt-row .receipt-issue-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+
+@media (min-width: 761px) and (max-width: 1120px) {
+    .supply-detail-row.request-row {
+        grid-template-columns: repeat(4,minmax(0,1fr)) 38px;
+        grid-template-areas:
+            "product product product remove ."
+            "quantity target minimum-life location .";
+    }
+    .supply-detail-row.request-row .detail-remove { align-self: start; margin-top: 0; }
 }
 
 @media (max-width: 760px) {
@@ -42,7 +55,13 @@
     .page-title h1, .page-title h2 { font-size: 20px; }
     .inventory-toolbar { align-items: stretch; flex-direction: column; gap: 10px; }
     .inventory-search { width: 100%; max-width: none; }
+    .form-grid[data-live-search],
+    .filters-form { grid-template-columns: minmax(0,1fr); }
+    .form-grid[data-live-search] .form-actions,
+    .filters-form .form-actions { grid-column: 1 / -1; justify-self: stretch; }
     .patient-filter-grid { grid-template-columns: minmax(0,1fr); padding: 14px; }
+    .site-filter-grid { grid-template-columns: minmax(0,1fr); }
+    .site-filter-grid .form-actions { grid-column: 1 / -1; justify-self: stretch; }
     .patient-filter-actions { flex-wrap: wrap; }
     .chart-card-header { padding-right: 15px; padding-left: 15px; }
     .chart-card-body { padding-right: 15px; padding-left: 15px; }
@@ -57,6 +76,8 @@
     .sidebar-toggle-btn, .icon-btn { min-width: 40px; min-height: 40px; }
     .prescription-treatment-header { align-items: flex-start; flex-wrap: wrap; }
     .prescription-treatment-toggle { width: 100%; margin-left: 50px; white-space: normal; }
+    .prescription-treatment-fields { grid-template-columns: minmax(0,1fr); }
+    .prescription-treatment-load-button { justify-self: start; white-space: normal; }
     .prescription-verification-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
     .dispensation-context-header { flex-direction: column; }
     .dispensation-authorized-person-picker { grid-template-columns: minmax(0,1fr); }
@@ -78,6 +99,14 @@
     .detail-row:not(.prescription-detail-row):not(.supply-detail-row) {
         grid-template-columns: repeat(2,minmax(0,1fr));
     }
+    .detail-row.treatment-medicine-row:not(.prescription-detail-row):not(.supply-detail-row) {
+        grid-template-columns: repeat(2,minmax(0,1fr)) 38px;
+        grid-template-areas:
+            "product product remove"
+            "dose route ."
+            "frequency start ."
+            "end instructions instructions";
+    }
     .detail-row.program-quota-row {
         grid-template-columns: repeat(2,minmax(0,1fr));
         grid-template-areas:
@@ -86,7 +115,11 @@
             "period-end remove";
     }
     .detail-row.unidosis-detail-row { grid-template-columns: repeat(2,minmax(0,1fr)); }
-    .program-quota-row .detail-remove { justify-self: end; }
+    .supply-receipt-row .receipt-main-fields > * { flex-basis: calc(50% - 6px); }
+    .supply-receipt-row .receipt-main-fields .receipt-field-product { flex-basis: 100%; }
+    .supply-receipt-row .receipt-issue-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .program-quota-row .detail-remove,
+    .treatment-medicine-row .detail-remove { justify-self: end; margin-top: 0; }
     .prescription-detail-row {
         grid-template-columns: repeat(2,minmax(0,1fr)) 38px;
         grid-template-areas:
@@ -94,11 +127,11 @@
             "dose dose ."
             "duration frequency ."
             "quantity quantity ."
-            "sos sos ."
             "instructions instructions ."
             "remove remove remove";
     }
     .prescription-detail-row.dispensation-prescription-row {
+        grid-template-columns: repeat(2,minmax(0,1fr)) 38px;
         grid-template-areas:
             "prescription-heading prescription-heading prescription-heading"
             "product product ."
@@ -128,7 +161,6 @@
             "duration"
             "frequency"
             "quantity"
-            "sos"
             "instructions"
             "remove";
     }
@@ -156,7 +188,20 @@
             "remove";
     }
     .detail-row.unidosis-detail-row { grid-template-columns: minmax(0,1fr); }
+    .supply-receipt-row .receipt-main-fields > * { flex-basis: 100%; }
+    .supply-receipt-row .receipt-issue-fields { grid-template-columns: minmax(0,1fr); }
     .unidosis-detail-row .detail-remove { justify-self: end; margin-top: 0; }
+    .detail-row.treatment-medicine-row:not(.prescription-detail-row):not(.supply-detail-row) {
+        grid-template-columns: minmax(0,1fr) 38px;
+        grid-template-areas:
+            "product remove"
+            "dose ."
+            "route ."
+            "frequency ."
+            "start ."
+            "end ."
+            "instructions instructions";
+    }
 }
 
 @media (min-width: 761px) and (max-width: 1280px) {
@@ -165,7 +210,14 @@
 }
 
 @media (max-width: 760px) {
-    .supply-detail-row.request-row { grid-template-columns: minmax(0,1fr) minmax(0,1fr) 36px; }
+    .supply-detail-row.request-row {
+        grid-template-columns: repeat(2,minmax(0,1fr)) 38px;
+        grid-template-areas:
+            "product product remove"
+            "quantity target ."
+            "minimum-life location .";
+    }
+    .supply-detail-row.request-row .detail-remove { align-self: start; justify-self: end; margin-top: 0; }
     .supply-detail-row.shipment-row { grid-template-columns: repeat(2,minmax(0,1fr)); }
     .supply-detail-row.shipment-row .form-span { grid-column: 1 / -1; }
     .supply-detail-row.shipment-row .detail-remove { grid-column: 2; grid-row: 4; justify-self: end; margin-top: 0; }

@@ -6,13 +6,17 @@ use App\Rules\FourDigitDate;
 use App\Services\Audit\AuditLogger;
 use App\Services\Inventory\FefoInventoryAllocator;
 use App\Services\Alerts\StockAlertService;
+use App\Services\Records\RecordAccessService;
+use App\Services\Sedes\SedeContext;
 use App\Support\Inventory\InventoryQuantitySnapshot;
 use App\Support\People\PersonName;
+use App\Support\Prescriptions\MedicationFrequency;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class CartPreparationAction
@@ -21,51 +25,114 @@ class CartPreparationAction
         Request $request,
         AuditLogger $audit,
         FefoInventoryAllocator $allocator,
-        StockAlertService $alerts
+        StockAlertService $alerts,
+        RecordAccessService $recordAccess
     ): RedirectResponse|JsonResponse {
+        $sedeContext = app(SedeContext::class);
+        $sedeId = $sedeContext->writeSedeId();
+        $requestedDetails = $request->input('detalles', []);
+        if (is_array($requestedDetails)) {
+            $request->merge([
+                'detalles' => array_values(array_filter(
+                    $requestedDetails,
+                    fn ($detail) => is_array($detail) && filter_var($detail['incluir'] ?? false, FILTER_VALIDATE_BOOLEAN)
+                )),
+            ]);
+        }
         $data = $request->validate([
             'tratamiento_id' => ['required', 'integer', 'exists:tratamientos,tratamiento_id'],
+            'receta_id' => ['required', 'integer', 'exists:recetas,receta_id'],
             'fecha_preparacion' => ['required', 'bail', new FourDigitDate(), 'after_or_equal:today'],
             'periodo' => ['required', 'string', 'max:50'],
             'detalles' => ['required', 'array', 'min:1', 'max:30'],
-            'detalles.*.producto_id' => ['required', 'integer', 'distinct', 'exists:productos,producto_id,activo,1'],
+            'detalles.*.incluir' => ['required', 'accepted'],
+            'detalles.*.receta_detalle_id' => ['required', 'integer', 'distinct', 'exists:receta_detalle,receta_detalle_id'],
             'detalles.*.cantidad' => ['required', 'numeric', 'decimal:0,2', 'gt:0'],
-            'detalles.*.horario' => ['nullable', 'date_format:H:i'],
         ]);
 
-        $treatment = DB::table('tratamientos')
+        $prescription = DB::table('recetas')
+            ->join('tratamientos', 'tratamientos.tratamiento_id', '=', 'recetas.tratamiento_id')
             ->join('pacientes', 'pacientes.rut', '=', 'tratamientos.paciente_rut')
-            ->where('tratamientos.tratamiento_id', $data['tratamiento_id'])
-            ->where('tratamientos.activo', true)
+            ->where('recetas.receta_id', $data['receta_id'])
+            ->where('recetas.tratamiento_id', $data['tratamiento_id'])
+            ->where('recetas.sede_id', $sedeId)
+            ->where('tratamientos.sede_id', $sedeId)
+            ->where('recetas.estado', 'VIGENTE')
+            ->whereDate('recetas.fecha_emision', '<=', $data['fecha_preparacion'])
+            ->whereDate('recetas.fecha_vencimiento', '>=', $data['fecha_preparacion'])
+            ->where('tratamientos.estado', 'ACTIVO')
+            ->whereDate('tratamientos.fecha_inicio', '<=', $data['fecha_preparacion'])
+            ->where(fn ($query) => $query->whereNull('tratamientos.fecha_termino')->orWhereDate('tratamientos.fecha_termino', '>=', $data['fecha_preparacion']))
             ->where('pacientes.activo', true)
             ->first([
+                'recetas.receta_id',
+                'recetas.numero_receta',
                 'tratamientos.tratamiento_id',
                 'tratamientos.paciente_rut',
-                'tratamientos.fecha_inicio',
-                'tratamientos.fecha_termino',
+                'tratamientos.fecha_inicio as tratamiento_fecha_inicio',
+                'tratamientos.fecha_termino as tratamiento_fecha_termino',
                 PersonName::expression('pacientes', 'paciente'),
             ]);
-        if (! $treatment
-            || $data['fecha_preparacion'] < $treatment->fecha_inicio
-            || ($treatment->fecha_termino && $data['fecha_preparacion'] > $treatment->fecha_termino)) {
-            throw ValidationException::withMessages(['tratamiento_id' => 'La fecha indicada está fuera de la vigencia del tratamiento.']);
+        if (! $prescription) {
+            throw ValidationException::withMessages([
+                'receta_id' => 'Unidosis requiere una receta vigente, vinculada a un plan activo del paciente y de la sede.',
+            ]);
         }
 
         $cart = DB::table('carros')->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'carros.ubicacion_id')
             ->where('carros.tipo_carro', 'UNIDOSIS')
+            ->where('carros.sede_id', $sedeId)
             ->first(['carros.carro_id', 'ubicaciones.ubicacion_id']);
         if (! $cart) {
-            throw ValidationException::withMessages(['tratamiento_id' => 'No hay un Carro Unidosis configurado.']);
+            throw ValidationException::withMessages(['receta_id' => 'No hay un Carro Unidosis configurado.']);
         }
 
-        $preparationId = DB::transaction(function () use ($data, $audit, $allocator, $alerts, $treatment, $cart) {
-            $lockedTreatment = DB::table('tratamientos')->where('tratamiento_id', $data['tratamiento_id'])
-                ->where('activo', true)->lockForUpdate()->first();
+        $preparationId = DB::transaction(function () use ($data, $audit, $allocator, $alerts, $prescription, $cart, $sedeId) {
+            $lockedRecipe = DB::table('recetas')
+                ->where('receta_id', $data['receta_id'])
+                ->where('tratamiento_id', $data['tratamiento_id'])
+                ->where('sede_id', $sedeId)
+                ->where('estado', 'VIGENTE')
+                ->whereDate('fecha_emision', '<=', $data['fecha_preparacion'])
+                ->whereDate('fecha_vencimiento', '>=', $data['fecha_preparacion'])
+                ->lockForUpdate()
+                ->first();
+            $lockedTreatment = $lockedRecipe ? DB::table('tratamientos')->where('tratamiento_id', $data['tratamiento_id'])
+                ->where('sede_id', $sedeId)
+                ->where('estado', 'ACTIVO')
+                ->whereDate('fecha_inicio', '<=', $data['fecha_preparacion'])
+                ->where(fn ($query) => $query->whereNull('fecha_termino')->orWhereDate('fecha_termino', '>=', $data['fecha_preparacion']))
+                ->lockForUpdate()->first() : null;
             $activePatient = $lockedTreatment && DB::table('pacientes')
                 ->where('rut', $lockedTreatment->paciente_rut)
                 ->where('activo', true)->lockForUpdate()->first(['rut']);
-            if (! $lockedTreatment || ! $activePatient) {
-                throw ValidationException::withMessages(['tratamiento_id' => 'El paciente o el tratamiento ya no está activo.']);
+            if (! $lockedRecipe || ! $lockedTreatment || ! $activePatient) {
+                throw ValidationException::withMessages(['receta_id' => 'El paciente, plan o receta ya no está activo o vigente.']);
+            }
+            $prescriptionDetails = DB::table('receta_detalle')
+                ->join('productos', 'productos.producto_id', '=', 'receta_detalle.producto_id')
+                ->where('receta_detalle.receta_id', $data['receta_id'])
+                ->whereIn('receta_detalle.receta_detalle_id', array_column($data['detalles'], 'receta_detalle_id'))
+                ->where('productos.sede_id', $sedeId)
+                ->where('productos.activo', true)
+                ->where('productos.es_controlado', false)
+                ->lockForUpdate()
+                ->get([
+                    'receta_detalle.receta_detalle_id',
+                    'receta_detalle.producto_id',
+                    'receta_detalle.cantidad_indicada',
+                    'receta_detalle.dosis',
+                    'receta_detalle.via_administracion',
+                    'receta_detalle.frecuencia',
+                    'receta_detalle.horario',
+                    'receta_detalle.indicaciones',
+                    'productos.nombre',
+                ])
+                ->keyBy('receta_detalle_id');
+            if ($prescriptionDetails->count() !== count($data['detalles'])) {
+                throw ValidationException::withMessages([
+                    'detalles' => 'Cada medicamento debe pertenecer a la receta seleccionada y estar activo y no controlado.',
+                ]);
             }
 
             $duplicate = DB::table('preparaciones_unidosis')
@@ -78,23 +145,46 @@ class CartPreparationAction
             }
 
             $preparationId = DB::table('preparaciones_unidosis')->insertGetId([
+                'public_id' => (string) Str::uuid(),
                 'tratamiento_id' => $data['tratamiento_id'],
+                'receta_id' => $data['receta_id'],
                 'carro_id' => $cart->carro_id,
                 'fecha_preparacion' => $data['fecha_preparacion'],
                 'periodo' => $data['periodo'],
                 'usuario_prepara_rut' => Auth::id(),
                 'estado' => 'PREPARANDO',
+                'sede_id' => $sedeId,
             ]);
 
-            foreach ($data['detalles'] as $detail) {
+            foreach ($data['detalles'] as $index => $detail) {
+                $prescriptionDetail = $prescriptionDetails->get($detail['receta_detalle_id']);
+                $dispensed = (float) DB::table('entrega_detalle')
+                    ->join('entregas', 'entregas.entrega_id', '=', 'entrega_detalle.entrega_id')
+                    ->where('entregas.receta_id', $data['receta_id'])
+                    ->where('entregas.estado', 'CONFIRMADA')
+                    ->where('entrega_detalle.producto_id', $prescriptionDetail->producto_id)
+                    ->sum('entrega_detalle.cantidad');
+                $prepared = (float) DB::table('preparacion_unidosis_detalle')
+                    ->join('preparaciones_unidosis', 'preparaciones_unidosis.preparacion_id', '=', 'preparacion_unidosis_detalle.preparacion_id')
+                    ->where('preparaciones_unidosis.receta_id', $data['receta_id'])
+                    ->where('preparaciones_unidosis.estado', '<>', 'ANULADA')
+                    ->where('preparacion_unidosis_detalle.receta_detalle_id', $prescriptionDetail->receta_detalle_id)
+                    ->sum('preparacion_unidosis_detalle.cantidad');
+                $remaining = max(0, (float) $prescriptionDetail->cantidad_indicada - $dispensed - $prepared);
+                if ((float) $detail['cantidad'] > $remaining + 0.00001) {
+                    throw ValidationException::withMessages([
+                        "detalles.{$index}.cantidad" => 'La cantidad supera el saldo disponible de la receta: '.$remaining.'.',
+                    ]);
+                }
                 $product = DB::table('productos')
-                    ->where('producto_id', $detail['producto_id'])
+                    ->where('producto_id', $prescriptionDetail->producto_id)
+                    ->where('sede_id', $sedeId)
                     ->where('activo', true)
                     ->where('es_controlado', false)
                     ->lockForUpdate()
                     ->first(['producto_id', 'nombre']);
                 if (! $product) {
-                    throw ValidationException::withMessages(['detalles' => 'Los medicamentos controlados deben registrarse en el libro digital, no en unidosis.']);
+                    throw ValidationException::withMessages(["detalles.{$index}.receta_detalle_id" => 'Los medicamentos controlados no se preparan en Unidosis.']);
                 }
 
                 $lots = $allocator->consume(
@@ -103,20 +193,23 @@ class CartPreparationAction
                     (float) $detail['cantidad'],
                     $data['fecha_preparacion'],
                     "Stock insuficiente en el Carro Unidosis para {$product->nombre}.",
-                    'detalles'
+                    "detalles.{$index}.cantidad"
                 );
 
                 foreach ($lots as $lot) {
                     $detailId = DB::table('preparacion_unidosis_detalle')->insertGetId([
                         'preparacion_id' => $preparationId,
+                        'receta_detalle_id' => $prescriptionDetail->receta_detalle_id,
                         'lote_id' => $lot->lote_id,
                         'cantidad' => $lot->cantidad_asignada,
-                        'horario' => $detail['horario'] ?? null,
+                        'horario' => $prescriptionDetail->horario ?: $prescriptionDetail->frecuencia,
                     ]);
                     $labelContent = implode(' | ', array_filter([
-                        'Paciente: '.$treatment->paciente,
+                        'Paciente: '.$prescription->paciente,
                         'Medicamento: '.$product->nombre,
-                        'Horario: '.($detail['horario'] ?? 'Según indicación'),
+                        'Receta: '.$prescription->numero_receta,
+                        'Dosis: '.($prescriptionDetail->dosis ?: 'Según indicación'),
+                        'Horario: '.($prescriptionDetail->horario ?: MedicationFrequency::label($prescriptionDetail->frecuencia)),
                         'Lote: '.$lot->numero_lote,
                         'Vencimiento: '.$lot->fecha_vencimiento,
                     ]));
@@ -129,12 +222,13 @@ class CartPreparationAction
                         'lote_id' => $lot->lote_id,
                         'ubicacion_id' => $cart->ubicacion_id,
                         'tipo_movimiento' => 'SALIDA',
+                        'sede_id' => $sedeId,
                         'cantidad' => $lot->cantidad_asignada,
                         ...InventoryQuantitySnapshot::forBaseQuantity((int) $product->producto_id, (float) $lot->cantidad_asignada),
                         'usuario_rut' => Auth::id(),
                         'referencia_tipo' => 'PREPARACION_UNIDOSIS',
                         'referencia_id' => $preparationId,
-                        'observacion' => 'Preparación unidosis para '.$treatment->paciente,
+                        'observacion' => 'Preparación unidosis para '.$prescription->paciente.' según receta '.$prescription->numero_receta,
                     ]);
                     $alerts->check($lot->lote_id, $lot->ubicacion_id);
                     $alerts->checkForReplenishment($product->producto_id, (string) Auth::id());
@@ -143,6 +237,7 @@ class CartPreparationAction
 
             $audit->record('PREPARACION_UNIDOSIS', 'preparaciones_unidosis', $preparationId, 'EXITOSO', [
                 'tratamiento_id' => $data['tratamiento_id'],
+                'receta_id' => $data['receta_id'],
                 'fecha_preparacion' => $data['fecha_preparacion'],
                 'periodo' => $data['periodo'],
             ]);
@@ -150,8 +245,23 @@ class CartPreparationAction
             return $preparationId;
         });
 
-        return ($request->routeIs('api.v1.*') || $request->expectsJson())
-            ? response()->json(['data' => ['preparacion_id' => $preparationId, 'message' => 'Preparación creada; el stock se descontó por FEFO y se generaron sus rótulos.']], 201)
-            : redirect()->route('carts.unidosis.index')->with('status', 'Preparación creada; el stock se descontó por FEFO y se generaron sus rótulos.');
+        if ($request->routeIs('api.v1.*') || $request->expectsJson()) {
+            $publicId = app(SedeContext::class)->scope(DB::table('preparaciones_unidosis'))->where('preparacion_id', $preparationId)->value('public_id');
+
+            return response()->json(['data' => [
+                'preparacion_id' => $preparationId,
+                'public_id' => $publicId,
+                'confirmation_url' => $recordAccess->signedRoute(
+                    'api.v1.carts.unidosis.confirm',
+                    'unidosis',
+                    $publicId,
+                    ['preparationPublicId' => $publicId],
+                    $request
+                ),
+                'message' => 'Preparacion creada; el stock se desconto por FEFO y se generaron los rotulos.',
+            ]], 201);
+        }
+
+        return redirect()->route('carts.unidosis.index')->with('status', 'Preparacion creada; el stock se desconto por FEFO y se generaron los rotulos.');
     }
 }

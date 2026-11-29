@@ -14,8 +14,9 @@ use Illuminate\View\View;
 
 class DeliveryOrderController extends Controller
 {
-    public function show(Request $request, int $orderId, DeliveryOrderData $orderData): View|JsonResponse
+    public function show(Request $request, string $orderPublicId, DeliveryOrderData $orderData): View|JsonResponse
     {
+        $orderId = $this->orderId($orderPublicId);
         ['order' => $order, 'details' => $details] = $orderData->forOrder($orderId);
 
         return ($request->routeIs('api.v1.*') || $request->expectsJson())
@@ -23,13 +24,15 @@ class DeliveryOrderController extends Controller
             : view('delivery-orders.show', compact('order', 'details'));
     }
 
-    public function receipt(int $orderId, DeliveryOrderData $orderData): View
+    public function receipt(string $orderPublicId, DeliveryOrderData $orderData): View
     {
+        $orderId = $this->orderId($orderPublicId);
         return view('delivery-orders.receipt', $orderData->forOrder($orderId));
     }
 
-    public function labels(Request $request, int $orderId, DeliveryOrderLabelService $labelService, AuditLogger $audit): View|JsonResponse
+    public function labels(Request $request, string $orderPublicId, DeliveryOrderLabelService $labelService, AuditLogger $audit): View|JsonResponse
     {
+        $orderId = $this->orderId($orderPublicId);
         $data = $labelService->forOrder($orderId);
         $this->recordLabelRequest($orderId, $data['details']->count(), $data['printSettings']['configured'], $audit);
 
@@ -40,11 +43,18 @@ class DeliveryOrderController extends Controller
 
     public function label(
         Request $request,
-        int $orderId,
-        int $detailId,
+        string $orderPublicId,
+        string $detailPublicId,
         DeliveryOrderLabelService $labelService,
         AuditLogger $audit
     ): View|JsonResponse {
+        $orderId = $this->orderId($orderPublicId);
+        $detailId = DB::table('entrega_detalle')
+            ->join('ordenes_entrega', 'ordenes_entrega.entrega_id', '=', 'entrega_detalle.entrega_id')
+            ->where('ordenes_entrega.orden_entrega_id', $orderId)
+            ->where('entrega_detalle.public_id', $detailPublicId)
+            ->value('entrega_detalle.entrega_detalle_id');
+        abort_unless($detailId !== null, 404);
         $data = $labelService->forOrder($orderId, $detailId);
         $this->recordLabelRequest($orderId, $data['details']->count(), $data['printSettings']['configured'], $audit);
 
@@ -74,5 +84,15 @@ class DeliveryOrderController extends Controller
             'EXITOSO',
             ['cantidad_etiquetas' => $labelCount]
         );
+    }
+
+    private function orderId(string $orderPublicId): int
+    {
+        $orderId = DB::table('ordenes_entrega')
+            ->where('public_id', $orderPublicId)
+            ->value('orden_entrega_id');
+        abort_unless($orderId !== null, 404);
+
+        return (int) $orderId;
     }
 }

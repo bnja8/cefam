@@ -4,9 +4,11 @@ namespace App\Actions\Dispensations;
 
 use App\Rules\FourDigitDate;
 use App\Services\DeliveryOrders\DeliveryOrderData;
+use App\Services\Records\RecordAccessService;
 use App\Services\Patients\PatientRecordArchiver;
 use App\Support\People\PersonName;
 use App\Support\People\Rut;
+use App\Services\Sedes\SedeContext;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -16,7 +18,12 @@ use Illuminate\View\View;
 
 class DispensationIndexAction
 {
-    public function index(Request $request, DeliveryOrderData $deliveryOrderData, PatientRecordArchiver $recordArchiver): View|JsonResponse
+    public function index(
+        Request $request,
+        DeliveryOrderData $deliveryOrderData,
+        PatientRecordArchiver $recordArchiver,
+        RecordAccessService $recordAccess
+    ): View|JsonResponse
     {
         $screen = $request->route('screen', 'create');
         if ($screen === 'create') {
@@ -34,13 +41,31 @@ class DispensationIndexAction
                 ->filter()
                 ->unique()
                 ->values();
-            $requestedOrderId = $request->query('comprobante');
-            if (is_string($requestedOrderId) && ctype_digit($requestedOrderId) && (int) $requestedOrderId > 0) {
-                $orderId = (int) $requestedOrderId;
-                $request->session()->forget('delivery_order_id');
-            } else {
-                $orderId = $request->session()->pull('delivery_order_id');
-            }
+            $orderId = $request->session()->pull('delivery_order_id');
+
+            $selectedPatientRut = old('paciente_rut') ?? $request->session()->pull('selected_dispensation_patient_rut');
+            $selectedPatient = DB::table('pacientes')
+                ->where('rut', $selectedPatientRut)
+                ->where('activo', true)
+                ->first(['rut', 'public_id', PersonName::expression('pacientes', 'nombre_completo')]);
+            $selectedPatientOptionsUrl = $selectedPatient
+                ? $recordAccess->signedRoute(
+                    'dispensations.patient-options',
+                    'pacientes',
+                    $selectedPatient->public_id,
+                    ['patientPublicId' => $selectedPatient->public_id],
+                    $request
+                )
+                : null;
+            $selectedPatientStoreUrl = $selectedPatient
+                ? $recordAccess->signedRoute(
+                    'dispensations.store',
+                    'pacientes',
+                    $selectedPatient->public_id,
+                    ['patientPublicId' => $selectedPatient->public_id],
+                    $request
+                )
+                : null;
 
             $data = [
                 'screen' => 'create',
@@ -50,10 +75,9 @@ class DispensationIndexAction
                     ->whereIn('productos.producto_id', $selectedProductIds)
                     ->get()
                     ->keyBy('producto_id'),
-                'selectedPatient' => DB::table('pacientes')
-                    ->where('rut', old('paciente_rut', $request->query('paciente_rut')))
-                    ->where('activo', true)
-                    ->first(['rut', PersonName::expression('pacientes', 'nombre_completo')]),
+                'selectedPatient' => $selectedPatient,
+                'selectedPatientOptionsUrl' => $selectedPatientOptionsUrl,
+                'selectedPatientStoreUrl' => $selectedPatientStoreUrl,
             ];
 
             return ($request->routeIs('api.v1.*') || $request->expectsJson())
@@ -84,6 +108,7 @@ class DispensationIndexAction
                 'entregas.estado',
                 'entregas.es_sos',
                 'ordenes_entrega.orden_entrega_id',
+                'ordenes_entrega.public_id as order_public_id',
                 'ordenes_entrega.numero_orden',
                 PersonName::expression('pacientes', 'paciente'),
                 'pacientes.rut',
@@ -114,23 +139,35 @@ class DispensationIndexAction
                                 ->from('entrega_detalle')
                                 ->join('productos', 'productos.producto_id', '=', 'entrega_detalle.producto_id')
                                 ->whereColumn('entrega_detalle.entrega_id', 'entregas.entrega_id')
+                                ->whereColumn('productos.sede_id', 'entregas.sede_id')
                                 ->where('productos.nombre', 'like', $term);
                         });
                 });
             })
             ->orderByDesc('entregas.fecha_hora')
-            ->paginate(15)
-            ->withQueryString();
+            ->orderByDesc('entregas.entrega_id');
+        app(SedeContext::class)->scope($deliveries, 'entregas.sede_id');
+        $deliveries = $deliveries->paginate(15)->withQueryString();
 
-        $requestedOrderId = $request->query('comprobante');
-        $orderId = is_string($requestedOrderId) && ctype_digit($requestedOrderId) && (int) $requestedOrderId > 0
-            ? (int) $requestedOrderId
-            : null;
+        $deliveries->getCollection()->each(function ($delivery) use ($request, $recordAccess): void {
+            if (! $delivery->order_public_id) {
+                return;
+            }
+
+            $delivery->receipt_url = $recordAccess->signedRoute(
+                'delivery-orders.receipt',
+                'entregas',
+                $delivery->order_public_id,
+                ['orderPublicId' => $delivery->order_public_id],
+                $request
+            );
+        });
+
         $data = [
             'screen' => 'deliveries',
             'deliveries' => $deliveries,
             'filters' => $filters,
-            'deliveryOrder' => $orderId === null ? null : $deliveryOrderData->forOrder($orderId),
+            'deliveryOrder' => null,
         ];
 
         return ($request->routeIs('api.v1.*') || $request->expectsJson())
@@ -150,12 +187,16 @@ class DispensationIndexAction
             ->select('lotes.producto_id')
             ->selectRaw('SUM(inventario.cantidad) as stock_disponible')
             ->groupBy('lotes.producto_id');
+        app(SedeContext::class)->scope($availableStock, 'ubicaciones.sede_id');
 
-        return DB::table('productos')
+        $query = DB::table('productos')
             ->leftJoinSub($availableStock, 'stock_vitrina', fn ($join) => $join
                 ->on('stock_vitrina.producto_id', '=', 'productos.producto_id'))
             ->leftJoin('unidades_medida as base_units', 'base_units.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
-            ->where('productos.activo', true)
+            ->where('productos.activo', true);
+        app(SedeContext::class)->scope($query, 'productos.sede_id');
+
+        return $query
             ->select([
                 'productos.producto_id',
                 'productos.nombre',

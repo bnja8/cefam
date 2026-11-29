@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Inventory;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class InventorySearchRequest extends FormRequest
 {
@@ -18,6 +19,8 @@ class InventorySearchRequest extends FormRequest
         return [
             'buscar' => ['nullable', 'string', 'max:100'],
             'buscar_global' => ['nullable', 'string', 'max:100'],
+            'categoria_id' => ['nullable', 'integer', 'exists:categorias_producto,categoria_id'],
+            'psicotropico' => ['nullable', Rule::in(['si', 'no'])],
             'page' => ['nullable', 'integer', 'min:1'],
         ];
     }

@@ -1,4 +1,4 @@
-@extends('layouts.app')
+@extends(request()->boolean('vista_previa') ? 'layouts.prescription-preview' : 'layouts.app')
 @section('content')
     <article class="prescription-print-sheet">
         <header class="prescription-print-header">
@@ -39,6 +39,10 @@
                 <strong>{{ $prescription->tipo_receta }}</strong>
             </div>
             <div class="prescription-print-fact">
+                <span>Sede emisora</span>
+                <strong>{{ $prescription->sede_nombre ?: 'Sede registrada' }}</strong>
+            </div>
+            <div class="prescription-print-fact">
                 <span>Emisión</span>
                 <strong>{{ \Illuminate\Support\Carbon::parse($prescription->fecha_emision)->format('d/m/Y') }}</strong>
             </div>
@@ -46,7 +50,20 @@
                 <span>Vencimiento</span>
                 <strong>{{ \Illuminate\Support\Carbon::parse($prescription->fecha_vencimiento)->format('d/m/Y') }}</strong>
             </div>
+            @if ($prescription->tratamiento_nombre)
+                <div class="prescription-print-fact prescription-print-fact--wide">
+                    <span>Plan asociado</span>
+                    <strong>{{ $prescription->tratamiento_nombre }}</strong>
+                </div>
+            @endif
         </section>
+
+        @if (filled($prescription->observacion))
+            <section class="prescription-print-observation" aria-label="Observaciones de la receta">
+                <strong>Observaciones</strong>
+                <p>{{ $prescription->observacion }}</p>
+            </section>
+        @endif
 
         <section class="prescription-print-medicines" aria-labelledby="prescription-print-medicines-title">
             <div class="prescription-print-section-heading">
@@ -77,7 +94,12 @@
                 <tbody>
                     @foreach ($details as $detail)
                         <tr>
-                            <td data-label="Medicamento"><strong>{{ $detail->producto }}</strong></td>
+                            <td data-label="Medicamento">
+                                <strong>{{ $detail->producto }}</strong>
+                                @if ($detail->producto_concentracion_snapshot || $detail->producto_forma_snapshot)
+                                    <small>{{ $detail->producto_concentracion_snapshot ?: '' }}{{ $detail->producto_concentracion_snapshot && $detail->producto_forma_snapshot ? ' · ' : '' }}{{ $detail->producto_forma_snapshot ?: '' }}</small>
+                                @endif
+                            </td>
                             <td data-label="Vía">{{ $detail->via_administracion ?: '—' }}</td>
                             <td data-label="Cantidad">{{ \App\Support\Formatting\NumberFormat::format($detail->cantidad_indicada) }} {{ $detail->unidad_base_codigo }}</td>
                             <td data-label="Dosis">{{ $detail->dosis ?: '—' }}</td>

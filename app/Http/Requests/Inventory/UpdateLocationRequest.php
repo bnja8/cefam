@@ -5,6 +5,7 @@ namespace App\Http\Requests\Inventory;
 use App\Support\Inventory\InventoryLocationTypes;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use App\Services\Sedes\SedeContext;
 
 class UpdateLocationRequest extends LocationRequest
 {
@@ -16,7 +17,7 @@ class UpdateLocationRequest extends LocationRequest
                 'required',
                 'string',
                 'max:100',
-                Rule::unique('ubicaciones', 'nombre')->ignore($this->route('locationId'), 'ubicacion_id'),
+                Rule::unique('ubicaciones', 'nombre')->where('sede_id', app(SedeContext::class)->writeSedeId())->ignore($this->locationId(), 'ubicacion_id'),
             ],
             'tipo' => ['required', Rule::in(array_keys(InventoryLocationTypes::OPTIONS))],
             'descripcion' => ['nullable', 'string', 'max:255'],
@@ -31,10 +32,21 @@ class UpdateLocationRequest extends LocationRequest
         }
 
         abort_unless(
-            DB::table('ubicaciones')->where('ubicacion_id', $this->route('locationId'))->exists(),
+            app(SedeContext::class)->scope(DB::table('ubicaciones'))->where('ubicacion_id', $this->locationId())->exists(),
             404
         );
 
         return true;
+    }
+
+    private function locationId(): ?int
+    {
+        $publicId = $this->route('locationPublicId');
+        if (! is_string($publicId) || $publicId === '') {
+            return null;
+        }
+        $id = app(SedeContext::class)->scope(DB::table('ubicaciones'))->where('public_id', $publicId)->value('ubicacion_id');
+
+        return $id === null ? null : (int) $id;
     }
 }

@@ -7,11 +7,14 @@ use App\Models\Paciente;
 use App\Models\Producto;
 use App\Support\People\PersonName;
 use App\Support\People\Rut;
+use App\Services\Sedes\SedeContext;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 class GlobalSearchService
 {
+    public function __construct(private readonly SedeContext $sedeContext) {}
+
     public function search(string $term): array
     {
         $like = '%'.$term.'%';
@@ -26,15 +29,16 @@ class GlobalSearchService
             ->orderBy('apellidoMaterno')
             ->orderBy('nombre')
             ->limit(4)
-            ->get(['rut', 'nombre', 'apellidoPaterno', 'apellidoMaterno'])
+            ->get(['rut', 'public_id', 'nombre', 'apellidoPaterno', 'apellidoMaterno'])
             ->map( fn (Paciente $patient) => [
                 'type' => 'patient',
                 'title' => $patient->nombre_completo,
                 'detail' => $patient->rut,
                 'identifier' => $patient->rut,
+                'public_id' => $patient->public_id,
             ]);
 
-        $products = Producto::query()
+        $products = $this->sedeContext->scope(Producto::query(), 'productos.sede_id')
             ->active()
             ->where( fn ($query) => $query
                 ->where('numero_serie', 'like', $like)
@@ -52,8 +56,8 @@ class GlobalSearchService
                 'identifier' => $product->numero_serie,
             ]);
 
-        $lots = DB::table('lotes')
-            ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
+        $lots = $this->sedeContext->scope(DB::table('productos'), 'productos.sede_id')
+            ->join('lotes', 'lotes.producto_id', '=', 'productos.producto_id')
             ->join('inventario', 'inventario.lote_id', '=', 'lotes.lote_id')
             ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id')
             ->where('productos.activo', true)

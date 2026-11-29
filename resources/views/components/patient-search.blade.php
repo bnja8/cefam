@@ -7,6 +7,9 @@
     'required' => false,
     'valueId' => null,
     'optionsUrl' => null,
+    'storeUrl' => null,
+    'prescriptionStoreUrl' => null,
+    'selectUrlField' => null,
     'placeholder' => 'Buscar por nombre o RUT',
     'helpText' => 'Escribe al menos dos caracteres y selecciona un resultado.',
 ])
@@ -39,6 +42,8 @@
             data-patient-search-url="{{ route('patients.api.search') }}"
             data-patient-value-target="{{ $valueId }}"
             data-patient-selected-rut-only="{{ $selectedRutOnly ? 'true' : 'false' }}"
+            data-rut-search-input
+            @if ($selectUrlField) data-patient-select-url-field="{{ $selectUrlField }}" @endif
             @if ($required) required @endif
         >
         <input
@@ -47,6 +52,8 @@
             type="hidden"
             value="{{ $selectedRut }}"
             @if ($optionsUrl) data-dispensation-options-url="{{ $optionsUrl }}" @endif
+            @if ($storeUrl) data-dispensation-store-url="{{ $storeUrl }}" @endif
+            @if ($prescriptionStoreUrl) data-prescription-store-url="{{ $prescriptionStoreUrl }}" @endif
         >
         <div class="search-results patient-search-results" id="{{ $resultsId }}" role="listbox" aria-label="Pacientes encontrados" hidden></div>
     </div>

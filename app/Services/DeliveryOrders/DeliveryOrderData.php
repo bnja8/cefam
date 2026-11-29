@@ -15,9 +15,11 @@ class DeliveryOrderData
             ->join('usuarios', 'usuarios.rut', '=', 'entregas.usuario_rut')
             ->leftJoin('personas_autorizadas', 'personas_autorizadas.persona_autorizada_id', '=', 'entregas.persona_autorizada_id')
             ->leftJoin('recetas', 'recetas.receta_id', '=', 'entregas.receta_id')
+            ->leftJoin('sedes', 'sedes.sede_id', '=', 'entregas.sede_id')
             ->where('ordenes_entrega.orden_entrega_id', $orderId)
             ->first([
                 'ordenes_entrega.orden_entrega_id',
+                'ordenes_entrega.public_id',
                 'ordenes_entrega.numero_orden',
                 'ordenes_entrega.fecha_generacion',
                 'ordenes_entrega.plantilla',
@@ -26,6 +28,7 @@ class DeliveryOrderData
                 'entregas.es_sos',
                 'entregas.fecha_hora',
                 'entregas.observacion',
+                'sedes.nombre as sede_nombre',
                 'entregas.paciente_nombre_snapshot',
                 'entregas.persona_autorizada_nombre_snapshot',
                 'entregas.persona_autorizada_rut_snapshot',
@@ -66,6 +69,7 @@ class DeliveryOrderData
             ->orderBy('entrega_detalle.entrega_detalle_id')
             ->get([
                 'entrega_detalle.entrega_detalle_id',
+                'entrega_detalle.public_id',
                 'entrega_detalle.producto_id',
                 'entrega_detalle.cantidad',
                 'entrega_detalle.dosis',

@@ -13,9 +13,13 @@ class InventoryStockService
     ) {}
 
     // Pagina productos junto con existencias por lote y ubicación.
-    public function products(?string $term = null, ?string $globalTerm = null): LengthAwarePaginator
-    {
-        return $this->queries->products($term, $globalTerm);
+    public function products(
+        ?string $term = null,
+        ?string $globalTerm = null,
+        ?int $categoryId = null,
+        ?string $psychotropic = null
+    ): LengthAwarePaginator {
+        return $this->queries->products($term, $globalTerm, $categoryId, $psychotropic);
     }
 
     // Resume cuántos productos tienen existencias disponibles.
@@ -28,6 +32,11 @@ class InventoryStockService
     public function locations(): Collection
     {
         return $this->queries->locations();
+    }
+
+    public function categories(): Collection
+    {
+        return $this->queries->categories();
     }
 
     // Obtiene detalle de un producto con existencias y sus lotes paginados.

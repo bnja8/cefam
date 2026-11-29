@@ -15,7 +15,7 @@ class BarcodeLookupService
             ->whereHas('codigosBarra',  fn ($query) => $query
                 ->where('codigo_barra', $barcode)
                 ->where('activo', true))
-            ->first(['producto_id', 'numero_serie', 'nombre', 'es_controlado']);
+            ->first(['producto_id', 'public_id', 'numero_serie', 'nombre', 'es_controlado']);
 
         if (! $product) {
             return null;
@@ -41,6 +41,7 @@ class BarcodeLookupService
 
         return [
             'producto_id' => $product->producto_id,
+            'public_id' => $product->public_id,
             'codigo_producto' => $product->numero_serie,
             'nombre' => $product->nombre,
             'es_controlado' => $product->es_controlado,

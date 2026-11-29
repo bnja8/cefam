@@ -78,6 +78,10 @@
 .person-card-authorized-person-copy strong { overflow-wrap: anywhere; color: var(--text); font-size: 11px; }
 .person-card-authorized-person-copy small { color: var(--muted); font-size: 10px; }
 .person-card-authorized-people > .text-link { font-size: 11px; }
+.patient-authorized-person-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
+.patient-authorized-person-row > div { display: grid; gap: 3px; min-width: 0; }
+.patient-authorized-person-row > div strong { overflow-wrap: anywhere; color: var(--text); }
+.patient-authorized-person-row > div span { color: var(--muted); font-size: 12px; }
 .prescription-card-medicines > summary { cursor: pointer; }
 .prescription-card-medicine-list { display: grid; gap: 8px; margin-top: 10px; }
 .prescription-card-medicine {
@@ -92,3 +96,158 @@
     line-height: 1.5;
 }
 .prescription-card-medicine strong { color: var(--text); font-size: 12px; }
+.intake-print-toolbar {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px max(16px, calc((100vw - 960px) / 2));
+    color: #334e5d;
+    background: #f3f7f9;
+    border-bottom: 1px solid #dce5ea;
+    font-size: 12px;
+}
+
+.intake-print-sheet {
+    max-width: 960px;
+}
+
+.intake-print-section {
+    margin-top: 20px;
+}
+
+.intake-print-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 16px;
+}
+
+.intake-print-field {
+    min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid #e0e8ec;
+    border-radius: 8px;
+    background: #fbfcfd;
+}
+
+.intake-print-field > span,
+.intake-print-vitals dt {
+    display: block;
+    color: #71838e;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+}
+
+.intake-print-field p {
+    margin: 5px 0 0;
+    color: #344b59;
+    font-size: 11px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+}
+
+.intake-print-event {
+    margin-top: 10px;
+    padding: 13px 14px;
+    border: 1px solid #dfe7eb;
+    border-radius: 9px;
+    break-inside: avoid;
+}
+
+.intake-print-event > header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 8px;
+}
+
+.intake-print-event > header strong {
+    color: #2d4857;
+    font-size: 11px;
+}
+
+.intake-print-event > header span {
+    color: #637985;
+    font-size: 10px;
+    text-align: right;
+}
+
+.intake-print-event p {
+    margin: 6px 0 0;
+    color: #435967;
+    font-size: 10px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+}
+
+.intake-print-state {
+    padding: 8px 10px;
+    border-radius: 7px;
+    background: #f4f8fa;
+}
+
+.intake-print-vitals {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px 12px;
+    margin: 10px 0;
+    padding: 10px;
+    border-radius: 8px;
+    background: #f5f8fa;
+}
+
+.intake-print-vitals dd {
+    margin: 3px 0 0;
+    color: #344b59;
+    font-size: 10px;
+}
+
+.intake-print-audit {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px 16px;
+    margin-top: 20px;
+    padding-top: 10px;
+    border-top: 1px solid #d8e2e8;
+    color: #637985;
+    font-size: 9px;
+}
+
+.facility-building-search {
+    display: grid;
+    grid-template-columns: minmax(240px, 1fr) auto auto;
+    align-items: end;
+    gap: 10px;
+    padding: 14px 18px;
+    border-bottom: 1px solid #e3eaee;
+    background: #fbfcfd;
+}
+
+.facility-building-search .form-group { min-width: 0; margin: 0; }
+.facility-building-search .form-group label { margin-bottom: 5px; color: #536d7b; font-size: 11px; font-weight: 650; }
+.facility-building-search .form-control { min-height: 40px; }
+.facility-building-search-status { padding-bottom: 10px; color: #6c7f8a; font-size: 11px; white-space: nowrap; }
+
+@media (max-width: 700px) {
+    .facility-building-search { grid-template-columns: minmax(0, 1fr) auto; }
+    .facility-building-search .form-group { grid-column: 1 / -1; }
+    .facility-building-search-status { align-self: center; padding: 0; }
+    .intake-print-toolbar { align-items: flex-start; flex-direction: column; padding: 10px 16px; }
+    .intake-print-vitals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 480px) {
+    .facility-building-search { grid-template-columns: minmax(0, 1fr); }
+    .facility-building-search .form-group { grid-column: auto; }
+    .facility-building-search-status { padding: 0; }
+    .intake-print-event > header { flex-direction: column; }
+    .intake-print-grid { grid-template-columns: 1fr; }
+    .intake-print-event > header span { text-align: left; }
+}

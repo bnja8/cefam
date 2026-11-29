@@ -1,15 +1,17 @@
 <?php
 
-
 namespace App\Http\Controllers\Inventory;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Inventory\InventorySearchRequest;
 use App\Models\Usuario;
-use App\Services\Inventory\InventoryStockService;
 use App\Services\Alerts\StockAlertService;
+use App\Services\Inventory\InventoryStockService;
+use App\Services\Records\RecordAccessService;
+use App\Services\Sedes\SedeContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class InventoryController extends Controller
@@ -17,9 +19,9 @@ class InventoryController extends Controller
     public function index(
         InventorySearchRequest $request,
         InventoryStockService $inventory,
-        StockAlertService $alerts
-    ): View
-    {
+        StockAlertService $alerts,
+        RecordAccessService $recordAccess
+    ): View {
         $user = Auth::user();
         abort_unless($user instanceof Usuario, 401);
 
@@ -28,10 +30,29 @@ class InventoryController extends Controller
         $canViewProductCatalog = $user->hasPermission('inventory.products.view');
         $canManageCategories = $user->hasPermission('inventory.catalog.manage');
         $canViewCategories = $user->hasPermission('inventory.catalog.view');
-        $productStock = $inventory->products($filters['buscar'] ?? null, $filters['buscar_global'] ?? null)
+        $productStock = $inventory->products(
+            $filters['buscar'] ?? null,
+            $filters['buscar_global'] ?? null,
+            isset($filters['categoria_id']) ? (int) $filters['categoria_id'] : null,
+            $filters['psicotropico'] ?? null
+        )
             ->withQueryString();
+        $productStock->getCollection()->each(function (object $product) use ($recordAccess, $request): void {
+            if (! is_string($product->public_id) || $product->public_id === '') {
+                $product->stock_url = null;
+
+                return;
+            }
+
+            $product->stock_url = $recordAccess->signedRoute(
+                'products.stock', 'productos', (string) $product->public_id,
+                ['productPublicId' => $product->public_id], $request
+            );
+        });
         $stockSummary = $inventory->productSummary();
-        $lowStockCount = $alerts->refreshConfiguredStockAlerts()->count();
+        $lowStockCount = $user->hasPermission('alerts.view')
+            ? $alerts->lowStockLocationCount()
+            : 0;
         $locations = $canViewCategories ? $inventory->locations() : collect();
 
         return view('inventory.index', [
@@ -46,58 +67,85 @@ class InventoryController extends Controller
             'canRequestAdjustments' => $user->hasPermission('inventory.adjust.request'),
             'canTransferStock' => $user->hasPermission('inventory.transfer'),
             'locations' => $locations,
+            'categories' => $inventory->categories(),
             'lowStockCount' => $lowStockCount,
         ]);
     }
 
-    public function apiIndex(InventorySearchRequest $request, InventoryStockService $inventory): JsonResponse
+    public function apiIndex(InventorySearchRequest $request, InventoryStockService $inventory, RecordAccessService $recordAccess): JsonResponse
     {
         $filters = $request->validated();
-        $products = $inventory->products($filters['buscar'] ?? null, $filters['buscar_global'] ?? null)
+        $products = $inventory->products(
+            $filters['buscar'] ?? null,
+            $filters['buscar_global'] ?? null,
+            isset($filters['categoria_id']) ? (int) $filters['categoria_id'] : null,
+            $filters['psicotropico'] ?? null
+        )
             ->withQueryString()
-            ->through(fn ($product) => [
-                'medicamento_id' => (int) $product->producto_id,
-                'codigo' => $product->codigo_producto,
-                'nombre' => $product->producto,
-                'stock_total' => (float) $product->cantidad_disponible,
-                'stock_fisico' => (float) $product->cantidad_total,
-                'stock_vencido' => (float) $product->cantidad_vencida,
-                'stock_bloqueado' => (float) $product->cantidad_bloqueada,
-                'stock_bodega' => (float) $product->stock_bodega,
-                'stock_vitrina' => (float) $product->stock_vitrina,
-                'unidad_base' => $product->unidad_base_codigo,
-                'cantidad_lotes' => (int) $product->cantidad_lotes,
-                'proximo_lote' => $product->proximo_lote,
-                'proximo_vencimiento' => $product->proximo_vencimiento,
-                'estado' => ! $product->activo
-                    ? 'PRODUCTO_INACTIVO'
-                    : ((float) $product->cantidad_disponible > 0 ? 'DISPONIBLE' : 'SIN_STOCK'),
-                'url' => \Illuminate\Support\Facades\Route::has('products.stock')
-                    ? route('products.stock', $product->producto_id)
-                    : url('/api/v1/inventory/'.$product->producto_id),
-            ]);
+            ->through(function ($product) use ($request, $recordAccess): array {
+                $publicId = (string) $product->public_id;
+                $recordUrls = $publicId === '' ? [
+                    'url' => null,
+                    'lots_url' => null,
+                    'fefo_url' => null,
+                    'stock_url' => null,
+                ] : [
+                    'url' => $recordAccess->signedRoute('api.v1.inventory.show', 'productos', $publicId, ['productPublicId' => $publicId], $request),
+                    'lots_url' => $recordAccess->signedRoute('api.v1.inventory.lots', 'productos', $publicId, ['productPublicId' => $publicId], $request),
+                    'fefo_url' => $recordAccess->signedRoute('api.v1.inventory.fefo', 'productos', $publicId, ['productPublicId' => $publicId], $request),
+                    'stock_url' => $recordAccess->signedRoute('products.stock', 'productos', $publicId, ['productPublicId' => $publicId], $request),
+                ];
+
+                return [
+                    'medicamento_id' => (int) $product->producto_id,
+                    'public_id' => $publicId,
+                    'codigo' => $product->codigo_producto,
+                    'nombre' => $product->producto,
+                    'stock_total' => (float) $product->cantidad_disponible,
+                    'stock_fisico' => (float) $product->cantidad_total,
+                    'stock_vencido' => (float) $product->cantidad_vencida,
+                    'stock_bloqueado' => (float) $product->cantidad_bloqueada,
+                    'stock_bodega' => (float) $product->stock_bodega,
+                    'stock_vitrina' => (float) $product->stock_vitrina,
+                    'unidad_base' => $product->unidad_base_codigo,
+                    'cantidad_lotes' => (int) $product->cantidad_lotes,
+                    'es_psicotropico' => $product->tipo_control_legal === 'PSICOTROPICO',
+                    'proximo_lote' => $product->proximo_lote,
+                    'proximo_vencimiento' => $product->proximo_vencimiento,
+                    'estado' => ! $product->activo
+                        ? 'PRODUCTO_INACTIVO'
+                        : ((float) $product->cantidad_disponible > 0 ? 'DISPONIBLE' : 'SIN_STOCK'),
+                    'url' => $recordUrls['url'],
+                    'lotes_url' => $recordUrls['lots_url'],
+                    'fefo_url' => $recordUrls['fefo_url'],
+                    'existencias_url' => $recordUrls['stock_url'],
+                ];
+            });
 
         return response()->json($products);
     }
 
-    public function apiProductLots(int $productId, InventoryStockService $inventory): JsonResponse
+    public function apiProductLots(string $productPublicId, InventoryStockService $inventory): JsonResponse
     {
+        $productId = $this->productId($productPublicId);
         $data = $inventory->apiProductLots($productId);
         abort_unless($data, 404);
 
         return response()->json($data);
     }
 
-    public function apiFefoLots(int $productId, InventoryStockService $inventory): JsonResponse
+    public function apiFefoLots(string $productPublicId, InventoryStockService $inventory): JsonResponse
     {
+        $productId = $this->productId($productPublicId);
         $data = $inventory->fefoLots($productId);
         abort_unless($data, 404);
 
         return response()->json($data);
     }
 
-    public function apiProductDetail(int $productId, InventoryStockService $inventory): JsonResponse
+    public function apiProductDetail(string $productPublicId, InventoryStockService $inventory): JsonResponse
     {
+        $productId = $this->productId($productPublicId);
         $data = $inventory->productStock($productId);
         abort_unless($data, 404);
 
@@ -114,8 +162,9 @@ class InventoryController extends Controller
         ]);
     }
 
-    public function productStock(int $productId, InventoryStockService $inventory): View
+    public function productStock(string $productPublicId, InventoryStockService $inventory, RecordAccessService $recordAccess): View
     {
+        $productId = $this->productId($productPublicId);
         $user = Auth::user();
         abort_unless($user instanceof Usuario, 401);
         $data = $inventory->productStock($productId);
@@ -126,7 +175,17 @@ class InventoryController extends Controller
             'lots' => $data['lots']->withQueryString(),
             'canManageCatalog' => $user->hasPermission('inventory.products.manage'),
             'canManageStockLimits' => $user->hasPermission('inventory.limits.manage'),
+            'stockLimitsUrl' => $recordAccess->signedRoute('products.stock-limits.update', 'productos', $productPublicId, ['productPublicId' => $productPublicId]),
+            'editUrl' => $recordAccess->signedRoute('products.edit', 'productos', $productPublicId, ['productPublicId' => $productPublicId]),
         ]);
     }
 
+    private function productId(string $publicId): int
+    {
+        $id = app(SedeContext::class)->scope(DB::table('productos'))
+            ->where('public_id', $publicId)->value('producto_id');
+        abort_unless($id, 404);
+
+        return (int) $id;
+    }
 }

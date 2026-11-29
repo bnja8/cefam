@@ -4,14 +4,17 @@ namespace App\Services\Alerts;
 
 use App\Services\Audit\AuditLogger;
 use App\Services\Notifications\UserNotificationService;
+use App\Services\Sedes\SedeContext;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use LogicException;
 
 class StockReplenishmentService
 {
     public function __construct(
         private readonly AuditLogger $audit,
-        private readonly UserNotificationService $notifications
+        private readonly UserNotificationService $notifications,
+        private readonly SedeContext $sedeContext
     ) {}
 
     public function checkForReplenishment(int $productId, string $userRut, ?int $locationId = null): void
@@ -20,9 +23,11 @@ class StockReplenishmentService
             throw new LogicException('La reposición automática requiere el RUT de un usuario.');
         }
 
-        DB::transaction(function () use ($productId, $userRut, $locationId) {
+        $sedeId = $this->sedeContext->writeSedeId();
+        DB::transaction(function () use ($productId, $userRut, $locationId, $sedeId) {
             $product = DB::table('productos')
                 ->where('producto_id', $productId)
+                ->where('sede_id', $sedeId)
                 ->where('activo', true)
                 ->lockForUpdate()
                 ->first(['producto_id', 'nombre']);
@@ -31,10 +36,11 @@ class StockReplenishmentService
                 return;
             }
 
-            $hasOpenRequest = DB::table('solicitud_reposicion_detalle')
-                ->join('solicitudes_reposicion', 'solicitudes_reposicion.solicitud_id', '=', 'solicitud_reposicion_detalle.solicitud_id')
+            $hasOpenRequest = DB::table('solicitudes_reposicion')
+                ->where('sede_id', $sedeId)
+                ->join('solicitud_reposicion_detalle', 'solicitud_reposicion_detalle.solicitud_id', '=', 'solicitudes_reposicion.solicitud_id')
                 ->where('solicitud_reposicion_detalle.producto_id', $productId)
-                ->whereIn('solicitudes_reposicion.estado', ['PENDIENTE', 'SOLICITADA'])
+                ->whereIn('solicitudes_reposicion.estado', ['PENDIENTE', 'SOLICITADA', 'RECIBIDA_PARCIAL'])
                 ->exists();
 
             if ($hasOpenRequest) {
@@ -66,8 +72,10 @@ class StockReplenishmentService
             }
 
             $requestId = DB::table('solicitudes_reposicion')->insertGetId([
+                'public_id' => (string) Str::uuid(),
                 'estado' => 'PENDIENTE',
                 'usuario_rut' => $userRut,
+                'sede_id' => $sedeId,
             ]);
             DB::table('solicitud_reposicion_detalle')->insert([
                 'solicitud_id' => $requestId,

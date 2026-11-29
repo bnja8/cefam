@@ -1,0 +1,169 @@
+@extends('layouts.app')
+@section('content')
+    <x-page-header title="Consulta médica" description="Registra la atención y las recetas que el profesional emite para este episodio.">
+        <x-slot:actions>
+            @if ($prescriptionUrl)<a class="btn btn-primary" href="{{ $prescriptionUrl }}">Registrar receta de esta atención</a>@endif
+            <a class="btn btn-outline" href="{{ route('patients.consultations.queue') }}">Volver a la cola médica</a>
+        </x-slot:actions>
+    </x-page-header>
+
+    @if (session('status'))<div class="notice notice-info" role="status">{{ session('status') }}</div>@endif
+
+    <section class="card" aria-labelledby="consultation-patient-title">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title" id="consultation-patient-title">{{ $patient->nombre_completo }}</h2>
+                <p class="muted">RUT {{ $patient->rut }} · {{ $intake->numero_ingreso ?: 'Ingreso #'.$intake->ingreso_id }} · {{ $professional?->tipo_profesional ?? 'Administración de sede' }}</p>
+            </div>
+            <span class="badge badge-warning">Consulta en curso</span>
+        </div>
+        <div class="card-body form-grid">
+            <div><strong>Fecha de nacimiento</strong><p>{{ $patient->fecha_nacimiento ? \Illuminate\Support\Carbon::parse($patient->fecha_nacimiento)->format('d/m/Y') : 'Sin informar' }}</p></div>
+            <div><strong>Sexo registral</strong><p>{{ $patient->sexo_registral ?: 'Sin informar' }}</p></div>
+            <div><strong>Tipo de atención</strong><p>{{ str_replace('_', ' ', $intake->tipo_atencion) }}</p></div>
+            <div><strong>Ingreso</strong><p>{{ \Illuminate\Support\Carbon::parse($intake->fecha_hora_ingreso)->format('d/m/Y H:i') }}</p></div>
+            <div class="form-span"><strong>Motivo de consulta</strong><p>{{ $intake->motivo_consulta }}</p></div>
+            @if ($intake->sintomas_principales)<div class="form-span"><strong>Síntomas informados</strong><p>{{ $intake->sintomas_principales }}</p></div>@endif
+        </div>
+    </section>
+
+    @if ($background)
+        <section class="card" aria-labelledby="consultation-background-title">
+            <div class="card-header"><h2 class="card-title" id="consultation-background-title">Antecedentes clínicos registrados</h2><span class="muted">Consulta de apoyo; conserva el historial original</span></div>
+            <div class="card-body form-grid">
+                @foreach ([
+                    'enfermedades_cronicas' => 'Enfermedades crónicas',
+                    'alergias' => 'Alergias',
+                    'medicamentos_habituales' => 'Medicamentos habituales',
+                    'antecedentes_quirurgicos' => 'Antecedentes quirúrgicos',
+                    'discapacidad_dependencia' => 'Discapacidad o dependencia',
+                    'medicamentos_ges' => 'Medicamentos GES',
+                ] as $field => $label)
+                    @if (filled($background->{$field}))
+                        <div><strong>{{ $label }}</strong><p>{{ $background->{$field} }}</p></div>
+                    @endif
+                @endforeach
+            </div>
+        </section>
+    @endif
+
+    @if ($assessments->isNotEmpty())
+        <section class="card" aria-labelledby="consultation-assessments-title">
+            <div class="card-header"><h2 class="card-title" id="consultation-assessments-title">Evaluaciones del episodio</h2></div>
+            <div class="card-body stack-form">
+                @foreach ($assessments as $assessment)
+                    <article class="patient-background-version">
+                        <header>
+                            <strong>{{ $assessment->fecha_hora_evaluacion ? \Illuminate\Support\Carbon::parse($assessment->fecha_hora_evaluacion)->format('d/m/Y H:i') : 'Fecha sin registro' }}</strong>
+                            <span>{{ $assessment->evaluador_nombre }}</span>
+                        </header>
+                        <p>{{ $assessment->resultado_evaluacion ?: 'Sin resultado de evaluación' }}</p>
+                        <p>Prioridad: {{ $assessment->prioridad_atencion ? str_replace('_', ' ', $assessment->prioridad_atencion) : 'Sin clasificar' }}</p>
+                        <p>PA {{ $assessment->presion_sistolica ?: '—' }}/{{ $assessment->presion_diastolica ?: '—' }} mmHg · FC {{ $assessment->frecuencia_cardiaca ?: '—' }} · FR {{ $assessment->frecuencia_respiratoria ?: '—' }} · T° {{ $assessment->temperatura_celsius ?: '—' }} °C · SpO₂ {{ $assessment->saturacion_oxigeno ?: '—' }}%</p>
+                        @if ($assessment->observaciones_clinicas)<p>{{ $assessment->observaciones_clinicas }}</p>@endif
+                    </article>
+                @endforeach
+            </div>
+        </section>
+    @endif
+
+    @if ($previousConsultations->isNotEmpty())
+        <section class="card" aria-labelledby="consultation-history-title">
+            <div class="card-header"><h2 class="card-title" id="consultation-history-title">Consultas anteriores del episodio</h2></div>
+            <div class="card-body stack-form">
+                @foreach ($previousConsultations as $previous)
+                    <article class="patient-background-version">
+                        <header>
+                            <strong>{{ \Illuminate\Support\Carbon::parse($previous->fecha_hora_inicio)->format('d/m/Y H:i') }}</strong>
+                            <span>{{ $previous->profesional_nombre ?: 'Sin profesional médico asociado' }}</span>
+                        </header>
+                        <p><strong>Diagnóstico:</strong> {{ $previous->diagnostico }}</p>
+                        <p><strong>Plan:</strong> {{ $previous->plan }}</p>
+                        <small>{{ $previous->resultado }}@if ($previous->fecha_seguimiento) · Seguimiento {{ \Illuminate\Support\Carbon::parse($previous->fecha_seguimiento)->format('d/m/Y') }}@endif</small>
+                    </article>
+                @endforeach
+            </div>
+        </section>
+    @endif
+
+    @if ($prescriptions->isNotEmpty())
+        <section class="card" aria-labelledby="consultation-prescriptions-title">
+            <div class="card-header"><h2 class="card-title" id="consultation-prescriptions-title">Recetas de esta consulta</h2></div>
+            <div class="card-body stack-form">
+                @foreach ($prescriptions as $prescription)
+                    <article class="patient-background-version">
+                        <header>
+                            <strong>Receta {{ $prescription->numero_receta }}</strong>
+                            <span class="badge {{ $prescription->estado === 'VIGENTE' ? 'badge-success' : 'badge-info' }}">{{ $prescription->estado }}</span>
+                        </header>
+                        <p>{{ $prescription->tipo_receta }} · Emitida {{ \Illuminate\Support\Carbon::parse($prescription->fecha_emision)->format('d/m/Y') }} · Vence {{ \Illuminate\Support\Carbon::parse($prescription->fecha_vencimiento)->format('d/m/Y') }}</p>
+                        @foreach ($prescriptionDetails->get($prescription->receta_id, collect()) as $detail)
+                            <p>{{ $detail->producto }} · {{ $detail->dosis ?: 'Dosis sin informar' }} · {{ $detail->frecuencia }} · {{ \App\Support\Formatting\NumberFormat::format($detail->cantidad_indicada) }} prescritas</p>
+                        @endforeach
+                        @if ($prescription->print_url ?? null)<a class="btn btn-outline btn-small" href="{{ $prescription->print_url }}">Imprimir receta</a>@endif
+                    </article>
+                @endforeach
+            </div>
+        </section>
+    @endif
+
+    <form action="{{ $storeUrl }}" method="post" class="stack-form">
+        @csrf
+        @error('consulta')<div class="notice notice-warning" role="alert">{{ $message }}</div>@enderror
+        <section class="card" aria-labelledby="consultation-record-title">
+            <div class="card-header"><h2 class="card-title" id="consultation-record-title">Registro de la consulta</h2><span class="muted">Puedes guardar un borrador antes de finalizar</span></div>
+            <div class="card-body form-grid">
+                <div class="form-group form-span">
+                    <label for="anamnesis">Anamnesis</label>
+                    <textarea class="form-control" id="anamnesis" name="anamnesis" rows="4" maxlength="10000">{{ old('anamnesis', $consultation->anamnesis) }}</textarea>
+                    @error('anamnesis')<small class="field-error">{{ $message }}</small>@enderror
+                </div>
+                <div class="form-group form-span">
+                    <label for="examen-fisico">Examen físico</label>
+                    <textarea class="form-control" id="examen-fisico" name="examen_fisico" rows="4" maxlength="10000">{{ old('examen_fisico', $consultation->examen_fisico) }}</textarea>
+                    @error('examen_fisico')<small class="field-error">{{ $message }}</small>@enderror
+                </div>
+                <div class="form-group form-span">
+                    <label for="diagnostico">Diagnóstico o impresión clínica</label>
+                    <textarea class="form-control" id="diagnostico" name="diagnostico" rows="3" maxlength="5000">{{ old('diagnostico', $consultation->diagnostico) }}</textarea>
+                    @error('diagnostico')<small class="field-error">{{ $message }}</small>@enderror
+                </div>
+                <div class="form-group form-span">
+                    <label for="plan">Plan e indicaciones</label>
+                    <textarea class="form-control" id="plan" name="plan" rows="4" maxlength="10000">{{ old('plan', $consultation->plan) }}</textarea>
+                    @error('plan')<small class="field-error">{{ $message }}</small>@enderror
+                </div>
+                <div class="form-group">
+                    <label for="resultado">Resultado al finalizar</label>
+                    <select class="form-control" id="resultado" name="resultado">
+                        <option value="">Selecciona al finalizar</option>
+                        @foreach ($outcomes as $value => $label)
+                            <option value="{{ $value }}" @selected(old('resultado', $consultation->resultado) === $value)>{{ $label }}</option>
+                        @endforeach
+                    </select>
+                    @error('resultado')<small class="field-error">{{ $message }}</small>@enderror
+                </div>
+                <div class="form-group">
+                    <label for="fecha-seguimiento">Fecha de seguimiento, si corresponde</label>
+                    <input class="form-control" id="fecha-seguimiento" name="fecha_seguimiento" type="date" min="{{ now()->toDateString() }}" value="{{ old('fecha_seguimiento', $consultation->fecha_seguimiento) }}">
+                    @error('fecha_seguimiento')<small class="field-error">{{ $message }}</small>@enderror
+                </div>
+                <div class="form-group form-span">
+                    <label for="sede-derivacion">Sede de derivación, si corresponde</label>
+                    <select class="form-control" id="sede-derivacion" name="sede_derivacion_id">
+                        <option value="">Selecciona al derivar</option>
+                        @foreach ($referralSites as $site)
+                            <option value="{{ $site->sede_id }}" @selected((string) old('sede_derivacion_id', $consultation->sede_derivacion_id) === (string) $site->sede_id)>{{ $site->nombre }}</option>
+                        @endforeach
+                    </select>
+                    @error('sede_derivacion_id')<small class="field-error">{{ $message }}</small>@enderror
+                    @if ($referralSites->isEmpty())<small class="muted">No hay otras sedes activas de la misma región disponibles para derivar.</small>@endif
+                </div>
+                <div class="form-actions">
+                    <button class="btn btn-outline" type="submit" name="accion" value="BORRADOR">Guardar borrador</button>
+                    <button class="btn btn-primary" type="submit" name="accion" value="FINALIZAR">Finalizar consulta</button>
+                </div>
+            </div>
+        </section>
+    </form>
+@endsection

@@ -11,6 +11,10 @@
         <div class="notice notice-success" role="status">{{ session('status') }}</div>
     @endif
 
+    @if ($needsSedeSelection)
+        <div class="notice notice-info" role="status">Selecciona una sede de trabajo en la barra superior para agregar o editar ubicaciones.</div>
+    @endif
+
     <section class="card">
         <div class="card-header">
             <h2 class="card-title"><i class="fa-solid fa-location-dot text-primary"></i> Ubicaciones registradas</h2>
@@ -25,7 +29,7 @@
                             <td><strong>{{ $location->nombre }}</strong></td>
                             <td>{{ $types[$location->tipo] ?? $location->tipo }}</td>
                             <td>{{ $location->descripcion ?: '—' }}</td>
-                            @if ($canManageLocations)<td><a class="btn btn-outline btn-small" href="{{ route('locations.edit', $location->ubicacion_id) }}">Editar</a></td>@endif
+                            @if ($canManageLocations)<td>@if (is_string($location->edit_url))<a class="btn btn-outline btn-small" href="{{ $location->edit_url }}">Editar</a>@else<span class="person-card-unavailable">Edición no disponible</span>@endif</td>@endif
                         </tr>
                     @empty
                         <tr><td colspan="{{ $canManageLocations ? 4 : 3 }}" class="empty-state">No hay ubicaciones registradas.</td></tr>

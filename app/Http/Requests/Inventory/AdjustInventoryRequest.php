@@ -15,7 +15,7 @@ class AdjustInventoryRequest extends InventoryRequest
     public function rules(): array
     {
         return [
-            'detalles' => ['sometimes', 'array', 'min:1'],
+            'detalles' => ['sometimes', 'array', 'min:1', 'max:30'],
             'detalles.*.producto_id' => ['required_with:detalles', 'integer', 'exists:productos,producto_id'],
             'detalles.*.lote_id' => ['required_with:detalles', 'integer', 'exists:lotes,lote_id'],
             'detalles.*.ubicacion_id' => ['required_with:detalles', 'integer', 'exists:ubicaciones,ubicacion_id'],

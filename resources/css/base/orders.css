@@ -23,10 +23,21 @@
 .delivery-order-print-footer { display: flex; justify-content: space-between; gap: 12px; margin: 14px 18px 16px; padding-top: 10px; border-top: 1px solid #e8edf2; color: #718594; font-size: 9px; }
 .delivery-order-print-footer strong { color: #34495e; }
 @media print {
-    @page delivery-order { size: A4 portrait; margin: 14mm; }
+    @page delivery-order {
+        size: A4 portrait;
+        /* Sin margen de página, Chrome no agrega la URL ni el número de página al comprobante. */
+        margin: 0;
+    }
     body.print-delivery-order { page: delivery-order; }
     body.print-delivery-order .content-body { max-width: none; margin: 0; padding: 0; }
-    body.print-delivery-order .delivery-order-print-sheet { max-width: none; margin: 0; border-radius: 0; }
+    body.print-delivery-order .delivery-order-print-sheet {
+        max-width: none;
+        margin: 0;
+        padding: 14mm;
+        border-radius: 0;
+        -webkit-box-decoration-break: clone;
+        box-decoration-break: clone;
+    }
     body.print-delivery-order .delivery-order-print-header { padding: 10mm 8mm; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     body.print-delivery-order .delivery-order-print-items { font-size: 8pt; }
     body.print-delivery-order .delivery-order-print-items th,

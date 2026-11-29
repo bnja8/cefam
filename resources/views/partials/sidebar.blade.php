@@ -21,16 +21,16 @@
         <label class="sr-only" for="sidebar-module-search">Filtrar módulos del menú</label>
         <div class="sidebar-module-search-control">
             <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-            <input id="sidebar-module-search" type="search" placeholder="Filtrar módulo clínico..." autocomplete="off" aria-controls="sidebar-nav" data-sidebar-module-search>
+            <input id="sidebar-module-search" type="search" placeholder="{{ $isGerencia ? 'Filtrar sección institucional...' : 'Filtrar módulo clínico...' }}" autocomplete="off" aria-controls="sidebar-nav" data-sidebar-module-search>
         </div>
         <p class="sidebar-module-search-empty" role="status" data-sidebar-search-empty hidden>No se encontraron módulos para esta búsqueda.</p>
     </div>
     <nav class="sidebar-nav-container" id="sidebar-nav" aria-label="Navegación principal">
         @if ($canViewDashboard || !empty($moduleNavigation['principal_items']))
             <div class="nav-group {{ request()->routeIs('dashboard', 'alerts.*') ? 'nav-group-active' : '' }}" role="group" aria-labelledby="nav-group-main-title">
-                <span class="nav-section-title" id="nav-group-main-title"><span>Principal</span></span>
+                <span class="nav-section-title" id="nav-group-main-title"><span>{{ $isGerencia ? 'Administración institucional' : ($isSiteAdministrator ? 'Administración de sede' : 'Principal') }}</span></span>
                 @if ($canViewDashboard)
-                    <a class="nav-item {{ request()->routeIs('dashboard') ? 'active' : '' }}" href="{{ route('dashboard') }}" aria-current="{{ request()->routeIs('dashboard') ? 'page' : 'false' }}" data-search-text="inicio panel de control"><i class="fa-solid fa-chart-pie" aria-hidden="true"></i><span>Inicio / Panel de Control</span></a>
+                    <a class="nav-item {{ request()->routeIs('dashboard') ? 'active' : '' }}" href="{{ route('dashboard') }}" aria-current="{{ request()->routeIs('dashboard') ? 'page' : 'false' }}" data-search-text="inicio panel de control"><i class="fa-solid fa-chart-pie" aria-hidden="true"></i><span>{{ $isGerencia ? 'Panel de Gerencia' : ($isSiteAdministrator ? 'Panel de sede' : 'Inicio / Panel de Control') }}</span></a>
                 @endif
                 @foreach ($moduleNavigation['principal_items'] ?? [] as $item)
                     @php($itemIsActive = request()->routeIs($item['route']))

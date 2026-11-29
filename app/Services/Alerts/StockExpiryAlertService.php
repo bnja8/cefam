@@ -3,62 +3,77 @@
 namespace App\Services\Alerts;
 
 use App\Services\Notifications\UserNotificationService;
+use App\Services\Sedes\SedeContext;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class StockExpiryAlertService
 {
-    public function __construct(private readonly UserNotificationService $notifications) {}
+    public function __construct(
+        private readonly UserNotificationService $notifications,
+        private readonly SedeContext $sedeContext
+    ) {}
 
     public function refreshExpiringAlerts(): void
     {
-        DB::transaction(function () {
-            $lastAlertDay = now()->addDays(30)->toDateString();
+        $lastAlertDay = now()->addDays(30)->toDateString();
 
-            DB::table('inventario')
-                ->join('lotes', 'lotes.lote_id', '=', 'inventario.lote_id')
-                ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
-                ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id')
-                ->where('inventario.cantidad', '>', 0)
-                ->whereDate('lotes.fecha_vencimiento', '<=', $lastAlertDay)
-                ->orderBy('lotes.lote_id')
-                ->orderBy('inventario.ubicacion_id')
-                ->get([
-                    'lotes.lote_id',
-                    'lotes.numero_lote',
-                    'lotes.fecha_vencimiento',
-                    'lotes.producto_id',
-                    'productos.nombre as producto',
-                    'inventario.cantidad',
-                    'inventario.ubicacion_id',
-                    'ubicaciones.nombre as ubicacion',
-                ])
-                ->each(fn ($lot) => $this->syncExpiryAlert($lot->lote_id, $lot->ubicacion_id, $lot));
-
-            $resolvedAlertIds = DB::table('alertas')
-                ->whereIn('tipo_alerta', ['VENCIMIENTO', 'VENCIDO'])
-                ->whereNull('resuelta_at')
-                ->whereNotExists(function ($query) use ($lastAlertDay) {
-                    $query->selectRaw('1')
-                        ->from('inventario')
-                        ->join('lotes', 'lotes.lote_id', '=', 'inventario.lote_id')
-                        ->whereColumn('inventario.lote_id', 'alertas.lote_id')
-                        ->whereColumn('inventario.ubicacion_id', 'alertas.ubicacion_id')
-                        ->where('inventario.cantidad', '>', 0)
-                        ->whereDate('lotes.fecha_vencimiento', '<=', $lastAlertDay);
-                })
-                ->pluck('alerta_id');
-
-            if ($resolvedAlertIds->isNotEmpty()) {
-                DB::table('alertas')->whereIn('alerta_id', $resolvedAlertIds)->update([
-                    'estado' => 'RESUELTA',
-                    'resuelta_at' => now(),
-                    'ultima_evaluacion_en' => now(),
-                ]);
-                foreach ($resolvedAlertIds as $alertId) {
-                    $this->recordResolutionHistory((int) $alertId);
+        $this->sedeContext->scopeProcess(DB::table('productos'), 'productos.sede_id')
+            ->join('lotes', 'lotes.producto_id', '=', 'productos.producto_id')
+            ->join('inventario', 'inventario.lote_id', '=', 'lotes.lote_id')
+            ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id')
+            ->where('inventario.cantidad', '>', 0)
+            ->where('lotes.fecha_vencimiento', '<=', $lastAlertDay)
+            ->orderBy('inventario.inventario_id')
+            ->select([
+                'inventario.inventario_id as inventory_row_id',
+                'lotes.lote_id',
+                'lotes.numero_lote',
+                'lotes.fecha_vencimiento',
+                'lotes.producto_id',
+                'productos.sede_id',
+                'productos.nombre as producto',
+                'inventario.cantidad',
+                'inventario.ubicacion_id',
+                'ubicaciones.nombre as ubicacion',
+            ])
+            ->chunkById(250, function ($lots): void {
+                foreach ($lots as $lot) {
+                    DB::transaction(fn () => $this->syncExpiryAlert($lot->lote_id, $lot->ubicacion_id, $lot));
                 }
-            }
-        });
+            }, 'inventario.inventario_id', 'inventory_row_id');
+
+        $this->sedeContext->scopeProcess(DB::table('alertas'))
+            ->whereIn('tipo_alerta', ['VENCIMIENTO', 'VENCIDO'])
+            ->whereNull('resuelta_at')
+            ->whereNotExists(function ($query) use ($lastAlertDay): void {
+                $query->selectRaw('1')
+                    ->from('inventario')
+                    ->join('lotes', 'lotes.lote_id', '=', 'inventario.lote_id')
+                    ->whereColumn('inventario.lote_id', 'alertas.lote_id')
+                    ->whereColumn('inventario.ubicacion_id', 'alertas.ubicacion_id')
+                    ->where('inventario.cantidad', '>', 0)
+                    ->where('lotes.fecha_vencimiento', '<=', $lastAlertDay);
+            })
+            ->orderBy('alerta_id')
+            ->select('alerta_id')
+            ->chunkById(250, function ($resolvedAlerts): void {
+                foreach ($resolvedAlerts as $alert) {
+                    DB::transaction(function () use ($alert): void {
+                        $updated = DB::table('alertas')
+                            ->where('alerta_id', $alert->alerta_id)
+                            ->whereNull('resuelta_at')
+                            ->update([
+                                'estado' => 'RESUELTA',
+                                'resuelta_at' => now(),
+                                'ultima_evaluacion_en' => now(),
+                            ]);
+                        if ($updated > 0) {
+                            $this->recordResolutionHistory((int) $alert->alerta_id);
+                        }
+                    });
+                }
+            }, 'alerta_id', 'alerta_id');
     }
 
     public function syncExpiryAlert(int $lotId, int $locationId, object $lot): void
@@ -68,7 +83,7 @@ class StockExpiryAlertService
             ->lockForUpdate()
             ->first(['lote_id']);
 
-        $alerts = DB::table('alertas')
+        $alerts = $this->sedeContext->scopeProcess(DB::table('alertas'))
             ->whereIn('tipo_alerta', ['VENCIMIENTO', 'VENCIDO'])
             ->where('lote_id', $lotId)
             ->where('ubicacion_id', $locationId)
@@ -101,6 +116,8 @@ class StockExpiryAlertService
 
         if (! $current) {
             $alertId = DB::table('alertas')->insertGetId([
+                'public_id' => (string) Str::uuid(),
+                'sede_id' => $lot->sede_id,
                 'tipo_alerta' => $desiredType,
                 'prioridad' => $priority,
                 'producto_id' => $lot->producto_id,

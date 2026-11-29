@@ -55,6 +55,7 @@ class DeliveryOrderLabelService
             ->orderBy('entrega_detalle.entrega_detalle_id')
             ->get([
                 'entrega_detalle.entrega_detalle_id',
+                'entrega_detalle.public_id',
                 'entrega_detalle.producto_id',
                 'entrega_detalle.lote_id',
                 'entrega_detalle.cantidad',
@@ -128,7 +129,7 @@ class DeliveryOrderLabelService
         ];
     }
 
-    private function printSettings(): array
+    public function printSettings(): array
     {
         $width = $this->dimension(config('labels.width_mm'), 'LABEL_WIDTH_MM', 10, 500);
         $height = $this->dimension(config('labels.height_mm'), 'LABEL_HEIGHT_MM', 10, 500);

@@ -5,6 +5,11 @@
 namespace App\Providers;
 
 use App\Support\People\Rut;
+use App\Models\Paciente;
+use App\Models\Producto;
+use App\Models\Usuario;
+use App\Models\RecordAccessRecord;
+use App\Policies\RecordAccessPolicy;
 use App\View\Composers\AppLayoutComposer;
 use App\View\Composers\TopbarComposer;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -12,6 +17,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Support\Facades\Gate;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -28,6 +34,11 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Gate::policy(Paciente::class, RecordAccessPolicy::class);
+        Gate::policy(Producto::class, RecordAccessPolicy::class);
+        Gate::policy(Usuario::class, RecordAccessPolicy::class);
+        Gate::policy(RecordAccessRecord::class, RecordAccessPolicy::class);
+
         View::composer('layouts.app', AppLayoutComposer::class);
         View::composer('partials.topbar', TopbarComposer::class);
 

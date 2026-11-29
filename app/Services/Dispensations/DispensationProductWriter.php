@@ -5,9 +5,11 @@ namespace App\Services\Dispensations;
 use App\Services\Inventory\FefoInventoryAllocator;
 use App\Services\Inventory\InventoryKardexService;
 use App\Services\Alerts\StockAlertService;
+use App\Services\Sedes\SedeContext;
 use App\Support\Inventory\InventoryQuantitySnapshot;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class DispensationProductWriter
@@ -15,7 +17,8 @@ class DispensationProductWriter
     public function __construct(
         private readonly FefoInventoryAllocator $allocator,
         private readonly InventoryKardexService $kardex,
-        private readonly StockAlertService $alerts
+        private readonly StockAlertService $alerts,
+        private readonly SedeContext $sedeContext
     ) {}
 
     public function write(
@@ -26,15 +29,15 @@ class DispensationProductWriter
         ?object $recipe,
         Collection $prescribedDetails,
         Collection $alreadyDispensed,
-        Collection $alreadyDispensedThisMonth,
-        bool $monthlyLimitApplies,
         array $locationIds,
         ?string $authorizerRut,
         string $userRut,
         string $today,
         bool $isSos
     ): array {
+        $sedeId = $this->sedeContext->writeSedeId();
         $product = DB::table('productos')->where('producto_id', $detail['producto_id'])
+            ->where('sede_id', $sedeId)
             ->where('activo', true)->lockForUpdate()->first();
         if (! $product) {
             throw ValidationException::withMessages(["detalles.{$index}.producto_id" => 'El producto no está disponible.']);
@@ -49,21 +52,19 @@ class DispensationProductWriter
             : DB::table('unidades_medida')
                 ->where('unidad_medida_id', $product->unidad_base_inventario_id)
                 ->value('codigo');
-        $dispensedQuantities = $monthlyLimitApplies ? $alreadyDispensedThisMonth : $alreadyDispensed;
         $remaining = $isSos
             ? null
-            : max(0, (float) $prescriptionDetail->cantidad_indicada - (float) ($dispensedQuantities->get($product->producto_id) ?? 0));
+            : max(0, (float) $prescriptionDetail->cantidad_indicada - (float) ($alreadyDispensed->get($product->producto_id) ?? 0));
         if (! $isSos && (float) $detail['cantidad'] > $remaining + 0.00001) {
             throw ValidationException::withMessages([
-                "detalles.{$index}.cantidad" => $monthlyLimitApplies
-                    ? 'La cantidad a entregar supera el saldo disponible para este mes: '.$remaining.'.'
-                    : 'La cantidad solicitada supera lo que queda indicado en la receta.',
+                "detalles.{$index}.cantidad" => 'La cantidad solicitada supera lo que queda indicado en la receta.',
             ]);
         }
 
-        $quota = DB::table('cuotas_paciente')
-            ->join('paciente_programa', 'paciente_programa.paciente_programa_id', '=', 'cuotas_paciente.paciente_programa_id')
-            ->join('programas_salud', 'programas_salud.programa_id', '=', 'paciente_programa.programa_id')
+        $quota = DB::table('programas_salud')
+            ->where('programas_salud.sede_id', $sedeId)
+            ->join('paciente_programa', 'paciente_programa.programa_id', '=', 'programas_salud.programa_id')
+            ->join('cuotas_paciente', 'cuotas_paciente.paciente_programa_id', '=', 'paciente_programa.paciente_programa_id')
             ->where('paciente_programa.paciente_rut', $patient->rut)
             ->where('paciente_programa.activo', true)
             ->where('programas_salud.activo', true)
@@ -92,25 +93,32 @@ class DispensationProductWriter
         );
         foreach ($allocations as $lot) {
             DB::table('entrega_detalle')->insert([
+                'public_id' => (string) Str::uuid(),
                 'entrega_id' => $deliveryId,
                 'lote_id' => $lot->lote_id,
                 'producto_id' => $product->producto_id,
                 'cantidad' => $lot->cantidad_asignada,
-                'producto_nombre_snapshot' => $product->nombre,
+                'producto_nombre_snapshot' => $isSos
+                    ? $product->nombre
+                    : ($prescriptionDetail->producto_nombre_snapshot ?: $product->nombre),
                 'unidad_base_codigo_snapshot' => $unitBaseCode,
-                'cantidad_indicada_snapshot' => null,
-                'duracion_dias_snapshot' => null,
+                'cantidad_indicada_snapshot' => $isSos ? null : $prescriptionDetail->cantidad_indicada,
+                'duracion_dias_snapshot' => $isSos ? null : $prescriptionDetail->duracion_dias,
                 'numero_lote_snapshot' => $lot->numero_lote,
                 'fecha_vencimiento_lote_snapshot' => $lot->fecha_vencimiento,
                 'cuota_id' => $quotaRow->cuota_id ?? null,
-                'dosis' => $isSos ? null : ($detail['dosis'] ?? $prescriptionDetail->dosis),
-                'horario' => $detail['frecuencia'] ?? ($isSos ? 'SOS' : $prescriptionDetail->frecuencia),
-                'indicaciones' => $detail['indicaciones'] ?? ($isSos ? 'Tratamiento SOS' : $prescriptionDetail->indicaciones),
+                'dosis' => $isSos ? null : $prescriptionDetail->dosis,
+                'horario' => $isSos ? 'SOS' : implode(' · ', array_filter([
+                    $prescriptionDetail->horario,
+                    $prescriptionDetail->frecuencia,
+                ])),
+                'indicaciones' => $isSos ? 'Tratamiento SOS' : $prescriptionDetail->indicaciones,
             ]);
             DB::table('movimientos_inventario')->insert([
                 'lote_id' => $lot->lote_id,
                 'ubicacion_id' => $lot->ubicacion_id,
                 'tipo_movimiento' => 'SALIDA',
+                'sede_id' => $sedeId,
                 'cantidad' => $lot->cantidad_asignada,
                 ...InventoryQuantitySnapshot::forBaseQuantity((int) $product->producto_id, (float) $lot->cantidad_asignada),
                 'usuario_rut' => $userRut,
@@ -132,6 +140,7 @@ class DispensationProductWriter
             if ($product->es_controlado) {
                 DB::table('movimientos_controlados')->insert([
                     'producto_id' => $product->producto_id,
+                    'sede_id' => $sedeId,
                     'lote_id' => $lot->lote_id,
                     'tipo_movimiento' => 'SALIDA',
                     'cantidad' => $lot->cantidad_asignada,
@@ -155,12 +164,6 @@ class DispensationProductWriter
         }
 
         $alreadyDispensed->put($product->producto_id, (float) ($alreadyDispensed->get($product->producto_id) ?? 0) + (float) $detail['cantidad']);
-        if ($monthlyLimitApplies) {
-            $alreadyDispensedThisMonth->put(
-                $product->producto_id,
-                (float) ($alreadyDispensedThisMonth->get($product->producto_id) ?? 0) + (float) $detail['cantidad']
-            );
-        }
 
         return [
             'producto_id' => $product->producto_id,

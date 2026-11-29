@@ -12,7 +12,7 @@
     <section class="card" id="personas-autorizadas">
         <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-users-gear text-primary"></i> Consultar personas autorizadas</h2></span></div>
         <div class="card-body">
-            <form action="{{ route('authorized-people.index') }}" method="get" class="form-grid">
+            <form action="{{ route('authorized-people.index') }}" method="get" class="form-grid" data-live-search>
                 <div class="form-group"><label for="buscar-autorizacion">Buscar autorización</label><input class="form-control" id="buscar-autorizacion" name="buscar" value="{{ $filters['buscar'] ?? '' }}" placeholder="Nombre, RUT, vínculo o paciente"></div>
                 <x-patient-search id="paciente-autorizacion" name="paciente_rut" label="Paciente" :selected-patient="$selectedPatientFilter" placeholder="Todos los pacientes" help-text="Deja vacío para incluir todos los pacientes." />
                 <div class="form-group"><label for="estado-autorizacion">Estado</label><select class="form-control" id="estado-autorizacion" name="estado"><option value="" @selected(($filters['estado'] ?? null) === null)>Todos</option><option value="activo" @selected(($filters['estado'] ?? null) === 'activo')>Activa</option><option value="inactivo" @selected(($filters['estado'] ?? null) === 'inactivo')>Revocada</option></select></div>
@@ -39,11 +39,15 @@
                     </x-slot:details>
                     <x-slot:actions>
                         @if (auth()->user()->hasAnyRole(['Administrador']))
-                            <a class="btn btn-outline btn-small" href="{{ route('authorized-people.edit', $authorizedPerson->persona_autorizada_id) }}">Editar</a>
-                            <form action="{{ route('authorized-people.toggle', $authorizedPerson->persona_autorizada_id) }}" method="post">
-                                @csrf @method('patch')
-                                <button class="btn btn-outline btn-small" type="submit">{{ $authorizedPerson->activo ? 'Desactivar' : 'Activar' }}</button>
-                            </form>
+                            @if (isset($authorizedPerson->edit_url, $authorizedPerson->toggle_url))
+                                <a class="btn btn-outline btn-small" href="{{ $authorizedPerson->edit_url }}">Editar</a>
+                                <form action="{{ $authorizedPerson->toggle_url }}" method="post">
+                                    @csrf @method('patch')
+                                    <button class="btn btn-outline btn-small" type="submit">{{ $authorizedPerson->activo ? 'Desactivar' : 'Activar' }}</button>
+                                </form>
+                            @else
+                                <span class="person-card-unavailable">Acciones no disponibles</span>
+                            @endif
                         @else
                             <span class="person-card-unavailable">{{ $authorizedPerson->activo ? 'Vigente' : 'Revocada' }}</span>
                         @endif

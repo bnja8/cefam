@@ -4,14 +4,19 @@
 namespace App\Services\ControlledLedger;
 
 use App\Services\Audit\AuditLogger;
+use App\Services\Sedes\SedeContext;
 use App\Models\Usuario;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 
 class ControlledInventoryReconciliationService
 {
-    public function __construct(private readonly AuditLogger $audit)
+    public function __construct(
+        private readonly AuditLogger $audit,
+        private readonly SedeContext $sedeContext
+    )
     {
     }
 
@@ -38,11 +43,13 @@ class ControlledInventoryReconciliationService
             throw ValidationException::withMessages(['password' => 'La clave de firma no es correcta.']);
         }
 
-        return DB::transaction( function () use ($data, $user) {
+        $sedeId = $this->sedeContext->writeSedeId(user: $user);
+        return DB::transaction( function () use ($data, $user, $sedeId) {
             $lot = DB::table('lotes')
                 ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
                 ->where('lotes.lote_id', $data['lote_id'])
                 ->where('productos.producto_id', $data['producto_id'])
+                ->where('productos.sede_id', $sedeId)
                 ->where('productos.es_controlado', true)
                 ->where('productos.activo', true)
                 ->lockForUpdate()
@@ -54,6 +61,7 @@ class ControlledInventoryReconciliationService
 
             $location = DB::table('ubicaciones')
                 ->where('ubicacion_id', $data['ubicacion_id'])
+                ->where('sede_id', $sedeId)
                 ->lockForUpdate()
                 ->first(['nombre']);
             if (! $location) {
@@ -98,6 +106,7 @@ class ControlledInventoryReconciliationService
             $difference = $countedQuantity - $systemQuantity;
             $message = "Descuadre en {$lot->nombre}, lote {$lot->numero_lote}, {$location->nombre}: sistema {$systemQuantity}; conteo físico {$countedQuantity}; diferencia {$difference}.";
             $alertData = [
+                'sede_id' => $sedeId,
                 'nivel_actual' => $countedQuantity,
                 'mensaje' => $message,
             ];
@@ -107,6 +116,7 @@ class ControlledInventoryReconciliationService
                 $alertId = $openAlert->alerta_id;
             } else {
                 $alertId = DB::table('alertas')->insertGetId($alertData + [
+                    'public_id' => (string) Str::uuid(),
                     'tipo_alerta' => 'DESCUADRE_CONTROLADO',
                     'lote_id' => $lot->lote_id,
                     'ubicacion_id' => $data['ubicacion_id'],

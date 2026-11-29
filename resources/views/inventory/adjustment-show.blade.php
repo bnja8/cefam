@@ -112,7 +112,7 @@
                             </button>
                         </header>
                         <form
-                            action="{{ route('inventory.adjustments.resolve', $adjustmentDetails->first()->solicitud_ajuste_id) }}"
+                            action="{{ $adjustmentDetails->first()->resolve_url }}"
                             method="post"
                             class="inventory-adjustment-confirmation-form"
                             data-adjustment-resolution-form

@@ -3,18 +3,22 @@
 namespace App\Services\Programs;
 
 use App\Services\Audit\AuditLogger;
+use App\Services\Sedes\SedeContext;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class HealthProgramEnrollmentService
 {
+    public function __construct(private readonly SedeContext $sedeContext) {}
+
     public function enroll(array $data, AuditLogger $audit): int
     {
-        return DB::transaction(function () use ($data, $audit) {
+        $sedeId = $this->sedeContext->writeSedeId();
+        return DB::transaction(function () use ($data, $audit, $sedeId) {
             $patientIsActive = DB::table('pacientes')->where('rut', $data['paciente_rut'])
                 ->where('activo', true)->lockForUpdate()->first(['rut']);
             $programIsActive = DB::table('programas_salud')->where('programa_id', $data['programa_id'])
-                ->where('activo', true)->lockForUpdate()->first(['programa_id']);
+                ->where('activo', true)->where('sede_id', $sedeId)->lockForUpdate()->first(['programa_id']);
             if (! $patientIsActive || ! $programIsActive) {
                 throw ValidationException::withMessages([
                     'paciente_rut' => 'El paciente o programa ya no está activo.',
@@ -43,6 +47,7 @@ class HealthProgramEnrollmentService
                 $activeProductIds = DB::table('productos')
                     ->whereIn('producto_id', collect($quotas)->pluck('producto_id'))
                     ->where('activo', true)
+                    ->where('sede_id', $sedeId)
                     ->lockForUpdate()
                     ->pluck('producto_id')
                     ->map(fn ($productId) => (string) $productId)

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Supplies;
 use App\Http\Controllers\Controller;
 use App\Actions\Supplies\SupplyIndexAction;
 use App\Actions\Supplies\SupplyReceiptAction;
+use App\Actions\Supplies\SupplyReceiptResolutionAction;
 use App\Actions\Supplies\SupplyRequestAction;
 use App\Actions\Supplies\SupplySearchAndDetailAction;
 use App\Services\Audit\AuditLogger;
@@ -12,13 +13,23 @@ use App\Services\Inventory\InventoryKardexService;
 use App\Services\Inventory\InventoryQuantityConverter;
 use App\Services\Alerts\StockAlertService;
 use App\Services\Notifications\UserNotificationService;
+use App\Services\Records\RecordAccessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
 
 class SupplyController extends Controller
 {
+    public function searchReceiptProducts(
+        Request $request,
+        AuditLogger $audit,
+        SupplySearchAndDetailAction $query
+    ): JsonResponse {
+        return $query->searchReceiptProducts($request, $audit);
+    }
+
     public function searchRequestProducts(
         Request $request,
         AuditLogger $audit,
@@ -28,29 +39,98 @@ class SupplyController extends Controller
         return $query->searchRequestProducts($request, $audit);
     }
 
-    public function shipmentDetail(int $shipmentId, SupplySearchAndDetailAction $query): JsonResponse
+    public function shipmentDetail(string $shipmentPublicId, SupplySearchAndDetailAction $query): JsonResponse
     {
-        return $query->shipmentDetail($shipmentId);
+        return $query->shipmentDetail($shipmentPublicId);
     }
 
-    public function requestDetail(int $requestId, SupplySearchAndDetailAction $query): JsonResponse
+    public function showShipment(string $shipmentPublicId, SupplySearchAndDetailAction $query): View
     {
-        return $query->requestDetail($requestId);
+        $detail = $query->shipmentDetailData($shipmentPublicId);
+
+        return view('supplies.shipment-show', [
+            'shipment' => $detail['remesa'],
+            'details' => $detail['detalles'],
+            'documents' => $detail['documentos'],
+        ]);
     }
 
-    public function index(Request $request, AuditLogger $audit, SupplyIndexAction $query): View|JsonResponse
+    public function downloadShipmentDocument(
+        string $shipmentPublicId,
+        int $documentId,
+        SupplySearchAndDetailAction $query
+    ) {
+        $document = $query->shipmentDocument($shipmentPublicId, $documentId);
+        abort_unless(Storage::disk('local')->exists($document->ruta), 404);
+
+        return Storage::disk('local')->download($document->ruta, $document->nombre_original, [
+            'Content-Type' => $document->mime,
+        ]);
+    }
+
+    public function resolveReceipt(
+        Request $request,
+        string $shipmentPublicId,
+        int $detailId,
+        AuditLogger $audit,
+        StockAlertService $alerts,
+        InventoryKardexService $kardex,
+        SupplyReceiptResolutionAction $action
+    ): RedirectResponse|JsonResponse {
+        return $action->resolve($request, $shipmentPublicId, $detailId, $audit, $alerts, $kardex);
+    }
+
+    public function requestDetail(string $requestPublicId, SupplySearchAndDetailAction $query): JsonResponse
     {
-        return $query->index($request, $audit);
+        return $query->requestDetail($requestPublicId);
+    }
+
+    public function showRequest(string $requestPublicId, SupplySearchAndDetailAction $query): View
+    {
+        $detail = $query->requestDetailData($requestPublicId);
+
+        return view('supplies.request-show', [
+            'supplyRequest' => $detail['solicitud'],
+            'details' => $detail['detalles'],
+            'history' => $detail['historial'],
+        ]);
+    }
+
+    public function receiptRequestLines(
+        int $requestId,
+        AuditLogger $audit,
+        SupplySearchAndDetailAction $query
+    ): JsonResponse {
+        return $query->receiptRequestLines($requestId, $audit);
+    }
+
+    public function index(
+        Request $request,
+        AuditLogger $audit,
+        SupplyIndexAction $query,
+        RecordAccessService $recordAccess
+    ): View|JsonResponse|RedirectResponse
+    {
+        return $query->index($request, $audit, $recordAccess);
     }
 
     public function storeRequest(
         Request $request,
         AuditLogger $audit,
         UserNotificationService $notifications,
-        SupplyRequestAction $action
+        SupplyRequestAction $action,
+        RecordAccessService $recordAccess
     ): RedirectResponse|JsonResponse
     {
-        return $action->storeRequest($request, $audit, $notifications);
+        return $action->storeRequest($request, $audit, $notifications, $recordAccess);
+    }
+
+    public function resolveRequest(
+        Request $request,
+        AuditLogger $audit,
+        SupplyRequestAction $action
+    ): RedirectResponse|JsonResponse {
+        return $action->resolveRequest($request, $audit);
     }
 
     public function receive(
@@ -59,8 +139,9 @@ class SupplyController extends Controller
         StockAlertService $alerts,
         InventoryQuantityConverter $quantityConverter,
         InventoryKardexService $kardex,
-        SupplyReceiptAction $action
+        SupplyReceiptAction $action,
+        RecordAccessService $recordAccess
     ): RedirectResponse|JsonResponse {
-        return $action->receive($request, $audit, $alerts, $quantityConverter, $kardex);
+        return $action->receive($request, $audit, $alerts, $quantityConverter, $kardex, $recordAccess);
     }
 }

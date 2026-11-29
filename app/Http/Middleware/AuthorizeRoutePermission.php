@@ -17,6 +17,15 @@ class AuthorizeRoutePermission
 
     public function handle(Request $request, Closure $next): Response
     {
+        $routeMiddleware = $request->route()?->gatherMiddleware() ?? [];
+        $hasRecordContext = collect($routeMiddleware)->contains(static fn ($middleware): bool =>
+            str_starts_with((string) $middleware, 'record.context:')
+            || (string) $middleware === ValidateRecordContext::class
+        );
+        if ($hasRecordContext) {
+            return $next($request);
+        }
+
         $user = $request->user();
         if ($user === null) {
             return $next($request);

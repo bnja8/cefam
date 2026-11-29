@@ -3,59 +3,94 @@
 namespace App\Services\Alerts;
 
 use App\Services\Notifications\UserNotificationService;
+use App\Services\Sedes\SedeContext;
 use App\Support\Formatting\NumberFormat;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class StockThresholdAlertService
 {
-    public function __construct(private readonly UserNotificationService $notifications) {}
+    public function __construct(
+        private readonly UserNotificationService $notifications,
+        private readonly SedeContext $sedeContext
+    ) {}
 
     public function refreshConfiguredStockAlerts(): Collection
     {
-        return DB::transaction(function () {
-            $snapshots = DB::table('vw_stock_producto_ubicacion')
+        $criticalSnapshots = collect();
+        $lastProductId = 0;
+        $lastLocationId = 0;
+
+        do {
+            $snapshots = $this->sedeContext->scopeProcess(DB::table('vw_stock_producto_ubicacion'), 'sede_id')
+                ->when($lastProductId > 0, fn ($query) => $query->where(function ($query) use ($lastProductId, $lastLocationId): void {
+                    $query->where('producto_id', '>', $lastProductId)
+                        ->orWhere(function ($query) use ($lastProductId, $lastLocationId): void {
+                            $query->where('producto_id', $lastProductId)
+                                ->where('ubicacion_id', '>', $lastLocationId);
+                        });
+                }))
                 ->orderBy('producto_id')
                 ->orderBy('ubicacion_id')
+                ->limit(250)
                 ->get();
 
             foreach ($snapshots as $snapshot) {
-                $this->syncCriticalStockAlert($snapshot);
+                DB::transaction(fn () => $this->syncCriticalStockAlert($snapshot));
+                if ((float) $snapshot->stock_disponible <= (float) $snapshot->stock_minimo) {
+                    $criticalSnapshots->push($snapshot);
+                }
             }
 
-            $configuredLocations = $snapshots
-                ->mapWithKeys(fn ($snapshot) => [$this->stockPairKey($snapshot->producto_id, $snapshot->ubicacion_id) => true]);
-            DB::table('alertas')
-                ->leftJoin('lotes', 'lotes.lote_id', '=', 'alertas.lote_id')
-                ->where('tipo_alerta', 'STOCK_CRITICO')
-                ->whereNull('resuelta_at')
-                ->orderBy('alerta_id')
-                ->get([
-                    'alertas.alerta_id',
-                    DB::raw('COALESCE(alertas.producto_id, lotes.producto_id) as producto_id'),
-                    'alertas.ubicacion_id',
-                ])
-                ->each(function ($alert) use ($configuredLocations) {
-                    if (! $configuredLocations->has($this->stockPairKey($alert->producto_id, $alert->ubicacion_id))) {
-                        $this->resolveCriticalStockAlerts($alert->producto_id, $alert->ubicacion_id);
-                    }
-                });
+            $lastSnapshot = $snapshots->last();
+            if ($lastSnapshot) {
+                $lastProductId = (int) $lastSnapshot->producto_id;
+                $lastLocationId = (int) $lastSnapshot->ubicacion_id;
+            }
+        } while ($snapshots->isNotEmpty());
 
-            return $snapshots->filter(
-                // Conserva los elementos que cumplen la condición.
-                fn ($snapshot) => (float) $snapshot->stock_disponible <= (float) $snapshot->stock_minimo
-            )->values();
-        });
+        $this->sedeContext->scopeProcess(DB::table('alertas'))
+            ->leftJoin('lotes', 'lotes.lote_id', '=', 'alertas.lote_id')
+            ->whereIn('alertas.tipo_alerta', ['SIN_EXISTENCIAS', 'STOCK_CRITICO', 'STOCK_BAJO'])
+            ->whereNull('alertas.resuelta_at')
+            ->whereNotExists(function ($query): void {
+                $query->selectRaw('1')
+                    ->from('vw_stock_producto_ubicacion as stock')
+                    ->whereColumn('stock.ubicacion_id', 'alertas.ubicacion_id')
+                    ->whereRaw('stock.producto_id = COALESCE(alertas.producto_id, lotes.producto_id)');
+            })
+            ->orderBy('alertas.alerta_id')
+            ->select('alertas.alerta_id')
+            ->chunkById(250, function ($staleAlerts): void {
+                foreach ($staleAlerts as $alert) {
+                    DB::transaction(function () use ($alert): void {
+                        $updated = $this->sedeContext->scopeProcess(DB::table('alertas'))
+                            ->where('alerta_id', $alert->alerta_id)
+                            ->whereNull('resuelta_at')
+                            ->update([
+                                'estado' => 'RESUELTA',
+                                'resuelta_at' => now(),
+                                'ultima_evaluacion_en' => now(),
+                            ]);
+                        if ($updated > 0) {
+                            $this->recordResolutionHistory((int) $alert->alerta_id);
+                        }
+                    });
+                }
+            }, 'alertas.alerta_id', 'alerta_id');
+
+        return $criticalSnapshots->values();
     }
 
     public function refreshProductLocation(int $productId, int $locationId): void
     {
-        DB::table('productos')
+        $this->sedeContext->scopeProcess(DB::table('productos'))
             ->where('producto_id', $productId)
             ->lockForUpdate()
             ->first(['producto_id']);
 
-        $snapshot = DB::table('vw_stock_producto_ubicacion')
+        $snapshot = $this->sedeContext->scopeProcess(DB::table('vw_stock_producto_ubicacion'), 'sede_id')
             ->where('producto_id', $productId)
             ->where('ubicacion_id', $locationId)
             ->first();
@@ -69,7 +104,7 @@ class StockThresholdAlertService
 
     private function syncCriticalStockAlert(object $snapshot): void
     {
-        DB::table('productos')
+        $this->sedeContext->scopeProcess(DB::table('productos'))
             ->where('producto_id', $snapshot->producto_id)
             ->lockForUpdate()
             ->first(['producto_id']);
@@ -95,7 +130,7 @@ class StockThresholdAlertService
         }
 
         $types = ['SIN_EXISTENCIAS', 'STOCK_CRITICO', 'STOCK_BAJO'];
-        $alerts = DB::table('alertas')
+        $alerts = $this->sedeContext->scopeProcess(DB::table('alertas'))
             ->whereIn('tipo_alerta', $types)
             ->where('ubicacion_id', $snapshot->ubicacion_id)
             ->where(function ($query) use ($snapshot) {
@@ -130,6 +165,8 @@ class StockThresholdAlertService
         if (! $current) {
             $key = 'STOCK:'.$snapshot->producto_id.':'.$snapshot->ubicacion_id.':'.$desiredType;
             $alertId = DB::table('alertas')->insertGetId([
+                'public_id' => (string) Str::uuid(),
+                'sede_id' => $snapshot->sede_id,
                 'tipo_alerta' => $desiredType,
                 'prioridad' => $priority,
                 'producto_id' => $snapshot->producto_id,
@@ -171,7 +208,7 @@ class StockThresholdAlertService
 
     private function resolveCriticalStockAlerts(int $productId, int $locationId): void
     {
-        DB::table('alertas')
+        $this->sedeContext->scopeProcess(DB::table('alertas'))
             ->whereIn('tipo_alerta', ['SIN_EXISTENCIAS', 'STOCK_CRITICO', 'STOCK_BAJO'])
             ->where('ubicacion_id', $locationId)
             ->where(function ($query) use ($productId) {
@@ -193,11 +230,6 @@ class StockThresholdAlertService
                 ]);
                 $this->recordResolutionHistory((int) $alert->alerta_id);
             });
-    }
-
-    private function stockPairKey(int|string|null $productId, int|string|null $locationId): string
-    {
-        return $productId.':'.$locationId;
     }
 
     private function recordResolutionHistory(int $alertId): void

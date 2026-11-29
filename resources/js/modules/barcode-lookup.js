@@ -3,7 +3,8 @@ const resolveBarcode = async (target, barcode) /* Callback que procesa el paso a
         ? target
         : target.closest('[data-product-picker]')?.querySelector('[data-product-select]');
     if (!productSelect) return;
-    const status = productSelect.closest('[data-dispensation-row]')?.querySelector('[data-product-status]');
+    const row = productSelect.closest('[data-dispensation-row], [data-transfer-row], [data-adjustment-row], [data-shipment-row]');
+    const status = row?.querySelector('[data-product-status]') || productSelect.closest('[data-product-picker]')?.querySelector('[data-product-status]');
     if (!status) return;
 
     status.hidden = false;
@@ -31,11 +32,15 @@ const resolveBarcode = async (target, barcode) /* Callback que procesa el paso a
                 option.dataset.controlled = String(Number(result.es_controlado));
                 productSelect.add(option);
             }
+        if (typeof result.fefo_url === 'string') option.dataset.fefoUrl = result.fefo_url;
             productSelect.value = option.value;
             productSelect.dispatchEvent(new Event('change', { bubbles: true }));
             status.textContent = result.lote_fefo
                 ? `Producto seleccionado: ${result.nombre}.`
                 : `${result.nombre} seleccionado; no hay stock vigente disponible en vitrina.`;
+            document.dispatchEvent(new CustomEvent('barcode-scanner:product-selected', {
+                detail: { row: productSelect.closest('.detail-row'), select: productSelect },
+            }));
         }
     } catch (error) {
         status.textContent = error instanceof Error ? error.message : 'Ocurrió un error al buscar el código.';
@@ -48,6 +53,7 @@ const refreshFefoPreview = async (productSelect) => {
     const status = summary || scannerStatus;
     const quantityInput = row?.querySelector('input[name$="[cantidad]"]');
     const productId = productSelect.value;
+    const fefoUrl = productSelect.selectedOptions[0]?.dataset.fefoUrl;
     const requestId = String(Number(productSelect.dataset.fefoRequest || 0) + 1);
     productSelect.dataset.fefoRequest = requestId;
 
@@ -60,14 +66,13 @@ const refreshFefoPreview = async (productSelect) => {
         });
         return;
     }
-    if (!productSelect.dataset.fefoUrl || !status) return;
+    if (!fefoUrl || !status) return;
 
     status.hidden = false;
     status.dataset.state = 'loading';
     status.textContent = 'Consultando lotes vigentes en vitrina según FEFO…';
     try {
-        const url = new URL(productSelect.dataset.fefoUrl, window.location.origin);
-        url.pathname = url.pathname.replace(/\/0\/fefo$/, `/${productId}/fefo`);
+        const url = new URL(fefoUrl, window.location.origin);
         const response = await fetch(url, { headers: { Accept: 'application/json' } });
         const result = await response.json();
         if (requestId !== productSelect.dataset.fefoRequest) return;
@@ -159,93 +164,79 @@ export const initializeBarcodeLookup = () => {
     });
 };
 export const initializeBarcodeScanner = () => {
+    let scannerActive = false;
     let scannerBuffer = '';
     let lastScannerKeyAt = 0;
-    let scannerSelect = null;
+    let scannerInput = null;
     let rapidScan = true;
     const indicators = [...document.querySelectorAll('[data-barcode-scanner-test]')];
-    let indicatorBuffer = '';
-    let lastIndicatorKeyAt = 0;
-    let indicatorCompletionTimeout;
-    let indicatorResetTimeout;
-    let indicatorDetected = false;
-    const setIndicatorState = (state, message) => {
-        indicators.forEach((indicator)  => {
-            indicator.dataset.scannerState = state;
+
+    const updateIndicator = () => {
+        indicators.forEach((indicator) => {
+            indicator.dataset.scannerState = scannerActive ? 'active' : 'inactive';
             const status = indicator.querySelector('[data-scanner-test-status]');
-            if (status) status.textContent = message;
+            const button = indicator.querySelector('[data-barcode-scanner-toggle]');
+            if (status) status.textContent = scannerActive
+                ? 'Lector activo. Escanea un medicamento y se agregará a la lista.'
+                : 'Lector inactivo. Activa el lector para escanear.';
+            if (button) {
+                button.setAttribute('aria-pressed', String(scannerActive));
+                button.textContent = scannerActive ? 'Detener lector' : 'Activar lector';
+            }
         });
     };
 
-    const markReading = () => {
-        window.clearTimeout(indicatorCompletionTimeout);
-        window.clearTimeout(indicatorResetTimeout);
-        indicatorBuffer = '';
-        lastIndicatorKeyAt = 0;
-        indicatorDetected = true;
-        setIndicatorState('reading', 'Detectada la lectura');
-        indicatorResetTimeout = window.setTimeout(() /* Ejecuta la acción al finalizar la espera. */ => {
-            setIndicatorState('detected', 'Detectado pero sin lectura');
-        }, 2500);
-    };
+    document.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-barcode-scanner-toggle]');
+        if (!button) return;
+        scannerActive = !scannerActive;
+        scannerBuffer = '';
+        scannerInput = null;
+        updateIndicator();
+        if (scannerActive) {
+            const form = button.closest('form');
+            const searchInput = [...(form?.querySelectorAll('[data-product-search-input]') || [])]
+                .find((input) => !document.getElementById(input.dataset.productValueTarget)?.value);
+            const barcodeSelect = form?.querySelector('select[data-product-select][data-barcode-url]:not([hidden])');
+            (searchInput || barcodeSelect)?.focus();
+        }
+    });
 
-    if (indicators.length > 0) {
-        document.addEventListener('keydown', (event)  => {
-            if (event.repeat) return;
-            if (typeof event.key !== 'string') return;
+    document.addEventListener('barcode-scanner:product-selected', (event) => {
+        if (!scannerActive) return;
+        const row = event.detail?.row;
+        const list = row?.closest('.detail-rows');
+        if (!list?.id) return;
+        const addButton = [...document.querySelectorAll('[data-add-row]')]
+            .find((button) => button.dataset.addRow === list.id);
+        const maxRows = Number(list.dataset.maxRows || 30);
+        if (!addButton || list.children.length >= maxRows) return;
 
-            const now = performance.now();
-            const gap = now - lastIndicatorKeyAt;
-            const isTerminator = event.key === 'Enter' || event.key === 'Tab';
+        window.setTimeout(() => {
+            addButton.click();
+            const nextRow = list.lastElementChild;
+            const nextInput = nextRow?.querySelector('[data-product-search-input], select[data-product-select][data-barcode-url]');
+            nextInput?.focus();
+        }, 0);
+    });
 
-            if (isTerminator) {
-                if (indicatorBuffer.length >= 4 && gap <= 120) {
-                    if (event.key === 'Enter') event.preventDefault();
-                    markReading();
-                }
-                return;
-            }
-
-            if (event.key.length !== 1) return;
-
-            if (gap > 120 || indicatorBuffer.length === 0) {
-                indicatorBuffer = event.key;
-            } else if (gap <= 80) {
-                indicatorBuffer += event.key;
-            } else {
-                indicatorBuffer = event.key;
-            }
-            lastIndicatorKeyAt = now;
-
-            if (indicatorBuffer.length >= 2 && gap <= 80) {
-                indicatorDetected = true;
-                window.clearTimeout(indicatorResetTimeout);
-                setIndicatorState('detected', 'Detectado pero sin lectura');
-            }
-
-            window.clearTimeout(indicatorCompletionTimeout);
-            if (indicatorDetected && indicatorBuffer.length >= 4 && gap <= 80) {
-                indicatorCompletionTimeout = window.setTimeout(markReading, 150);
-            }
-        });
-    }
-
-    document.addEventListener('keydown', (event)  => {
+    document.addEventListener('keydown', (event) => {
+        if (!scannerActive) return;
         const target = event.target;
-        const isProductSelect = target instanceof HTMLSelectElement && target.matches('[data-product-select]');
         const isProductSearch = target instanceof HTMLInputElement && target.matches('[data-product-search-input]');
-        if (!isProductSelect && !isProductSearch) {
+        const isBarcodeSelect = target instanceof HTMLSelectElement && target.matches('[data-product-select][data-barcode-url]');
+        if (!isProductSearch && !isBarcodeSelect) {
             scannerBuffer = '';
-            scannerSelect = null;
+            scannerInput = null;
             return;
         }
         if (typeof event.key !== 'string') return;
 
         const now = performance.now();
-        if (now - lastScannerKeyAt > 120 || scannerSelect !== target) {
+        if (now - lastScannerKeyAt > 120 || scannerInput !== target) {
             scannerBuffer = '';
             rapidScan = true;
-            scannerSelect = target;
+            scannerInput = target;
         } else if (now - lastScannerKeyAt > 80) {
             rapidScan = false;
         }
@@ -257,10 +248,8 @@ export const initializeBarcodeScanner = () => {
             if (barcode.length >= 4 && rapidScan) {
                 event.preventDefault();
                 event.stopPropagation();
-                if (isProductSearch) {
-                    target.value = '';
-                    target.dispatchEvent(new Event('input', { bubbles: true }));
-                }
+                target.value = '';
+                target.dispatchEvent(new Event(isProductSearch ? 'input' : 'change', { bubbles: true }));
                 resolveBarcode(target, barcode);
             }
             return;

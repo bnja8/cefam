@@ -3,7 +3,7 @@
     <x-page-header title="Editar personal de salud" description="Actualiza los datos y el estado del profesional." />
     <section class="card">
         <div class="card-body">
-            <form action="{{ route('professionals.update', $professional->rut) }}" method="post" class="form-grid">
+            <form action="{{ app(\App\Services\Records\RecordAccessService::class)->signedRoute('professionals.update', 'personal', $professional->public_id, ['professionalPublicId' => $professional->public_id]) }}" method="post" class="form-grid">
                 @csrf
                 @method('put')
                 <div class="form-group"><label for="rut-personal">RUT</label><input class="form-control" id="rut-personal" value="{{ $professional->rut }}" readonly></div>

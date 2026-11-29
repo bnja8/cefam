@@ -1,6 +1,9 @@
 @extends('layouts.app')
 @section('content')
-    <x-page-header title="Panel de Control" description="Resumen operativo de la farmacia asistencial CESFAM">
+    <x-page-header
+        title="Panel de Control"
+        :description="$dashboardScopeLabel ? 'Resumen operativo de la farmacia asistencial CESFAM · '.$dashboardScopeLabel : 'Resumen operativo de la farmacia asistencial CESFAM'"
+    >
         <x-slot:actions>
             <span class="dashboard-date-badge"><i class="fa-regular fa-calendar" aria-hidden="true"></i> {{ now()->format('d/m/Y') }}</span>
         </x-slot:actions>
@@ -46,9 +49,9 @@
     @endif
 
     <div class="dashboard-flow">
-    @if ($canViewDispensations || $canViewRecipes || $canViewAlerts || $canViewInventory)
+    @if ($dashboardCanViewDispensations || $dashboardCanViewRecipes || $dashboardCanViewAlerts || $dashboardCanViewInventory)
     <section class="dashboard-metrics-grid" aria-label="Indicadores operativos">
-        @if ($canViewDispensations)
+        @if ($dashboardCanViewDispensations)
         <article class="dashboard-metric-card dashboard-metric-blue">
             <div>
                 <span class="dashboard-metric-label">Atenciones hoy</span>
@@ -62,27 +65,35 @@
             <span class="dashboard-metric-icon"><i class="fa-solid fa-circle-check" aria-hidden="true"></i></span>
         </article>
         @endif
-        @if ($canViewRecipes)
+        @if ($dashboardCanViewRecipes)
         <article class="dashboard-metric-card dashboard-metric-violet">
             <div>
                 <span class="dashboard-metric-label">Recetas pendientes</span>
                 <strong class="dashboard-metric-value">{{ number_format($pendingPrescriptions, 0, ',', '.') }}</strong>
-                <a class="dashboard-metric-link" href="{{ route('recipes.index') }}">En espera en ventanilla</a>
+                @if ($canViewRecipes)
+                    <a class="dashboard-metric-link" href="{{ route('recipes.index') }}">En espera en ventanilla</a>
+                @else
+                    <span class="dashboard-metric-footnote">En espera en ventanilla</span>
+                @endif
             </div>
             <span class="dashboard-metric-icon"><i class="fa-solid fa-clock" aria-hidden="true"></i></span>
         </article>
         @endif
-        @if ($canViewAlerts)
+        @if ($dashboardCanViewAlerts)
         <article class="dashboard-metric-card dashboard-metric-red">
             <div>
                 <span class="dashboard-metric-label">Stock crítico</span>
                 <strong class="dashboard-metric-value">{{ number_format($lowStockCount, 0, ',', '.') }}</strong>
-                <a class="dashboard-metric-link" href="{{ route('alerts.map') }}">Revisar alerta</a>
+                @if ($canViewAlerts)
+                    <a class="dashboard-metric-link" href="{{ route('alerts.map') }}">Revisar alerta</a>
+                @else
+                    <span class="dashboard-metric-footnote">Revisar alertas pendientes</span>
+                @endif
             </div>
             <span class="dashboard-metric-icon"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></span>
         </article>
         @endif
-        @if ($canViewInventory)
+        @if ($dashboardCanViewInventory)
         <article class="dashboard-metric-card dashboard-metric-amber">
             <div>
                 <span class="dashboard-metric-label">Lotes por vencer</span>
@@ -95,10 +106,10 @@
     </section>
     @endif
 
-    @if ($canViewDispensations || $canViewAlerts || $canViewInventory)
+    @if ($dashboardCanViewDispensations || $dashboardCanViewAlerts || $dashboardCanViewInventory)
     <section class="dashboard-operations-grid" aria-label="Operación diaria">
-        @if ($canViewDispensations)
-        <section class="card dashboard-deliveries-card" aria-labelledby="latest-deliveries-title">
+        @if ($dashboardCanViewDispensations)
+        <section class="card dashboard-deliveries-card" aria-labelledby="latest-deliveries-title" data-print-status-scope>
             <header class="card-header dashboard-section-header">
                 <div class="dashboard-section-title">
                     <span class="dashboard-section-icon dashboard-section-icon-blue"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i></span>
@@ -107,7 +118,11 @@
                         <p class="chart-subtitle">Dispensaciones confirmadas en ventanilla</p>
                     </div>
                 </div>
-                <a class="text-link" href="{{ route('dispensations.deliveries') }}">Ver dispensaciones <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+                @if ($canViewDispensations)
+                    <a class="text-link" href="{{ route('dispensations.deliveries') }}">Ver dispensaciones <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+                @elseif ($canViewReports)
+                    <a class="text-link" href="{{ route('reports.deliveries') }}">Ver dispensaciones <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+                @endif
             </header>
             <div class="table-responsive">
                 <table class="data-table dashboard-delivery-table">
@@ -132,10 +147,12 @@
                             <td class="dashboard-delivery-responsible">{{ $delivery->responsable }}</td>
                             @if ($canPrintDispensations)
                             <td>
-                                @if ($delivery->orden_entrega_id)
-                                    <a class="btn btn-outline btn-small dashboard-receipt-link" href="{{ route('dashboard', ['comprobante' => $delivery->orden_entrega_id]) }}" aria-label="Abrir comprobante de la dispensación">
-                                        <i class="fa-solid fa-receipt" aria-hidden="true"></i> Comprobante
-                                    </a>
+                                @if ($delivery->orden_entrega_id && is_string($delivery->order_public_id) && $delivery->order_public_id !== '')
+                                    <button class="btn btn-outline btn-small dashboard-receipt-link" type="button" data-print-order-url="{{ app(\App\Services\Records\RecordAccessService::class)->signedRoute('delivery-orders.receipt', 'entregas', $delivery->order_public_id, ['orderPublicId' => $delivery->order_public_id]) }}" aria-label="Guardar o cancelar el comprobante de la dispensación">
+                                        <i class="fa-solid fa-receipt" aria-hidden="true"></i> Imprimir comprobante
+                                    </button>
+                                @elseif ($delivery->orden_entrega_id)
+                                    <span class="muted">Comprobante no disponible</span>
                                 @else
                                     <span class="muted">No disponible</span>
                                 @endif
@@ -148,6 +165,7 @@
                     </tbody>
                 </table>
             </div>
+            <p class="muted" data-print-status role="status" aria-live="polite" hidden></p>
             <footer class="dashboard-card-footer">
                 <span>{{ number_format($todayDeliveryCount, 0, ',', '.') }} atenciones confirmadas hoy</span>
                 <span><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Trazabilidad FEFO</span>
@@ -155,16 +173,18 @@
         </section>
         @endif
 
-        @if ($canViewAlerts || $canViewInventory)
+        @if ($dashboardCanViewAlerts || $dashboardCanViewInventory)
         <div class="dashboard-side-stack">
-            @if ($canViewAlerts)
+        @if ($dashboardCanViewAlerts)
             <section class="card dashboard-side-card" id="seccion-alertas" aria-labelledby="operational-alerts-title">
                 <header class="card-header dashboard-section-header">
                     <div class="dashboard-section-title">
                         <span class="dashboard-section-icon dashboard-section-icon-red"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></span>
                         <h2 class="card-title" id="operational-alerts-title">Alertas operativas</h2>
                     </div>
-                    <a class="text-link" href="{{ route('alerts.map') }}">Ver alertas</a>
+                    @if ($canViewAlerts)
+                        <a class="text-link" href="{{ route('alerts.map') }}">Ver alertas</a>
+                    @endif
                 </header>
                 <div class="card-body dashboard-alert-list">
                     @forelse ($lowStock as $item)
@@ -173,9 +193,7 @@
                             <div>
                                 <h3>Stock crítico · {{ $item->producto }}</h3>
                                 <p>{{ $item->ubicacion }} · Disponible {{ \App\Support\Formatting\NumberFormat::format($item->stock_disponible) }} / mínimo {{ \App\Support\Formatting\NumberFormat::format($item->stock_minimo) }}</p>
-                                @if ($canViewInventory)
-                                <a href="{{ route('products.stock', $item->producto_id) }}">Ver lotes y vencimientos <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
-                                @endif
+                                @if (is_string($item->show_url))<a href="{{ $item->show_url }}">Ver alerta <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>@else<span class="muted">Detalle no disponible</span>@endif
                             </div>
                         </article>
                     @empty
@@ -185,7 +203,7 @@
             </section>
             @endif
 
-            @if ($canViewInventory)
+            @if ($dashboardCanViewInventory)
             <section class="card dashboard-side-card" id="seccion-fefo" aria-labelledby="expiring-stock-title">
                 <header class="card-header dashboard-section-header">
                     <div>
@@ -196,14 +214,14 @@
                 </header>
                 <div class="card-body dashboard-expiring-list">
                     @forelse ($expiring as $item)
-                        <a class="dashboard-expiring-item" href="{{ route('products.stock', $item->producto_id) }}">
+                        @if (is_string($item->stock_url))<a class="dashboard-expiring-item" href="{{ $item->stock_url }}">@else<div class="dashboard-expiring-item">@endif
                             <span class="dashboard-expiring-icon"><i class="fa-solid fa-prescription-bottle-medical" aria-hidden="true"></i></span>
                             <span class="dashboard-expiring-copy">
                                 <strong>{{ $item->producto }}</strong>
                                 <small>Lote {{ $item->numero_lote }}</small>
                             </span>
                             <time datetime="{{ $item->fecha_vencimiento }}">{{ \Illuminate\Support\Carbon::parse($item->fecha_vencimiento)->format('d/m/Y') }}</time>
-                        </a>
+                        @if (is_string($item->stock_url))</a>@else</div>@endif
                     @empty
                         <p class="dashboard-expiring-empty">No hay lotes próximos a vencer.</p>
                     @endforelse
@@ -215,9 +233,9 @@
     </section>
     @endif
 
-    @if ($canViewDispensations || $canViewInventory)
+    @if ($dashboardCanViewDispensations || $dashboardCanViewInventory)
     <section class="dashboard-insights-grid" aria-label="Analítica e inventario">
-        @if ($canViewDispensations)
+        @if ($dashboardCanViewDispensations)
         <section class="card chart-panel dashboard-activity-card">
             <div class="card-header chart-card-header">
                 <div>
@@ -275,16 +293,20 @@
         </section>
         @endif
 
-        @if ($canViewInventory || $canViewDispensations)
+        @if ($dashboardCanViewInventory || $dashboardCanViewDispensations)
         <div class="dashboard-insights-side">
-            @if ($canViewInventory)
+        @if ($dashboardCanViewInventory)
             <section class="card chart-panel stock-chart-panel">
                 <div class="card-header chart-card-header">
                     <div>
                         <h2 class="card-title">Salud del inventario</h2>
                         <p class="chart-subtitle">Existencias por categoría · {{ \App\Support\Formatting\NumberFormat::format($stockCount) }} unidades vigentes</p>
                     </div>
-                    <a class="text-link" href="{{ route('inventory.index') }}">Inventario <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+                    @if ($canViewInventory)
+                        <a class="text-link" href="{{ route('inventory.index') }}">Inventario <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+                    @elseif ($canViewConsolidatedInventory)
+                        <a class="text-link" href="{{ route('inventory.institutional') }}">Inventario institucional <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+                    @endif
                 </div>
                 <div class="card-body chart-card-body stock-chart-body">
                     <div class="donut-wrap">
@@ -318,7 +340,7 @@
             </section>
             @endif
 
-            @if ($canViewDispensations)
+            @if ($dashboardCanViewDispensations)
             <section class="card chart-panel">
                 <div class="card-header chart-card-header">
                     <div>
@@ -347,7 +369,7 @@
 
     @if ($canPrintDispensations && $deliveryOrder)
         @php($order = $deliveryOrder['order'])
-        <dialog class="delivery-order-dialog" data-dispensation-result-dialog data-open-on-load="true" aria-labelledby="dashboard-result-title">
+        <dialog class="delivery-order-dialog" data-dispensation-result-dialog data-open-on-load="true" data-print-status-scope aria-labelledby="dashboard-result-title">
             <header class="delivery-order-dialog-header">
                 <span class="delivery-order-dialog-icon" aria-hidden="true"><img src="{{ asset('logo.jpg') }}" alt=""></span>
                 <div>
@@ -384,7 +406,7 @@
                                     <td>{{ $detail->numero_lote }}</td>
                                     <td>{{ \Illuminate\Support\Carbon::parse($detail->fecha_vencimiento)->format('d/m/Y') }}</td>
                                     <td><strong>{{ \App\Support\Formatting\NumberFormat::format($detail->cantidad) }} {{ $detail->unidad_base_codigo }}</strong></td>
-                                    <td><button class="btn btn-outline btn-small" type="button" data-print-label-url="{{ route('delivery-orders.label', [$order->orden_entrega_id, $detail->entrega_detalle_id]) }}"><i class="fa-solid fa-print" aria-hidden="true"></i> Imprimir etiqueta</button></td>
+                                    <td><button class="btn btn-outline btn-small" type="button" data-print-label-url="{{ app(\App\Services\Records\RecordAccessService::class)->signedRoute('delivery-orders.label', 'entregas', $order->public_id, ['orderPublicId' => $order->public_id, 'detailPublicId' => $detail->public_id]) }}"><i class="fa-solid fa-print" aria-hidden="true"></i> Imprimir etiqueta</button></td>
                                 </tr>
                             @endforeach
                         </tbody>
@@ -394,8 +416,8 @@
                 <footer class="delivery-order-dialog-footer">
                     <span>Dispensación confirmada por <strong>{{ $order->responsable }}</strong></span>
                     <div class="delivery-order-dialog-actions">
-                        <button class="btn btn-outline" type="button" data-print-label-url="{{ route('delivery-orders.labels', $order->orden_entrega_id) }}"><i class="fa-solid fa-print" aria-hidden="true"></i> Imprimir etiquetas</button>
-                        <button class="btn btn-outline" type="button" data-print-order-url="{{ route('delivery-orders.receipt', $order->orden_entrega_id) }}"><i class="fa-solid fa-print" aria-hidden="true"></i> Imprimir Orden</button>
+                        <button class="btn btn-outline" type="button" data-print-label-url="{{ app(\App\Services\Records\RecordAccessService::class)->signedRoute('delivery-orders.labels', 'entregas', $order->public_id, ['orderPublicId' => $order->public_id]) }}"><i class="fa-solid fa-print" aria-hidden="true"></i> Imprimir etiquetas</button>
+                        <button class="btn btn-outline" type="button" data-print-order-url="{{ app(\App\Services\Records\RecordAccessService::class)->signedRoute('delivery-orders.receipt', 'entregas', $order->public_id, ['orderPublicId' => $order->public_id]) }}"><i class="fa-solid fa-print" aria-hidden="true"></i> Imprimir Orden</button>
                         <form method="dialog"><button class="btn btn-primary" type="submit">Cerrar</button></form>
                     </div>
                 </footer>

@@ -82,7 +82,7 @@
             <select class="form-control" id="unidad_base_inventario_id" name="unidad_base_inventario_id" data-form-dependent-unit data-unit-role="base-inventory" required>
                 <option value="">Selecciona unidad base</option>
                 @foreach ($measurementUnits as $unit)
-                    <option value="{{ $unit->unidad_medida_id }}" data-unit-code="{{ $unit->codigo }}" @selected((string) $baseUnitChoice === (string) $unit->unidad_medida_id)>{{ $unit->codigo }} · {{ $unit->nombre }}</option>
+                    <option value="{{ $unit->unidad_medida_id }}" data-unit-code="{{ $unit->codigo }}" @selected((string) $baseUnitChoice === (string) $unit->unidad_medida_id)>{{ \App\Support\Formatting\MeasurementUnitLabel::format($unit->codigo, $unit->nombre) }}</option>
                 @endforeach
             </select>
             <small>Las cantidades de stock, receta y entrega se registrarán en esta unidad.</small>
@@ -142,7 +142,7 @@
                     <label for="via_administracion">Vía de administración *</label>
                     <select class="form-control" id="via_administracion" name="via_administracion" data-required-when-medicine required>
                         <option value="">Selecciona vía</option>
-                        @foreach (['ORAL' => 'Oral', 'TOPICA' => 'Tópica', 'INTRAVENOSA' => 'Intravenosa', 'INTRAMUSCULAR' => 'Intramuscular', 'SUBCUTANEA' => 'Subcutánea', 'INHALATORIA' => 'Inhalatoria', 'OFTALMICA' => 'Oftálmica', 'OTICA' => 'Ótica', 'RECTAL' => 'Rectal', 'VAGINAL' => 'Vaginal', 'NASAL' => 'Nasal', 'TRANSDERMICA' => 'Transdérmica', 'BUCAL' => 'Bucal', 'SUBLINGUAL' => 'Sublingual'] as $value => $label)
+                        @foreach (config('pharmacy.administration_routes') as $value => $label)
                             <option value="{{ $value }}" @selected(old('via_administracion', $product->via_administracion ?? '') === $value)>{{ $label }}</option>
                         @endforeach
                     </select>
@@ -218,7 +218,7 @@
                     <select class="form-control" id="contenido_envase_unidad_id" name="contenido_envase_unidad_id" data-required-when-medicine data-form-dependent-unit data-unit-role="package-content" required>
                         <option value="">Selecciona unidad</option>
                         @foreach ($measurementUnits->whereIn('tipo', ['MASA', 'VOLUMEN', 'PRESENTACION']) as $unit)
-                            <option value="{{ $unit->unidad_medida_id }}" data-unit-code="{{ $unit->codigo }}" @selected((string) old('contenido_envase_unidad_id', $product->contenido_envase_unidad_id ?? '') === (string) $unit->unidad_medida_id)>{{ $unit->codigo }} · {{ $unit->nombre }}</option>
+                            <option value="{{ $unit->unidad_medida_id }}" data-unit-code="{{ $unit->codigo }}" @selected((string) old('contenido_envase_unidad_id', $product->contenido_envase_unidad_id ?? '') === (string) $unit->unidad_medida_id)>{{ \App\Support\Formatting\MeasurementUnitLabel::format($unit->codigo, $unit->nombre) }}</option>
                         @endforeach
                     </select>
                     @error('contenido_envase_unidad_id')<small class="field-error">{{ $message }}</small>@enderror

@@ -151,6 +151,7 @@ const chooseProduct = (input, product) => {
         ? String(Number(product.stock_disponible))
         : '';
     if (product.unidad_base_codigo) option.dataset.unit = product.unidad_base_codigo;
+    if (typeof product.fefo_url === 'string') option.dataset.fefoUrl = product.fefo_url;
     if (product.via_administracion) option.dataset.route = product.via_administracion;
     if (Array.isArray(product.ubicaciones)) {
         option.dataset.hasLocationDetails = 'true';

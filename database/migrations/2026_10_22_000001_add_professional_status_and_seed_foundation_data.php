@@ -11,8 +11,9 @@ return new class extends Migration
     // Aplica esta migración al esquema de la base de datos.
     public function up(): void
     {
-        if (! Schema::hasColumn('profesionales_salud', 'activo')) {
-            Schema::table('profesionales_salud', /* Actualiza la estructura de la tabla profesionales_salud. */ function (Blueprint $table) {
+        $staffTable = Schema::hasTable('personal_salud') ? 'personal_salud' : 'profesionales_salud';
+        if (Schema::hasTable($staffTable) && ! Schema::hasColumn($staffTable, 'activo')) {
+            Schema::table($staffTable, /* Actualiza la estructura de la tabla profesionales_salud. */ function (Blueprint $table) {
                 $table->boolean('activo')->default(true);
             });
         }
@@ -21,8 +22,9 @@ return new class extends Migration
     // Revierte los cambios de esta migración.
     public function down(): void
     {
-        if (Schema::hasColumn('profesionales_salud', 'activo')) {
-            Schema::table('profesionales_salud', /* Actualiza la estructura de la tabla profesionales_salud. */ function (Blueprint $table) {
+        $staffTable = Schema::hasTable('personal_salud') ? 'personal_salud' : 'profesionales_salud';
+        if (Schema::hasTable($staffTable) && Schema::hasColumn($staffTable, 'activo')) {
+            Schema::table($staffTable, /* Actualiza la estructura de la tabla profesionales_salud. */ function (Blueprint $table) {
                 $table->dropColumn('activo');
             });
         }

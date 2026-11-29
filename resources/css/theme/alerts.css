@@ -21,6 +21,7 @@
 .alert-type-filters .chip { text-decoration: none; }
 .alert-search-form { margin-bottom: 22px; }
 .alert-search-form .form-actions { align-self: end; }
+.alert-history-filters .form-actions { grid-column: auto; }
 
 .alert-card-grid {
     display: grid;

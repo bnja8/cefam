@@ -16,6 +16,25 @@ class ModuleApiTest extends TestCase
         parent::setUp();
         config(['app.administrator_initial_password' => 'Module-api-test-secret-2026']);
         $this->seed();
+        $testAdministratorRoleId = DB::table('roles')->insertGetId([
+            'public_id' => (string) \Illuminate\Support\Str::uuid(),
+            'nombre' => 'admin_sistema',
+            'descripcion' => 'Administrador de pruebas',
+            'slug' => 'admin_sistema',
+            'permissions_initialized' => true,
+            'activo' => true,
+        ]);
+        DB::table('permission_role')->insert(
+            DB::table('permissions')->pluck('permission_id')
+                ->map(static fn (int $permissionId): array => [
+                    'rol_id' => $testAdministratorRoleId,
+                    'permission_id' => $permissionId,
+                ])->all()
+        );
+        DB::table('usuario_rol')->where('usuario_rut', '12345674')->update(['rol_id' => $testAdministratorRoleId]);
+        $this->withSession([
+            'active_sede_id' => DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id'),
+        ]);
     }
 
     public function test_inventory_and_supply_json_routes_require_authentication(): void
@@ -155,18 +174,22 @@ class ModuleApiTest extends TestCase
     public function test_supply_list_and_request_operation_return_json(): void
     {
         $this->actingAs(Usuario::where('rut', '12345674')->firstOrFail());
+        $this->withSession([
+            'active_sede_id' => DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id'),
+        ]);
         $productId = DB::table('productos')->where('numero_serie', 'MED-002')->value('producto_id');
 
         $this->getJson('/api/v1/supplies/shipments')->assertOk()->assertJsonStructure(['data' => ['data']]);
         $this->getJson('/api/v1/supplies/requests')->assertOk()->assertJsonStructure(['data' => ['data']]);
 
         $response = $this->postJson('/api/v1/supplies/requests', [
+            'motivo' => 'Reposición de prueba.',
             'detalles' => [['producto_id' => $productId, 'cantidad_solicitada' => 6]],
         ])->assertCreated()
-            ->assertJsonStructure(['message', 'solicitud_id']);
+            ->assertJsonStructure(['message', 'solicitud_id', 'public_id', 'detail_url']);
         $requestId = $response->json('solicitud_id');
 
-        $this->getJson("/api/v1/supplies/requests/{$requestId}")
+        $this->getJson($response->json('detail_url'))
             ->assertOk()
             ->assertJsonStructure(['data' => ['solicitud', 'detalles']])
             ->assertJsonPath('data.detalles.0.producto_id', $productId);
@@ -201,7 +224,7 @@ class ModuleApiTest extends TestCase
             ->assertJsonValidationErrors(['tipo_ajuste', 'cantidad', 'motivo']);
     }
 
-    public function test_inventory_receipt_operation_returns_json_and_updates_stock(): void
+    public function test_legacy_inventory_receipt_api_is_disabled_to_prevent_untracked_stock_ingress(): void
     {
         $this->actingAs(Usuario::where('rut', '12345674')->firstOrFail());
         $productId = DB::table('productos')->where('numero_serie', 'MED-002')->value('producto_id');
@@ -217,14 +240,9 @@ class ModuleApiTest extends TestCase
             'cantidad' => 4,
             'origen' => 'Proveedor de prueba',
             'documento_recepcion' => 'API-TEST',
-        ])->assertCreated()
-            ->assertJsonPath('message', 'Recepción registrada.');
+        ])->assertStatus(410)
+            ->assertJsonPath('recepcion_url', route('api.v1.supplies.shipments.store'));
 
-        $lotId = DB::table('lotes')->where('numero_lote', $lotNumber)->value('lote_id');
-        $this->assertDatabaseHas('inventario', [
-            'lote_id' => $lotId,
-            'ubicacion_id' => $locationId,
-            'cantidad' => 4,
-        ]);
+        $this->assertDatabaseMissing('lotes', ['numero_lote' => $lotNumber]);
     }
 }

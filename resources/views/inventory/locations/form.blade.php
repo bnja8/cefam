@@ -11,7 +11,7 @@
             <h2 class="card-title"><i class="fa-solid fa-location-dot text-primary"></i> {{ $location ? 'Datos de la ubicación' : 'Nueva ubicación' }}</h2>
         </div>
         <div class="card-body">
-            <form action="{{ $location ? route('locations.update', $location->ubicacion_id) : route('locations.store') }}" method="post" class="form-grid">
+            <form action="{{ $location ? $updateUrl : route('locations.store') }}" method="post" class="form-grid">
                 @csrf
                 @if ($location)
                     @method('put')

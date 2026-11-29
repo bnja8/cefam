@@ -3,14 +3,18 @@
 namespace App\Services\Alerts;
 
 use App\Support\People\PersonName;
+use App\Services\Sedes\SedeContext;
 use Illuminate\Support\Carbon;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 class AlertQueryService
 {
+    public function __construct(private readonly SedeContext $sedeContext) {}
+
     public function alerts(array $filters, bool $isTechnician, ?string $userRut)
     {
-        $query = DB::table('alertas')
+        $query = $this->sedeContext->scope(DB::table('alertas'), 'alertas.sede_id')
             ->leftJoin('lotes', 'lotes.lote_id', '=', 'alertas.lote_id')
             ->leftJoin('productos as stock_product', 'stock_product.producto_id', '=', 'alertas.producto_id')
             ->leftJoin('productos as lot_product', 'lot_product.producto_id', '=', 'lotes.producto_id')
@@ -24,6 +28,7 @@ class AlertQueryService
             ->whereNull('alertas.resuelta_at')
             ->when($isTechnician, fn ($query) => $query->where('alertas.responsable_rut', $userRut))
             ->select([
+                'alertas.public_id',
                 'alertas.alerta_id',
                 'alertas.tipo_alerta',
                 'alertas.prioridad',
@@ -33,6 +38,7 @@ class AlertQueryService
                 'alertas.detectada_en',
                 'alertas.resuelta_at',
                 DB::raw('COALESCE(alertas.producto_id, lotes.producto_id) as producto_id'),
+                DB::raw('COALESCE(stock_product.public_id, lot_product.public_id) as producto_public_id'),
                 'alertas.lote_id',
                 'alertas.mensaje',
                 'alertas.nivel_actual',
@@ -97,16 +103,23 @@ class AlertQueryService
 
     public function pendingCount(bool $isTechnician, ?string $userRut): int
     {
-        return (int) DB::table('alertas')
+        return (int) $this->sedeContext->scope(DB::table('alertas'))
             ->whereNull('resuelta_at')
             ->when($isTechnician, fn ($query) => $query->where('responsable_rut', $userRut))
             ->count();
     }
 
-    public function history()
+    public function history(array $filters = [])
     {
-        return DB::table('historial_alertas')
-            ->join('alertas', 'alertas.alerta_id', '=', 'historial_alertas.alerta_id')
+        return $this->historyQuery($filters)
+            ->paginate(20)
+            ->withQueryString();
+    }
+
+    public function historyQuery(array $filters = []): Builder
+    {
+        return $this->sedeContext->scope(DB::table('alertas'), 'alertas.sede_id')
+            ->join('historial_alertas', 'historial_alertas.alerta_id', '=', 'alertas.alerta_id')
             ->leftJoin('lotes', 'lotes.lote_id', '=', 'alertas.lote_id')
             ->leftJoin('productos as stock_product', 'stock_product.producto_id', '=', 'alertas.producto_id')
             ->leftJoin('productos as lot_product', 'lot_product.producto_id', '=', 'lotes.producto_id')
@@ -117,6 +130,7 @@ class AlertQueryService
             ->select([
                 'historial_alertas.historial_id',
                 'historial_alertas.alerta_id',
+                'alertas.public_id as alerta_public_id',
                 'historial_alertas.usuario_rut',
                 'historial_alertas.tipo_evento',
                 'historial_alertas.estado_anterior',
@@ -125,22 +139,100 @@ class AlertQueryService
                 'historial_alertas.responsable_nuevo_rut',
                 'historial_alertas.descripcion',
                 'historial_alertas.created_at',
+                'alertas.lote_id',
                 'alertas.responsable_rut as responsable_actual_rut',
+                'alertas.tipo_alerta',
                 DB::raw('COALESCE(stock_product.nombre, lot_product.nombre) as producto'),
+                'lotes.numero_lote',
                 PersonName::expression('actor', 'usuario'),
                 PersonName::expression('previous_responsible', 'responsable_anterior'),
                 PersonName::expression('new_responsible', 'responsable_nuevo'),
                 PersonName::expression('current_responsible', 'responsable_actual'),
             ])
+            ->when($filters['tipo_alerta'] ?? null, fn ($query, string $type) => $query->where('alertas.tipo_alerta', $type))
+            ->when($filters['tipo_evento'] ?? null, fn ($query, string $type) => $query->where('historial_alertas.tipo_evento', $type))
+            ->when($filters['fecha'] ?? null, function ($query, string $date): void {
+                $query->where('historial_alertas.created_at', '>=', $date)
+                    ->where('historial_alertas.created_at', '<', Carbon::parse($date)->addDay()->toDateString());
+            })
+            ->when($filters['producto_id'] ?? null, function ($query, int $productId): void {
+                $query->where(function ($productQuery) use ($productId): void {
+                    $productQuery->where('alertas.producto_id', $productId)
+                        ->orWhere('lotes.producto_id', $productId);
+                });
+            })
+            ->when($filters['lote_id'] ?? null, fn ($query, int $lotId) => $query->where('alertas.lote_id', $lotId))
+            ->when($filters['realizada_por'] ?? null, fn ($query, string $rut) => $query->where('historial_alertas.usuario_rut', $rut))
+            ->when($filters['buscar_historial'] ?? null, function ($query, string $search): void {
+                $term = '%'.$search.'%';
+
+                $query->where(function ($searchQuery) use ($search, $term): void {
+                    $searchQuery
+                        ->where('stock_product.nombre', 'like', $term)
+                        ->orWhere('lot_product.nombre', 'like', $term)
+                        ->orWhere('lotes.numero_lote', 'like', $term)
+                        ->orWhere('historial_alertas.tipo_evento', 'like', $term)
+                        ->orWhere('alertas.tipo_alerta', 'like', $term)
+                        ->orWhere('historial_alertas.descripcion', 'like', $term)
+                        ->orWhere('historial_alertas.usuario_rut', 'like', $term)
+                        ->orWhere('historial_alertas.responsable_anterior_rut', 'like', $term)
+                        ->orWhere('historial_alertas.responsable_nuevo_rut', 'like', $term)
+                        ->orWhere('alertas.responsable_rut', 'like', $term);
+
+                    if (ctype_digit($search)) {
+                        $searchQuery->orWhere('alertas.alerta_id', (int) $search);
+                    }
+
+                    foreach (['actor', 'previous_responsible', 'new_responsible', 'current_responsible'] as $personTable) {
+                        $searchQuery->orWhere(function ($nameQuery) use ($personTable, $search): void {
+                            PersonName::whereMatches($nameQuery, $personTable, $search);
+                        });
+                    }
+                });
+            })
             ->orderByDesc('historial_alertas.created_at')
-            ->orderByDesc('historial_alertas.historial_id')
-            ->paginate(20)
-            ->withQueryString();
+            ->orderByDesc('historial_alertas.historial_id');
+    }
+
+    public function historyFilterOptions(): array
+    {
+        $base = fn () => $this->sedeContext->scope(DB::table('alertas'), 'alertas.sede_id')
+            ->join('historial_alertas', 'historial_alertas.alerta_id', '=', 'alertas.alerta_id');
+
+        $products = $base()
+            ->leftJoin('lotes', 'lotes.lote_id', '=', 'alertas.lote_id')
+            ->leftJoin('productos as stock_product', 'stock_product.producto_id', '=', 'alertas.producto_id')
+            ->leftJoin('productos as lot_product', 'lot_product.producto_id', '=', 'lotes.producto_id')
+            ->selectRaw('COALESCE(stock_product.producto_id, lot_product.producto_id) as producto_id')
+            ->selectRaw('COALESCE(stock_product.nombre, lot_product.nombre) as nombre')
+            ->whereRaw('COALESCE(stock_product.producto_id, lot_product.producto_id) IS NOT NULL')
+            ->distinct()
+            ->orderBy('nombre')
+            ->get();
+
+        $lots = $base()
+            ->join('lotes', 'lotes.lote_id', '=', 'alertas.lote_id')
+            ->leftJoin('productos', 'productos.producto_id', '=', 'lotes.producto_id')
+            ->select(['lotes.lote_id', 'lotes.numero_lote', 'productos.nombre as producto'])
+            ->distinct()
+            ->orderBy('productos.nombre')
+            ->orderBy('lotes.numero_lote')
+            ->get();
+
+        $actors = $base()
+            ->join('usuarios as actor', 'actor.rut', '=', 'historial_alertas.usuario_rut')
+            ->select(['actor.rut'])
+            ->addSelect(PersonName::expression('actor', 'nombre'))
+            ->distinct()
+            ->orderBy('nombre')
+            ->get();
+
+        return compact('products', 'lots', 'actors');
     }
 
     public function alert(int $alertId)
     {
-        return DB::table('alertas')
+        return $this->sedeContext->scope(DB::table('alertas'), 'alertas.sede_id')
             ->leftJoin('lotes', 'lotes.lote_id', '=', 'alertas.lote_id')
             ->leftJoin('productos as stock_product', 'stock_product.producto_id', '=', 'alertas.producto_id')
             ->leftJoin('productos as lot_product', 'lot_product.producto_id', '=', 'lotes.producto_id')
@@ -152,6 +244,7 @@ class AlertQueryService
             ->leftJoin('usuarios as responsable', 'responsable.rut', '=', 'alertas.responsable_rut')
             ->where('alertas.alerta_id', $alertId)
             ->first([
+                'alertas.public_id',
                 'alertas.alerta_id',
                 'alertas.tipo_alerta',
                 'alertas.prioridad',
@@ -165,6 +258,7 @@ class AlertQueryService
                 'alertas.detectada_en',
                 'alertas.lote_id',
                 DB::raw('COALESCE(alertas.producto_id, lotes.producto_id) as producto_id'),
+                DB::raw('COALESCE(stock_product.public_id, lot_product.public_id) as producto_public_id'),
                 DB::raw('COALESCE(stock_product.nombre, lot_product.nombre) as producto'),
                 'lotes.numero_lote',
                 'lotes.fecha_vencimiento',
@@ -176,11 +270,13 @@ class AlertQueryService
 
     public function responsibles(array $roles)
     {
-        return DB::table('usuarios')
+        return $this->sedeContext->scope(DB::table('usuarios'), 'usuarios.sede_id')
             ->join('usuario_rol', 'usuario_rol.usuario_rut', '=', 'usuarios.rut')
             ->join('roles', 'roles.rol_id', '=', 'usuario_rol.rol_id')
             ->where('roles.activo', true)
-            ->whereIn('roles.nombre', $roles)
+            ->where(function ($query) use ($roles): void {
+                $query->whereIn('roles.nombre', $roles)->orWhereIn('roles.slug', $roles);
+            })
             ->where('usuarios.activo', true)
             ->distinct()
             ->orderBy('usuarios.apellidoPaterno')

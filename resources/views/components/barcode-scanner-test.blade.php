@@ -1,5 +1,5 @@
-<div class="barcode-scanner-indicator" data-barcode-scanner-test data-scanner-state="disconnected" role="status" aria-live="polite">
-    <span>Lector de Código de Barras</span>
+<div class="barcode-scanner-indicator" role="group" aria-label="Lector de código de barras" data-barcode-scanner-test data-scanner-state="inactive" aria-live="polite">
+    <button class="barcode-scanner-toggle" type="button" data-barcode-scanner-toggle aria-pressed="false">Activar lector</button>
     <span class="barcode-scanner-indicator-light" aria-hidden="true"></span>
-    <span class="barcode-scanner-indicator-status" data-scanner-test-status>Sin conexión con el lector</span>
+    <span class="barcode-scanner-indicator-status" data-scanner-test-status>Lector inactivo. Actívalo para escanear.</span>
 </div>

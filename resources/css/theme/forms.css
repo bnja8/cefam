@@ -32,10 +32,105 @@ textarea:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2
 .stack-form { gap: 16px; }
 .form-group label { margin-bottom: 7px; }
 .form-group small { font-size: 11px; }
+.supply-request-meta-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.supply-request-observations { grid-column: 1 / -1; }
+.supply-request-meta-grid textarea { min-height: 78px; resize: vertical; }
+.supply-request-list-table { min-width: 1060px; }
+.supply-request-list-table td { vertical-align: top; }
+.prescription-list-table { min-width: 1320px; }
+.prescription-list-table td { vertical-align: middle; }
+.prescription-list-table .prescription-list-patient { min-width: 180px; }
+.prescription-list-table .prescription-list-medicines { min-width: 185px; }
+.prescription-list-table .prescription-list-medicines > summary { white-space: nowrap; }
+.prescription-list-table .prescription-list-actions { min-width: 130px; white-space: nowrap; }
+.dispensation-delivery-table { min-width: 1080px; }
+.dispensation-delivery-table td { vertical-align: middle; }
+.dispensation-delivery-table .delivery-history-patient { min-width: 170px; }
+.dispensation-delivery-table .delivery-history-actions { min-width: 190px; white-space: nowrap; }
+.supply-shipment-list-table { min-width: 1120px; }
+.supply-shipment-list-table td { vertical-align: middle; }
+.supply-shipment-responsible { min-width: 190px; overflow-wrap: anywhere; }
+.supply-shipment-products { min-width: 220px; max-width: 340px; }
+.supply-shipment-products .table-subtitle { display: block; max-width: 320px; overflow-wrap: anywhere; white-space: normal; }
+.supply-request-products-cell { min-width: 280px; }
+.supply-request-product-summary { display: grid; gap: 3px; padding: 7px 0; }
+.supply-request-product-summary + .supply-request-product-summary { border-top: 1px solid var(--border); }
+.supply-request-product-summary strong { color: var(--text); }
+.supply-request-product-summary small,
+.supply-request-product-summary span { color: var(--muted); font-size: 11px; }
+.supply-request-actions-column { min-width: 190px; }
+.supply-request-resolution { margin-top: 7px; }
+.supply-request-resolution > summary { width: 100%; cursor: pointer; list-style: none; }
+.supply-request-resolution > summary::-webkit-details-marker { display: none; }
+.supply-request-resolution-panel { display: grid; gap: 14px; min-width: 300px; max-width: 440px; margin-top: 8px; padding: 13px; border: 1px solid var(--border); border-radius: 9px; background: #f8fafb; }
+.supply-request-resolution-panel > form { display: grid; gap: 10px; }
+.supply-request-resolution-panel > form + form { padding-top: 12px; border-top: 1px solid var(--border); }
+.supply-request-approval-line { display: grid; grid-template-columns: minmax(0, 1fr) 100px; align-items: center; gap: 10px; color: var(--text); font-size: 11px; }
+.supply-request-approval-line > span { min-width: 0; overflow-wrap: anywhere; }
+.supply-request-approval-line small { display: block; margin-top: 2px; color: var(--muted); font-size: 10px; }
+.supply-request-approval-line .form-control { min-width: 0; min-height: 38px; padding: 6px 8px; }
+.supply-request-resolution-panel textarea.form-control { min-height: 66px; }
+.supply-shipment-summary-grid,
+.supply-received-identifiers,
+.supply-received-quantity-grid,
+.supply-received-request-context,
+.supply-received-more-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
+    gap: 12px;
+}
+.supply-shipment-summary-grid > div,
+.supply-received-identifiers > div,
+.supply-received-request-context > div,
+.supply-received-more-grid > div {
+    min-width: 0;
+    display: grid;
+    align-content: start;
+    gap: 4px;
+}
+.supply-shipment-summary-grid strong,
+.supply-received-identifiers strong,
+.supply-received-request-context strong,
+.supply-received-more-grid strong,
+.supply-received-issues strong { color: var(--text); overflow-wrap: anywhere; }
+.supply-received-list { display: grid; gap: 16px; }
+.supply-received-card {
+    min-width: 0;
+    display: grid;
+    gap: 16px;
+    padding: 18px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: #fff;
+}
+.supply-received-card-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.supply-received-product-title { min-width: 0; display: grid; gap: 3px; }
+.supply-received-product-title h3 { margin: 0; color: var(--text); font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
+.supply-received-identifiers > div,
+.supply-received-request-context > div { padding: 10px 12px; border-radius: 9px; background: #f6f9fa; }
+.supply-received-identifiers span,
+.supply-received-quantity span,
+.supply-received-request-context span,
+.supply-received-more-grid span,
+.supply-received-issues span { color: var(--muted); font-size: 11px; }
+.supply-received-quantity { min-width: 0; display: grid; align-content: start; gap: 5px; padding: 12px; border: 1px solid #e5edf1; border-radius: 10px; background: #fbfdff; }
+.supply-received-quantity strong { color: var(--text); font-size: 14px; overflow-wrap: anywhere; }
+.supply-received-quantity small { color: var(--muted); font-size: 10px; line-height: 1.5; }
+.supply-received-quantity-primary { border-color: #cbdde6; background: #f2f7f9; }
+.supply-received-quantity-primary strong { color: var(--primary-dark); font-size: 16px; }
+.supply-received-issues { display: grid; gap: 8px; padding: 12px 14px; border-left: 3px solid #c18a30; border-radius: 8px; background: #fbf7ef; }
+.supply-received-issues > div { display: grid; gap: 3px; }
+.supply-received-more { border-top: 1px solid var(--border); padding-top: 12px; }
+.supply-received-more summary { color: var(--primary-dark); cursor: pointer; font-size: 12px; font-weight: 650; }
+.supply-received-more-grid { margin-top: 12px; }
+.supply-received-resolution { padding: 14px; border: 1px solid #e4d7bb; border-radius: 10px; background: #fcfaf5; }
+.supply-received-resolution h4 { margin: 0 0 12px; color: #76561e; font-size: 13px; }
+.supply-received-resolution .form-actions { align-self: end; }
 .mobile-phone-input { display: flex; align-items: stretch; }
 .mobile-phone-input > span { display: flex; align-items: center; padding: 0 12px; border: 1px solid var(--border-strong); border-right: 0; border-radius: var(--radius-control) 0 0 var(--radius-control); color: #526b7b; background: #edf2f5; font-size: 13px; white-space: nowrap; }
 .mobile-phone-input .form-control { min-width: 0; border-radius: 0 var(--radius-control) var(--radius-control) 0; }
 .notice { padding: 14px 16px; border-radius: 8px; font-size: 12.5px; }
+.patient-identity-locked { background: #edf1f4 !important; color: #52616b !important; border-color: #c5cfd5 !important; cursor: not-allowed; }
 .btn-block { min-height: 44px; }
 
 .patient-picker-control { position: relative; }
@@ -50,9 +145,63 @@ textarea:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2
 .product-search-result[aria-selected="true"] { background: #edf5f9; }
 
 .supply-detail-row { align-items: start; width: 100%; }
-.supply-detail-row.request-row { grid-template-columns: minmax(0,1.5fr) minmax(200px,.8fr) 36px; }
+.detail-row.supply-receipt-row {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+    padding: 16px;
+    background: #fff;
+}
+.receipt-main-fields {
+    /* Flex permite envolver los campos sin heredar la cuadrícula de lotes del resto del inventario. */
+    display: flex;
+    flex-wrap: wrap;
+    align-items: start;
+    gap: 12px;
+}
+.receipt-main-fields > * { flex: 1 1 135px; min-width: 0; }
+.receipt-main-fields .receipt-field-product { flex: 1.8 1 220px; }
+.receipt-main-fields .form-control { width: 100%; min-width: 0; }
+.receipt-product-summary strong { display: block; color: var(--text); line-height: 1.4; }
+.receipt-product-summary p { margin: 5px 0 0; line-height: 1.45; }
+.receipt-issue-toggle {
+    width: fit-content;
+    gap: 9px;
+    padding: 9px 12px;
+    border: 1px dashed var(--border-strong);
+    border-radius: 10px;
+    background: #f8fafb;
+    cursor: pointer;
+}
+.receipt-issue-toggle input { margin: 0; accent-color: var(--primary); }
+.receipt-issue-fields {
+    display: grid;
+    grid-template-columns: repeat(3,minmax(0,1fr));
+    gap: 12px;
+    padding: 14px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: #fbfdff;
+}
+.receipt-issue-fields[hidden] { display: none; }
+.receipt-row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.receipt-row-actions .detail-remove { margin: 0; }
+.supply-detail-row.request-row {
+    grid-template-columns: minmax(240px,2fr) minmax(155px,1fr) minmax(150px,.95fr) minmax(200px,1.25fr) minmax(170px,1.05fr) 38px;
+    grid-template-areas: "product quantity target minimum-life location remove";
+}
+.supply-request-product { grid-area: product; min-width: 0; }
+.supply-request-quantity { grid-area: quantity; }
+.supply-request-target { grid-area: target; }
+.supply-request-minimum-life { grid-area: minimum-life; }
+.supply-request-location { grid-area: location; }
+.supply-detail-row.request-row > .form-group { min-width: 0; }
+.supply-detail-row.request-row .form-control { width: 100%; min-width: 0; }
 .supply-detail-row.shipment-row { grid-template-columns: minmax(220px,1.6fr) minmax(120px,.9fr) minmax(145px,1fr) minmax(145px,1fr) minmax(140px,.95fr) minmax(155px,1fr) minmax(150px,1fr) 36px; }
 .supply-detail-row .detail-remove { justify-self: center; margin-top: 23px; }
+.supply-detail-row.request-row .detail-remove { grid-area: remove; margin-top: 23px; }
+.supply-detail-row.supply-receipt-row .receipt-row-actions .detail-remove { justify-self: auto; margin: 0; }
 .unidosis-detail-row {
     grid-template-columns: minmax(260px, 2fr) minmax(150px, 1fr) minmax(130px, .9fr) 38px;
     align-items: start;
@@ -69,10 +218,10 @@ textarea:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2
 .program-quota-period-end { grid-area: period-end; }
 .program-quota-row .detail-remove { grid-area: remove; align-self: end; justify-self: center; margin-top: 0; }
 .prescription-detail-row {
-    grid-template-columns: minmax(210px,1.8fr) minmax(150px,1.2fr) minmax(135px,1fr) minmax(180px,1.4fr) minmax(160px,1.15fr) 38px;
+    grid-template-columns: minmax(210px,1.8fr) minmax(140px,1.1fr) minmax(115px,.9fr) minmax(160px,1.3fr) minmax(150px,1.1fr) 38px;
     grid-template-areas:
         "product dose duration frequency quantity remove"
-        "sos instructions instructions instructions instructions .";
+        "instructions instructions instructions instructions instructions .";
     align-items: start;
 }
 .prescription-field-product { grid-area: product; }
@@ -83,6 +232,29 @@ textarea:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2
 .prescription-field-sos { grid-area: sos; align-self: start; }
 .prescription-field-instructions { grid-area: instructions; }
 .prescription-field-remove { grid-area: remove; justify-self: center; margin-top: 21px; }
+.treatment-medicine-row {
+    /* Mantiene fechas e indicaciones en una segunda fila para que las siete columnas no fuercen el ancho de la tarjeta. */
+    grid-template-columns: minmax(0,1.7fr) repeat(3,minmax(0,1fr)) 38px;
+    grid-template-areas:
+        "product dose route frequency remove"
+        "start end instructions instructions remove";
+    align-items: start;
+}
+.treatment-medicine-row > * { min-width: 0; }
+.treatment-medicine-product { grid-area: product; }
+.treatment-medicine-dose { grid-area: dose; }
+.treatment-medicine-route { grid-area: route; }
+.treatment-medicine-frequency { grid-area: frequency; }
+.treatment-medicine-start { grid-area: start; }
+.treatment-medicine-end { grid-area: end; }
+.treatment-medicine-instructions { grid-area: instructions; }
+.treatment-medicine-row .detail-remove { grid-area: remove; align-self: start; justify-self: center; margin-top: 22px; }
+.treatment-indication-row { grid-template-columns: minmax(0,1fr) 38px; align-items: start; }
+.unidosis-prescribed-medicine { grid-template-columns: 90px minmax(0,1fr) minmax(170px,.7fr); align-items: center; }
+.unidosis-prescribed-select { display: flex; align-items: center; gap: 7px; color: var(--text); font-size: 12px; }
+.unidosis-prescribed-description { display: grid; gap: 4px; min-width: 0; }
+.unidosis-prescribed-description small { color: var(--muted); line-height: 1.4; }
+.unidosis-prescribed-medicine .form-group { margin: 0; }
 .prescription-treatment-card { padding: 14px; border: 1px solid #d5e1e9; border-radius: 12px; background: #f7fafc; }
 .prescription-treatment-header { display: flex; align-items: center; gap: 12px; }
 .prescription-treatment-icon { width: 38px; height: 38px; flex: 0 0 38px; display: inline-flex; align-items: center; justify-content: center; border-radius: 10px; color: #fff; background: #0b5578; }
@@ -93,12 +265,16 @@ textarea:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2
 .prescription-treatment-badge { padding: 3px 7px; border-radius: 999px; color: #277350; background: #e8f4ec; font-size: 9px; font-weight: 700; }
 .prescription-treatment-toggle { display: inline-flex; align-items: center; gap: 6px; color: #6b8190; font-size: 10px; white-space: nowrap; }
 .prescription-treatment-toggle input { margin: 0; accent-color: #0b5578; }
-.prescription-treatment-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid #e1e9ee; }
+.prescription-treatment-fields { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: end; gap: 12px 16px; margin-top: 12px; padding-top: 10px; border-top: 1px solid #e1e9ee; }
 .prescription-treatment-fields[hidden] { display: none; }
 .prescription-treatment-patient { grid-column: 1 / -1; margin: 0; color: #718594; font-size: 10px; }
+.prescription-treatment-load-button { width: auto; max-width: 100%; justify-self: start; align-self: end; gap: 8px; white-space: nowrap; }
+.prescription-treatment-load-button:disabled { color: #718594; background: #eef3f6; border-color: #d6e0e6; box-shadow: none; }
+.prescription-treatment-error { grid-column: 1 / -1; }
 .prescription-treatment-patient.is-linked { color: #277350; }
 .prescription-treatment-fields .form-span { grid-column: 1 / -1; }
 .prescription-detail-row.dispensation-prescription-row {
+    grid-template-columns: minmax(210px,1.8fr) minmax(150px,1.2fr) minmax(135px,1fr) minmax(180px,1.4fr) minmax(160px,1.15fr) 38px;
     grid-template-areas:
         "prescription-heading prescription-heading prescription-heading prescription-heading prescription-heading prescription-heading"
         "product dose duration frequency quantity remove"
@@ -222,6 +398,16 @@ body.delivery-order-dialog-fallback-open::before { position: fixed; z-index: 999
 .delivery-order-dialog-header p { margin: 4px 0 0; color: #d7e8f2; font-size: 10px; }
 .delivery-order-dialog-close { display: grid; width: 34px; height: 34px; place-items: center; border: 0; border-radius: 8px; color: #fff; background: transparent; cursor: pointer; font-size: 17px; }
 .delivery-order-dialog-close:hover { background: rgba(255,255,255,.14); }
+.patient-intake-document-dialog { width: min(1120px, calc(100vw - 28px)); max-width: 1120px; height: min(92dvh, 960px); max-height: calc(100dvh - 28px); }
+.patient-intake-document-frame-wrap { height: calc(100% - 68px); background: #f4f7f9; }
+.patient-intake-document-frame-wrap iframe { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
+.patient-intake-document-error { margin: 0; border-radius: 0; }
+.prescription-preview-page { padding: 1px 16px 16px; background: #f3f7f9; }
+.prescription-preview-dialog { display: flex; width: min(1180px, calc(100vw - 28px)); max-width: 1180px; max-height: calc(100dvh - 28px); flex-direction: column; }
+.prescription-preview-frame-wrap { min-height: 0; flex: 0 1 auto; overflow: auto; background: #f3f7f9; }
+.prescription-preview-frame-wrap iframe { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
+.prescription-confirmation-body { padding-bottom: 12px; }
+.prescription-confirmation-actions { justify-content: flex-end; flex-wrap: wrap; margin: 0; padding: 12px 20px; }
 .delivery-order-dialog-body { max-height: calc(100dvh - 94px); overflow: auto; padding: 18px 20px; }
 .delivery-order-summary { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; padding: 12px 14px; border: 1px solid #e0e8ef; border-radius: 12px; background: #f8fafc; }
 .delivery-order-summary > div,
@@ -275,5 +461,25 @@ body.delivery-order-dialog-fallback-open::before { position: fixed; z-index: 999
 .prescription-verification-confirm { display: flex; align-items: flex-start; gap: 8px; padding: 9px 10px; border: 1px solid #c9dce7; border-radius: 7px; color: #425f72; background: #fff; font-size: 10px; line-height: 1.45; cursor: pointer; }
 .prescription-verification-confirm input { flex: 0 0 auto; margin: 1px 0 0; accent-color: #0b5578; }
 .dispensation-recipe-summary { margin-left: auto; color: #6b8190; font-size: 10px; }
-.patient-filter-grid { display: grid; grid-template-columns: minmax(190px,1.2fr) minmax(170px,1fr) minmax(150px,.8fr) minmax(170px,.9fr) auto; align-items: end; gap: 12px; padding: 16px 18px; border-bottom: 1px solid #dce4ea; background: #fff; }
+.form-grid[data-live-search],
+.filters-form {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 280px));
+    align-items: end;
+    gap: 10px;
+}
+.form-grid[data-live-search] .form-group label,
+.filters-form .form-group label,
+.site-filter-grid .form-group label,
+.patient-filter-grid .form-group label { margin-bottom: 5px; font-size: 12px; }
+.form-grid[data-live-search] .form-control,
+.filters-form .form-control,
+.site-filter-grid .form-control,
+.patient-filter-grid .form-control { min-height: 40px; padding: 7px 10px; font-size: 12px; }
+.form-grid[data-live-search] .form-actions,
+.filters-form .form-actions { grid-column: auto; justify-self: start; align-self: end; }
+.form-grid[data-live-search] .form-group.form-span { grid-column: auto; }
+.patient-filter-grid { display: grid; grid-template-columns: minmax(220px,310px) minmax(170px,260px) minmax(130px,190px) minmax(170px,230px) auto; align-items: end; gap: 10px; padding: 12px 16px; border-bottom: 1px solid #dce4ea; background: #fff; }
 .patient-filter-actions { display: flex; align-items: center; gap: 8px; }
+.site-filter-grid { grid-template-columns: minmax(220px,320px) minmax(180px,240px) minmax(180px,240px) auto; align-items: end; gap: 10px; }
+.site-filter-grid .form-actions { grid-column: auto; justify-self: start; align-self: end; }

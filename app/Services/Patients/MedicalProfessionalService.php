@@ -1,0 +1,54 @@
+<?php
+
+namespace App\Services\Patients;
+
+use App\Models\Usuario;
+use App\Services\Sedes\SedeContext;
+use Illuminate\Support\Facades\DB;
+
+class MedicalProfessionalService
+{
+    public function __construct(private readonly SedeContext $sedeContext) {}
+
+    private const PROFESSIONAL_TYPES = [
+        'Médico General',
+        'Médico Cirujano',
+        'Médico Especialista',
+    ];
+
+    public function requireForSite(Usuario $user, int $sedeId, bool $lockForUpdate = false): object
+    {
+        $professional = $this->findForSite($user, $sedeId, $lockForUpdate);
+        abort_unless($professional, 403, 'Se requiere una asignación profesional médica activa en la sede seleccionada.');
+
+        return $professional;
+    }
+
+    public function findForSite(Usuario $user, int $sedeId, bool $lockForUpdate = false): ?object
+    {
+        $query = DB::table('personal_salud')
+            ->where('usuario_rut', (string) $user->getAuthIdentifier())
+            ->where('sede_id', $sedeId)
+            ->where('activo', true)
+            ->whereIn('tipo_profesional', self::PROFESSIONAL_TYPES);
+        if ($lockForUpdate) {
+            $query->lockForUpdate();
+        }
+
+        return $query->first(['rut', 'tipo_profesional']);
+    }
+
+    public function forAttendingUser(Usuario $user, int $sedeId, bool $lockForUpdate = false): ?object
+    {
+        // Gerencia may use the site's administrative consultation workflow only while its audit session targets that same site.
+        $isManagingSiteOperationally = $user->isSiteAdmin()
+            || $user->isSystemAdmin()
+            || ($user->isGerencia() && $this->sedeContext->currentSedeId($user) === $sedeId);
+
+        if ($isManagingSiteOperationally) {
+            return $this->findForSite($user, $sedeId, $lockForUpdate);
+        }
+
+        return $this->requireForSite($user, $sedeId, $lockForUpdate);
+    }
+}

@@ -12,6 +12,28 @@ class PermissionCatalog
         return config('permissions.modules', []);
     }
 
+    public static function siteRoleGroups(): array
+    {
+        return collect(self::groups())
+            ->reject(static fn (array $module, string $key): bool => in_array($key, [
+                'sites',
+                'institutional_inventory',
+                'audit',
+            ], true))
+            ->all();
+    }
+
+    public static function siteRolePermissionSlugs(): array
+    {
+        $allowedModules = array_keys(self::siteRoleGroups());
+
+        return self::definitions()
+            ->whereIn('module', $allowedModules)
+            ->where('locked', false)
+            ->pluck('slug')
+            ->all();
+    }
+
     public static function definitions(): Collection
     {
         return collect(self::groups())->flatMap(function (array $module, string $key): array {
@@ -44,6 +66,10 @@ class PermissionCatalog
 
     public static function defaultsForRole(string $roleName): array
     {
+        if ($roleName === 'admin_sistema') {
+            return self::allSystemPermissions();
+        }
+
         $defaults = config('permissions.role_defaults.'.$roleName, []);
 
         if (! in_array('*', $defaults, true)) {
@@ -54,6 +80,11 @@ class PermissionCatalog
             ->reject(static fn (array $permission): bool => $permission['module'] === 'controlled_ledger')
             ->pluck('slug')
             ->all();
+    }
+
+    public static function allSystemPermissions(): array
+    {
+        return self::definitions()->pluck('slug')->all();
     }
 
     public static function permissionsForRoute(?string $routeName): array

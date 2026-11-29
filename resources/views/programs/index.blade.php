@@ -8,7 +8,7 @@
     <section class="card" id="programas-disponibles">
         <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-heart-pulse text-primary"></i> Consultar programas</h2><span class="muted">{{ number_format($programs->total(), 0, ',', '.') }} resultados</span></div>
         <div class="card-body">
-            <form action="{{ route('programs.index') }}" method="get" class="form-grid">
+            <form action="{{ route('programs.index') }}" method="get" class="form-grid" data-live-search>
                 <div class="form-group"><label for="buscar-programa">Buscar programa</label><input class="form-control" id="buscar-programa" name="buscar_programa" value="{{ $programFilters['buscar_programa'] ?? '' }}" placeholder="Nombre o descripción"></div>
                 <div class="form-group"><label for="estado-programa">Estado</label><select class="form-control" id="estado-programa" name="estado_programa"><option value="" @selected(($programFilters['estado_programa'] ?? null) === null)>Todos</option><option value="activo" @selected(($programFilters['estado_programa'] ?? null) === 'activo')>Activo</option><option value="inactivo" @selected(($programFilters['estado_programa'] ?? null) === 'inactivo')>Inactivo</option></select></div>
                 <div class="form-actions"><button class="btn btn-primary" type="submit"><i class="fa-solid fa-magnifying-glass"></i> Buscar</button><a class="btn btn-outline" href="{{ route('programs.index') }}">Limpiar</a></div>
@@ -34,11 +34,15 @@
                     </x-slot:details>
                     @if ($canCreateProgram)
                         <x-slot:actions>
-                            <a class="btn btn-outline btn-small" href="{{ route('programs.edit', $program->programa_id) }}">Editar</a>
-                            <form action="{{ route('programs.toggle', $program->programa_id) }}" method="post">
-                                @csrf @method('patch')
-                                <button class="btn btn-small {{ $program->activo ? 'btn-outline' : 'btn-primary' }}" type="submit">{{ $program->activo ? 'Desactivar' : 'Activar' }}</button>
-                            </form>
+                            @if (isset($program->edit_url, $program->toggle_url))
+                                <a class="btn btn-outline btn-small" href="{{ $program->edit_url }}">Editar</a>
+                                <form action="{{ $program->toggle_url }}" method="post">
+                                    @csrf @method('patch')
+                                    <button class="btn btn-small {{ $program->activo ? 'btn-outline' : 'btn-primary' }}" type="submit">{{ $program->activo ? 'Desactivar' : 'Activar' }}</button>
+                                </form>
+                            @else
+                                <span class="person-card-unavailable">Acciones no disponibles</span>
+                            @endif
                         </x-slot:actions>
                     @endif
                 </x-person-card>
@@ -58,7 +62,7 @@
     <section class="card" id="afiliaciones-recientes">
         <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-users text-primary"></i> Consultar afiliaciones</h2><span class="muted">{{ number_format($enrollments->total(), 0, ',', '.') }} resultados</span></div>
         <div class="card-body">
-            <form action="{{ route('programs.affiliations.index') }}" method="get" class="form-grid">
+            <form action="{{ route('programs.affiliations.index') }}" method="get" class="form-grid" data-live-search>
                 <div class="form-group"><label for="buscar-afiliacion">Buscar afiliación</label><input class="form-control" id="buscar-afiliacion" name="buscar_afiliacion" value="{{ $enrollmentFilters['buscar_afiliacion'] ?? '' }}" placeholder="Paciente, RUT, programa o cobertura"></div>
                 <div class="form-group"><label for="filtro-programa-afiliacion">Programa</label><select class="form-control" id="filtro-programa-afiliacion" name="programa_id_afiliacion"><option value="">Todos los programas</option>@foreach ($allPrograms as $program)<option value="{{ $program->programa_id }}" @selected((string) ($enrollmentFilters['programa_id_afiliacion'] ?? '') === (string) $program->programa_id)>{{ $program->nombre }}</option>@endforeach</select></div>
                 <div class="form-group"><label for="estado-afiliacion">Estado</label><select class="form-control" id="estado-afiliacion" name="estado_afiliacion"><option value="">Todos</option>@foreach (['VIGENTE' => 'Vigente', 'PROGRAMADA' => 'Programada', 'FINALIZADA' => 'Finalizada', 'INACTIVA' => 'Inactiva'] as $value => $label)<option value="{{ $value }}" @selected(($enrollmentFilters['estado_afiliacion'] ?? null) === $value)>{{ $label }}</option>@endforeach</select></div>
@@ -203,7 +207,7 @@
             <section class="card" id="crear-programa">
                 <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-folder-plus text-primary"></i> {{ $screen === 'edit' ? 'Editar programa' : 'Crear programa' }}</h2></div>
                 <div class="card-body">
-                    <form action="{{ $screen === 'edit' ? route('programs.update', $program->programa_id) : route('programs.store') }}" method="post" class="stack-form">
+                    <form action="{{ $screen === 'edit' ? $program->update_url : route('programs.store') }}" method="post" class="stack-form">
                         @csrf
                         @if ($screen === 'edit') @method('put') @endif
                         <div class="form-group"><label for="programa-nombre">Nombre del programa *</label><input class="form-control" id="programa-nombre" name="nombre" value="{{ old('nombre', $program->nombre ?? '') }}" required maxlength="100" placeholder="Programa cardiovascular"></div>

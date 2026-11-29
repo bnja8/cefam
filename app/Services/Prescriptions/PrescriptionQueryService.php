@@ -4,20 +4,28 @@ namespace App\Services\Prescriptions;
 
 use App\Support\People\PersonName;
 use App\Support\People\Rut;
+use App\Services\Sedes\SedeContext;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 class PrescriptionQueryService
 {
-    public function patientOptions(bool $activeProfessionals): array
+    public function __construct(private readonly SedeContext $sedeContext) {}
+
+    public function patientOptions(
+        bool $activeProfessionals,
+        ?string $selectedPatientRut = null,
+        ?string $selectedProfessionalRut = null
+    ): array
     {
         return [
             'activePatientCount' => DB::table('pacientes')->where('activo', true)->count(),
             'selectedPatient' => DB::table('pacientes')
-                ->where('rut', old('paciente_rut'))
+                ->where('rut', $selectedPatientRut ?? old('paciente_rut'))
                 ->where('activo', true)
-                ->first(['rut', PersonName::expression('pacientes', 'nombre_completo')]),
-            'professionals' => DB::table('personal_salud')
+                ->first(['rut', 'public_id', PersonName::expression('pacientes', 'nombre_completo')]),
+            'selectedProfessionalRut' => $selectedProfessionalRut,
+            'professionals' => $this->sedeContext->scope(DB::table('personal_salud'))
                 ->when($activeProfessionals, fn ($query) => $query->where('activo', true))
                 ->orderBy('apellidoPaterno')->orderBy('apellidoMaterno')->orderBy('nombre')
                 ->get(['rut', PersonName::expression('personal_salud', 'nombre_completo'), 'tipo_profesional']),
@@ -29,9 +37,16 @@ class PrescriptionQueryService
         $prescriptions = DB::table('recetas')
             ->join('pacientes', 'pacientes.rut', '=', 'recetas.paciente_rut')
             ->join('personal_salud', 'personal_salud.rut', '=', 'recetas.profesional_rut')
+            ->leftJoin('tratamientos', 'tratamientos.tratamiento_id', '=', 'recetas.tratamiento_id')
             ->where('recetas.estado_ficha', 'RECIENTE')
             ->where('recetas.fecha_registro', '>', now()->subDays(30))
-            ->select('recetas.*', 'pacientes.rut', PersonName::expression('pacientes', 'paciente'), PersonName::expression('personal_salud', 'profesional'))
+            ->select(
+                'recetas.*',
+                'pacientes.rut',
+                'tratamientos.nombre as tratamiento_nombre',
+                PersonName::expression('pacientes', 'paciente'),
+                PersonName::expression('personal_salud', 'profesional')
+            )
             ->when($filters['estado'] ?? null, fn ($query, string $status) => $query->where('recetas.estado', $status))
             ->when($filters['tipo_receta'] ?? null, fn ($query, string $type) => $query->where('recetas.tipo_receta', $type))
             ->when($filters['buscar'] ?? null, function ($query, string $search) {
@@ -44,7 +59,8 @@ class PrescriptionQueryService
                         ->orWhere(fn ($nameQuery) => PersonName::whereMatches($nameQuery, 'personal_salud', $search));
                 });
             })
-            ->orderByDesc('recetas.fecha_emision')
+            ->orderByDesc('recetas.fecha_registro')
+            ->orderByDesc('recetas.receta_id')
             ->paginate(15)
             ->withQueryString();
         $prescriptionIds = $prescriptions->getCollection()->pluck('receta_id')->filter()->values()->all();
@@ -64,12 +80,15 @@ class PrescriptionQueryService
             ->get([
                 'receta_detalle.receta_id',
                 'productos.producto_id',
-                'productos.nombre as producto',
+                DB::raw('COALESCE(receta_detalle.producto_nombre_snapshot, productos.nombre) as producto'),
+                'receta_detalle.producto_concentracion_snapshot',
+                'receta_detalle.producto_forma_snapshot',
                 'unidades_medida.codigo as unidad_base_codigo',
                 'receta_detalle.via_administracion',
                 'receta_detalle.cantidad_indicada',
                 'receta_detalle.unidades_por_toma',
                 'receta_detalle.duracion_dias',
+                'receta_detalle.horario',
                 'receta_detalle.es_sos',
                 'receta_detalle.dosis',
                 'receta_detalle.frecuencia',
@@ -91,7 +110,7 @@ class PrescriptionQueryService
 
     public function searchProducts(string $term): Collection
     {
-        return DB::table('productos')
+        return $this->sedeContext->scope(DB::table('productos'), 'productos.sede_id')
             ->join('unidades_medida', 'unidades_medida.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
             ->where('productos.activo', true)
             ->where('productos.tipo_producto', 'MEDICAMENTO')
@@ -121,9 +140,13 @@ class PrescriptionQueryService
         $prescription = DB::table('recetas')
             ->join('pacientes', 'pacientes.rut', '=', 'recetas.paciente_rut')
             ->join('personal_salud', 'personal_salud.rut', '=', 'recetas.profesional_rut')
+            ->leftJoin('sedes', 'sedes.sede_id', '=', 'recetas.sede_id')
+            ->leftJoin('tratamientos', 'tratamientos.tratamiento_id', '=', 'recetas.tratamiento_id')
             ->where('recetas.receta_id', $prescriptionId)
             ->first([
                 'recetas.*',
+                'sedes.nombre as sede_nombre',
+                'tratamientos.nombre as tratamiento_nombre',
                 'pacientes.rut as paciente_rut',
                 PersonName::expression('pacientes', 'paciente'),
                 PersonName::expression('personal_salud', 'profesional'),
@@ -136,12 +159,15 @@ class PrescriptionQueryService
             ->where('receta_detalle.receta_id', $prescriptionId)
             ->orderBy('productos.nombre')
             ->get([
-                'productos.nombre as producto',
+                DB::raw('COALESCE(receta_detalle.producto_nombre_snapshot, productos.nombre) as producto'),
+                'receta_detalle.producto_concentracion_snapshot',
+                'receta_detalle.producto_forma_snapshot',
                 'unidades_medida.codigo as unidad_base_codigo',
                 'receta_detalle.via_administracion',
                 'receta_detalle.cantidad_indicada',
                 'receta_detalle.unidades_por_toma',
                 'receta_detalle.duracion_dias',
+                'receta_detalle.horario',
                 'receta_detalle.es_sos',
                 'receta_detalle.dosis',
                 'receta_detalle.frecuencia',

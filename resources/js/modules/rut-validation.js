@@ -1,5 +1,15 @@
 // Valida y normaliza los RUT ingresados en formularios.
 const cleanRut = (rut) /* Conserva solo los caracteres válidos del RUT. */ => String(rut ?? '').replace(/[\s.-]/g, '').toUpperCase();
+const formatRut = (rut) => {
+    const normalizedRut = cleanRut(rut);
+    if (!/^\d{1,8}[0-9K]?$/.test(normalizedRut)) return String(rut ?? '');
+
+    const hasVerifier = normalizedRut.length > 8
+        || (normalizedRut.length === 8 && isValidRut(normalizedRut));
+    const body = hasVerifier ? normalizedRut.slice(0, -1) : normalizedRut;
+    const formattedBody = body.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    return hasVerifier ? `${formattedBody}-${normalizedRut.slice(-1)}` : formattedBody;
+};
 
 // Comprueba el formato y el dígito verificador del RUT.
 const isValidRut = (rut) => {
@@ -23,10 +33,18 @@ export const initializeRutValidation = () => {
     window.limpiarRut = cleanRut;
     window.validarRut = isValidRut;
 
-    document.querySelectorAll('[data-rut-input]').forEach((input)  => {
+    document.querySelectorAll('[data-rut-input], input[name="rut"], input[name$="_rut"], [data-rut-search-input]').forEach((input) => {
+        const formatRutField = () => {
+            if (!input.matches('[data-rut-input]')
+                && !/^[\d\s.-]*[0-9Kk]?$/i.test(input.value)) return;
+            input.value = formatRut(input.value);
+        };
+        const shouldValidate = input.matches('[data-rut-input], input[name="rut"], input[name$="_rut"]')
+            && input.type !== 'hidden';
         const error = document.getElementById(input.getAttribute('aria-describedby'));
         // Valida el campo y actualiza sus mensajes de accesibilidad.
         const validateRutField = () => {
+            if (!shouldValidate) return true;
             const value = input.value.trim();
             const valid = value === '' ? !input.required : isValidRut(value);
             input.setCustomValidity(valid ? '' : 'El RUT ingresado no es válido.');
@@ -35,9 +53,13 @@ export const initializeRutValidation = () => {
             return valid;
         };
 
-        input.addEventListener('input', validateRutField);
+        input.addEventListener('input', () => {
+            formatRutField();
+            validateRutField();
+        });
         input.addEventListener('blur', ()  => {
-            if (isValidRut(input.value)) input.value = cleanRut(input.value);
+            formatRutField();
+            validateRutField();
         });
         input.form?.addEventListener('submit', (event)  => {
             if (!validateRutField()) {

@@ -13,7 +13,7 @@
         <div class="card-header">
             <h2 class="card-title"><i class="fa-solid fa-user-doctor text-primary"></i> Personal registrado</h2>
         </div>
-        <form action="{{ route('professionals.index') }}" method="get" class="patient-filter-grid">
+        <form action="{{ route('professionals.index') }}" method="get" class="patient-filter-grid" data-live-search>
             <div class="form-group">
                 <label for="buscar-personal">Personal</label>
                 <input class="form-control" id="buscar-personal" name="buscar" value="{{ request('buscar') }}" placeholder="Buscar por RUT o nombre">
@@ -35,6 +35,15 @@
                     <option value="inactivo" @selected(request('estado') === 'inactivo')>Inactivo</option>
                 </select>
             </div>
+            <div class="form-group">
+                <label for="sede-personal">Sede</label>
+                <select class="form-control" id="sede-personal" name="sede_id">
+                    <option value="">Todas las sedes</option>
+                    @foreach ($sites as $site)
+                        <option value="{{ $site->sede_id }}" @selected((string) request('sede_id') === (string) $site->sede_id)>{{ $site->nombre }}</option>
+                    @endforeach
+                </select>
+            </div>
             <div class="patient-filter-actions">
                 <button class="btn btn-primary" type="submit"><i class="fa-solid fa-filter"></i> Filtrar</button>
                 <a class="btn btn-outline" href="{{ route('professionals.index') }}">Limpiar</a>
@@ -53,14 +62,25 @@
                             <i class="fa-regular fa-id-card" aria-hidden="true"></i>
                             <span>RUT <strong>{{ $professional->rut }}</strong></span>
                         </div>
+                        <div class="person-card-meta-row">
+                            <i class="fa-solid fa-link" aria-hidden="true"></i>
+                            <span>Cuenta de acceso <strong>{{ $professional->usuario_rut ? 'Vinculada' : 'Sin vincular' }}</strong></span>
+                        </div>
                     </x-slot:details>
-                    @if ($canManage)
+                    @if (($canManage && is_string($professional->public_id) && $professional->public_id !== '') || ($canCreateAccount && $professional->activo && $professional->usuario_rut === null))
                         <x-slot:actions>
-                            <a class="btn btn-outline btn-small" href="{{ route('professionals.edit', $professional->rut) }}">Editar</a>
-                            <form action="{{ route('professionals.toggle', $professional->rut) }}" method="post">
-                                @csrf @method('patch')
-                                <button class="btn btn-small {{ $professional->activo ? 'btn-outline' : 'btn-primary' }}" type="submit">{{ $professional->activo ? 'Desactivar' : 'Activar' }}</button>
-                            </form>
+                            @if (is_string($professional->public_id) && $professional->public_id !== '')
+                                @if ($canManage)
+                                    <a class="btn btn-outline btn-small" href="{{ app(\App\Services\Records\RecordAccessService::class)->signedRoute('professionals.edit', 'personal', $professional->public_id, ['professionalPublicId' => $professional->public_id]) }}">Editar</a>
+                                    <form action="{{ app(\App\Services\Records\RecordAccessService::class)->signedRoute('professionals.toggle', 'personal', $professional->public_id, ['professionalPublicId' => $professional->public_id]) }}" method="post">
+                                        @csrf @method('patch')
+                                        <button class="btn btn-small {{ $professional->activo ? 'btn-outline' : 'btn-primary' }}" type="submit">{{ $professional->activo ? 'Desactivar' : 'Activar' }}</button>
+                                    </form>
+                                @endif
+                                @if ($canCreateAccount && $professional->activo && $professional->usuario_rut === null)
+                                    <a class="btn btn-primary btn-small" href="{{ $professional->create_user_url }}"><i class="fa-solid fa-user-plus" aria-hidden="true"></i> Crear cuenta</a>
+                                @endif
+                            @endif
                         </x-slot:actions>
                     @endif
                 </x-person-card>

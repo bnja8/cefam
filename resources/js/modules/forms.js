@@ -17,38 +17,6 @@ export const refreshDistinctProductOptions = (list) => {
 
 
 export const initializeDynamicForms = () => {
-    const treatmentToggle = document.querySelector('[data-prescription-treatment-toggle]');
-    const treatmentFields = document.querySelector('[data-prescription-treatment-fields]');
-    if (treatmentToggle && treatmentFields) {
-        const treatmentInputs = [...treatmentFields.querySelectorAll('input, textarea')];
-        const patientRut = document.querySelector('#paciente_rut');
-        const patientSearch = document.querySelector('#receta-paciente');
-        const patientStatus = treatmentFields.querySelector('[data-prescription-treatment-patient]');
-
-        const updatePatientStatus = () => {
-            if (!patientStatus) return;
-            const rut = patientRut?.value.trim();
-            patientStatus.textContent = rut
-                ? `Tratamiento vinculado al paciente ${rut}.`
-                : 'Selecciona un paciente en la receta para vincular el tratamiento.';
-            patientStatus.classList.toggle('is-linked', Boolean(rut));
-        };
-        const updateTreatmentState = () => {
-            treatmentFields.hidden = !treatmentToggle.checked;
-            treatmentInputs.forEach((input) => {
-                input.disabled = !treatmentToggle.checked;
-                if (input.hasAttribute('data-treatment-required')) {
-                    input.required = treatmentToggle.checked;
-                }
-            });
-        };
-        treatmentToggle.addEventListener('change', updateTreatmentState);
-        patientRut?.addEventListener('change', updatePatientStatus);
-        patientSearch?.addEventListener('input', updatePatientStatus);
-        updateTreatmentState();
-        updatePatientStatus();
-    }
-
     const bindPrescriptionRow = (row) => {
         const product = row.querySelector('[data-prescription-product]');
         const dose = row.querySelector('[data-dose-amount]');
@@ -82,21 +50,16 @@ export const initializeDynamicForms = () => {
         const updateSuggestion = () => {
             const doseAmount = Number(dose.value);
             const perDay = getDosesPerDay();
-            const monthlyLimit = Boolean(treatmentToggle?.checked);
             const days = Number(duration?.value);
             const total = doseAmount * perDay * days;
-            const valid = !monthlyLimit && doseAmount > 0 && perDay !== null && days > 0;
-            if (quantityLabel) {
-                quantityLabel.textContent = monthlyLimit ? 'Cantidad prescrita al mes *' : 'Cantidad prescrita *';
-            }
+            const valid = doseAmount > 0 && perDay !== null && days > 0;
+            if (quantityLabel) quantityLabel.textContent = 'Cantidad prescrita *';
             if (suggestion) {
-                suggestion.textContent = monthlyLimit
-                    ? 'Ingresa la cantidad máxima autorizada por cada mes calendario según la receta.'
-                    : valid
-                        ? `Sugerencia: ${total} ${product?.selectedOptions[0]?.dataset.unit || 'unidades'}. Confirma la cantidad prescrita.`
-                        : '';
+                suggestion.textContent = valid
+                    ? `Sugerencia: ${total} ${product?.selectedOptions[0]?.dataset.unit || 'unidades'}. Confirma la cantidad prescrita.`
+                    : '';
             }
-            if (applySuggestion) applySuggestion.hidden = monthlyLimit || !valid;
+            if (applySuggestion) applySuggestion.hidden = !valid;
         };
 
         product?.addEventListener('change', ()  => {
@@ -105,7 +68,6 @@ export const initializeDynamicForms = () => {
         });
         [dose, frequency, duration].forEach((input)  => input?.addEventListener('input', updateSuggestion));
         applySuggestion?.addEventListener('click', ()  => {
-            if (treatmentToggle?.checked) return;
             const perDay = getDosesPerDay();
             const total = Number(dose.value) * perDay * Number(duration?.value);
             if (!Number.isFinite(total) || total <= 0 || !quantity) return;
@@ -116,50 +78,165 @@ export const initializeDynamicForms = () => {
         updateSuggestion();
     };
 
+    const formatInventoryQuantity = (quantity) => new Intl.NumberFormat('es-CL', { maximumFractionDigits: 2 }).format(quantity);
+    const formatInventoryDate = (value) => {
+        if (!value) return 'sin vencimiento informado';
+        const [year, month, day] = String(value).slice(0, 10).split('-').map(Number);
+        return new Intl.DateTimeFormat('es-CL').format(new Date(year, month - 1, day));
+    };
+    const fetchLotOptions = async (select, productId) => {
+        const requestId = String(Number(select.dataset.optionsRequest || 0) + 1);
+        select.dataset.optionsRequest = requestId;
+        select._optionsController?.abort();
+        const controller = new AbortController();
+        select._optionsController = controller;
+        const url = new URL(select.dataset.optionsUrl, window.location.origin);
+        url.searchParams.set('producto_id', productId);
+        const response = await fetch(url, {
+            headers: { Accept: 'application/json' },
+            signal: controller.signal,
+        });
+        const result = await response.json();
+        if (requestId !== select.dataset.optionsRequest) return null;
+        if (!response.ok) throw new Error(result.message || 'No se pudieron cargar los lotes.');
+        return result;
+    };
+
     const bindInventoryAdjustmentRow = (row) => {
         const product = row.querySelector('.adjustment-field-product [data-product-select]');
         const lot = row.querySelector('[data-adjustment-lot]');
         const location = row.querySelector('[data-adjustment-location]');
+        const adjustmentType = row.querySelector('[data-adjustment-field="type"]');
         const stockLabel = row.querySelector('[data-adjustment-lot-stock]');
-        const lotOptionsTemplate = document.getElementById('adjustment-lot-options');
-        if (!product || !lot || !lotOptionsTemplate || lot.dataset.adjustmentLotsBound) return;
+        if (!product || !lot || !lot.dataset.optionsUrl || lot.dataset.adjustmentLotsBound) return;
 
         lot.dataset.adjustmentLotsBound = 'true';
-        const lotOptions = lotOptionsTemplate.content.querySelectorAll('option[data-product]');
-        const formatQuantity = (quantity) => new Intl.NumberFormat('es-CL', { maximumFractionDigits: 2 }).format(quantity);
+        let lotOptions = new Map();
         const updateStockLabel = () => {
             if (!stockLabel) return;
-            const option = lot.selectedOptions[0];
-            if (!option?.value) {
+            const option = lotOptions.get(lot.value);
+            if (!option) {
                 stockLabel.textContent = '';
                 return;
             }
-
-            const unit = option.dataset.unit || 'unid.';
+            const unit = option.unidad_base_codigo || 'unid.';
             if (!location?.value) {
-                stockLabel.textContent = `Existencia total del lote: ${formatQuantity(Number(option.dataset.stock || 0))} ${unit}. Selecciona una ubicación para ver su stock.`;
+                stockLabel.textContent = `Existencia total del lote: ${formatInventoryQuantity(Number(option.existencia_total || 0))} ${unit}.`;
                 return;
             }
-
-            const stockByLocation = JSON.parse(option.dataset.stockByLocation || '{}');
+            const stock = Number(option.existencia_por_ubicacion?.[location.value] || 0);
             const locationName = location.selectedOptions[0]?.textContent.trim() || 'ubicación seleccionada';
-            stockLabel.textContent = `Existencia en ${locationName}: ${formatQuantity(Number(stockByLocation[location.value] || 0))} ${unit}.`;
+            stockLabel.textContent = `Existencia en ${locationName}: ${formatInventoryQuantity(stock)} ${unit}.`;
         };
-        const updateLots = () => {
-            const selectedLot = lot.value || lot.dataset.selectedLot || '';
-            lot.replaceChildren(new Option('Selecciona lote', ''));
-            lotOptions.forEach((option) => {
-                if (!product.value || option.dataset.product !== product.value) return;
-                const matchingOption = option.cloneNode(true);
-                if (matchingOption.value === selectedLot) matchingOption.selected = true;
-                lot.append(matchingOption);
+        const updateAvailableLocations = () => {
+            if (!location) return;
+            const option = lotOptions.get(lot.value);
+            const isEntry = adjustmentType?.value === 'ENTRADA';
+            [...location.options].forEach((locationOption) => {
+                if (!locationOption.value) return;
+                const hasStock = Number(option?.existencia_por_ubicacion?.[locationOption.value] || 0) > 0;
+                locationOption.hidden = Boolean(option?.value) && !isEntry && !hasStock;
+                locationOption.disabled = Boolean(option?.value) && !isEntry && !hasStock;
             });
-            lot.dataset.selectedLot = '';
+            if (location.value && location.selectedOptions[0]?.disabled) location.value = '';
+        };
+        const updateLots = async () => {
+            const selectedLot = lot.value || lot.dataset.selectedLot || '';
+            lot.replaceChildren(new Option(product.value ? 'Cargando lotes?' : 'Selecciona un producto primero', ''));
+            lot.disabled = !product.value;
+            lotOptions = new Map();
+            updateAvailableLocations();
+            updateStockLabel();
+            if (!product.value) return;
+            try {
+                const result = await fetchLotOptions(lot, product.value);
+                if (!result || !lot.isConnected) return;
+                lot.replaceChildren(new Option(result.lotes?.length ? 'Selecciona lote' : 'No hay lotes para este producto', ''));
+                (result.lotes || []).forEach((item) => {
+                    lotOptions.set(String(item.lote_id), item);
+                    const state = item.estado_lote === 'ACTIVO' ? 'Lote activo' : 'Lote inactivo';
+                    lot.add(new Option(
+                        `${item.numero_lote} ? ${state} ? vence ${formatInventoryDate(item.fecha_vencimiento)} ? existencia ${formatInventoryQuantity(Number(item.existencia_total || 0))} ${item.unidad_base_codigo || 'unid.'}`,
+                        String(item.lote_id)
+                    ));
+                });
+                if (selectedLot && lotOptions.has(String(selectedLot))) lot.value = String(selectedLot);
+                lot.dataset.selectedLot = '';
+                lot.disabled = false;
+            } catch (error) {
+                if (error.name === 'AbortError') return;
+                if (lot.isConnected) lot.replaceChildren(new Option('No se pudieron cargar los lotes', ''));
+            }
+            updateAvailableLocations();
             updateStockLabel();
         };
         product.addEventListener('change', updateLots);
-        lot.addEventListener('change', updateStockLabel);
+        lot.addEventListener('change', () => {
+            updateAvailableLocations();
+            updateStockLabel();
+        });
         location?.addEventListener('change', updateStockLabel);
+        adjustmentType?.addEventListener('change', updateAvailableLocations);
+        updateLots();
+    };
+
+    const bindTransferRow = (row) => {
+        const product = row.querySelector('.adjustment-field-product [data-product-select], [data-product-select]');
+        const lot = row.querySelector('[data-transfer-lot]');
+        const origin = row.querySelector('[data-transfer-origin]');
+        const destination = row.querySelector('select[data-name="destino_id"], select[name$="[destino_id]"]');
+        if (!product || !lot || !origin || !lot.dataset.optionsUrl || lot.dataset.transferLotsBound) return;
+        lot.dataset.transferLotsBound = 'true';
+        const updateDestinationLocations = () => {
+            if (!destination) return;
+            [...destination.options].forEach((option) => {
+                if (!option.value) return;
+                const sameLocation = option.value === origin.value;
+                option.hidden = sameLocation;
+                option.disabled = sameLocation;
+            });
+            if (destination.value && destination.selectedOptions[0]?.disabled) destination.value = '';
+        };
+        const updateLots = async () => {
+            const selectedLot = lot.value || lot.dataset.selectedLot || '';
+            lot.replaceChildren(new Option(product.value ? 'Cargando lotes?' : 'Selecciona un producto primero', ''));
+            lot.disabled = !product.value;
+            origin.value = '';
+            updateDestinationLocations();
+            if (!product.value) return;
+            try {
+                const result = await fetchLotOptions(lot, product.value);
+                if (!result || !lot.isConnected) return;
+                lot.replaceChildren(new Option(result.lotes?.length ? 'Selecciona lote' : 'Sin stock vigente para traspasar', ''));
+                (result.lotes || []).forEach((item) => {
+                    const option = new Option(
+                        `${item.numero_lote} ? ${item.ubicacion} ? ${formatInventoryQuantity(Number(item.cantidad))} ${item.unidad_base_codigo || 'unid.'} ? vence ${formatInventoryDate(item.fecha_vencimiento)}`,
+                        String(item.lote_id)
+                    );
+                    option.dataset.location = String(item.ubicacion_id);
+                    option.dataset.stock = String(item.cantidad);
+                    lot.add(option);
+                });
+                if (selectedLot && [...lot.options].some((option) => option.value === String(selectedLot))) {
+                    lot.value = String(selectedLot);
+                }
+                lot.dataset.selectedLot = '';
+                lot.disabled = false;
+                updateOrigin();
+            } catch (error) {
+                if (error.name !== 'AbortError' && lot.isConnected) {
+                    lot.replaceChildren(new Option('No se pudieron cargar los lotes', ''));
+                }
+            }
+        };
+        const updateOrigin = () => {
+            const option = lot.selectedOptions[0];
+            origin.value = option?.dataset.location || '';
+            updateDestinationLocations();
+        };
+        product.addEventListener('change', updateLots);
+        lot.addEventListener('change', updateOrigin);
+        origin.addEventListener('change', updateDestinationLocations);
         updateLots();
     };
 
@@ -170,7 +247,12 @@ export const initializeDynamicForms = () => {
         button.dataset.removeBound = 'true';
         button.addEventListener('click', ()  => {
             const distinctProductsList = row.closest('[data-distinct-products-list]');
+            const list = row.parentElement;
             row.remove();
+            const rowLimit = Number(list?.dataset.maxRows || 0);
+            const addButton = [...document.querySelectorAll('[data-add-row]')]
+                .find((candidate) => candidate.dataset.addRow === list?.id);
+            if (addButton && rowLimit > 0) addButton.disabled = list.children.length >= rowLimit;
             if (distinctProductsList?.matches('[data-dispensation-details]')) document.dispatchEvent(new Event('dispensation-form:refresh'));
             else refreshDistinctProductOptions(distinctProductsList);
         });
@@ -202,11 +284,17 @@ export const initializeDynamicForms = () => {
             const template = document.getElementById(`${button.dataset.addRow.replace(/-details$/, '')}-detail-template`);
             if (!target || !template) return;
 
+            const maxRows = Number(target.dataset.maxRows || 0);
+            if (maxRows > 0 && target.children.length >= maxRows) {
+                button.disabled = true;
+                return;
+            }
+
             const index = Number(target.dataset.nextIndex ?? target.children.length);
             target.dataset.nextIndex = String(index + 1);
             const row = template.content.firstElementChild.cloneNode(true);
             row.querySelectorAll('[data-name]').forEach((field)  => {
-                field.name = `detalles[${index}][${field.dataset.name}]`;
+                field.name = `${target.dataset.rowName || 'detalles'}[${index}][${field.dataset.name}]`;
             });
             const productPicker = row.querySelector('[data-product-picker]');
             if (productPicker) {
@@ -217,12 +305,16 @@ export const initializeDynamicForms = () => {
                 const stock = productPicker.querySelector('[data-product-availability]');
                 const productIdPrefix = target.id === 'prescription-details'
                     ? 'prescription-product'
+                    : target.id === 'treatment-medicine-details'
+                        ? 'treatment-medicine-product'
                     : target.id === 'program-cuota-details'
                         ? 'program-quota-product'
                         : target.id === 'shipment-request-details'
                             ? 'shipment-request-product'
                             : target.id === 'adjustment-details'
                                 ? 'adjustment-product'
+                            : target.id === 'transfer-details'
+                                ? 'transfer-product'
                             : target.id === 'unidosis-details'
                                 ? 'unidosis-product'
                         : 'dispensation-product';
@@ -244,6 +336,8 @@ export const initializeDynamicForms = () => {
             });
             bindDetailRemove(row);
             target.append(row);
+            if (maxRows > 0) button.disabled = target.children.length >= maxRows;
+            if (row.matches('[data-transfer-row]')) bindTransferRow(row);
             if (row.matches('[data-adjustment-row]')) bindInventoryAdjustmentRow(row);
             if (row.matches('[data-program-quota-row]')) bindProgramQuotaRow(row);
             if (row.matches('[data-prescription-row]')) bindPrescriptionRow(row);
@@ -254,14 +348,16 @@ export const initializeDynamicForms = () => {
         });
     });
 
-    document.querySelectorAll('[data-prescription-row]').forEach(bindPrescriptionRow);
-    document.querySelectorAll('[data-adjustment-row]').forEach(bindInventoryAdjustmentRow);
-    treatmentToggle?.addEventListener('change', () => {
-        document.querySelectorAll('[data-prescription-row]').forEach((row) => {
-            row.querySelector('[data-dose-amount]')?.dispatchEvent(new Event('input', { bubbles: true }));
-        });
+    document.querySelectorAll('.detail-rows[data-max-rows]').forEach((list) => {
+        const addButton = [...document.querySelectorAll('[data-add-row]')]
+            .find((button) => button.dataset.addRow === list.id);
+        const maxRows = Number(list.dataset.maxRows || 0);
+        if (addButton && maxRows > 0) addButton.disabled = list.children.length >= maxRows;
     });
 
+    document.querySelectorAll('[data-prescription-row]').forEach(bindPrescriptionRow);
+    document.querySelectorAll('[data-adjustment-row]').forEach(bindInventoryAdjustmentRow);
+    document.querySelectorAll('[data-transfer-row]').forEach(bindTransferRow);
     document.querySelectorAll('[data-distinct-products-list]').forEach((list)  => {
         list.addEventListener('change', (event)  => {
             if (event.target.matches('[data-distinct-products]')) refreshDistinctProductOptions(list);

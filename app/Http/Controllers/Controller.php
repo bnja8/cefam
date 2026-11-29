@@ -1,6 +1,5 @@
 <?php
 
-
 namespace App\Http\Controllers;
 
 use App\Models\Usuario;
@@ -33,7 +32,12 @@ abstract class Controller
     protected function authorizeAdministrator(AuditLogger $audit, string $entity, int|string|null $recordId = null): void
     {
         $user = Auth::user();
-        if (! $user instanceof Usuario || ! $user->hasAnyRole(['Administrador'])) {
+        $authorized = $user instanceof Usuario
+            && ($user->isSystemAdmin()
+                || ($entity === 'usuarios'
+                    && ($user->isGerencia() || $user->isSiteAdmin())
+                    && $user->hasPermission('users.manage')));
+        if (! $authorized) {
             $audit->record(
                 'ACCESO_DENEGADO',
                 $entity,

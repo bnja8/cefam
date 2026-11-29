@@ -3,8 +3,10 @@
 namespace App\Services\Inventory\Catalog;
 
 use App\Services\Audit\AuditLogger;
+use App\Services\Sedes\SedeContext;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class ProductCatalogWriterService
@@ -12,14 +14,18 @@ class ProductCatalogWriterService
     public function __construct(
         private readonly AuditLogger $audit,
         private readonly ProductCatalogDataService $data,
-        private readonly ProductCatalogRelationsService $relations
+        private readonly ProductCatalogRelationsService $relations,
+        private readonly SedeContext $sedeContext
     ) {}
 
     public function create(array $data, bool $isControlled): int
     {
         return DB::transaction(function () use ($data, $isControlled): int {
+            $sedeId = $this->sedeContext->writeSedeId();
             $data = $this->data->normalizeProductData($data);
             $productId = DB::table('productos')->insertGetId([
+                'sede_id' => $sedeId,
+                'public_id' => (string) Str::uuid(),
                 'numero_serie' => $data['codigo_producto'],
                 'nombre' => $data['nombre'],
                 'descripcion' => $data['descripcion'] ?? null,
@@ -33,6 +39,7 @@ class ProductCatalogWriterService
 
             if (! empty($data['codigo_barra'])) {
                 DB::table('productos_codigo_barra')->insert([
+                    'sede_id' => $sedeId,
                     'producto_id' => $productId,
                     'codigo_barra' => $data['codigo_barra'],
                     'activo' => true,
@@ -55,7 +62,7 @@ class ProductCatalogWriterService
     public function update(int $productId, array $data, bool $isControlled, bool $isActive): void
     {
         DB::transaction(function () use ($data, $productId, $isControlled, $isActive): void {
-            $product = DB::table('productos')->where('producto_id', $productId)->lockForUpdate()->first();
+            $product = $this->sedeContext->scope(DB::table('productos'), 'productos.sede_id')->where('producto_id', $productId)->lockForUpdate()->first();
             if (! $product) {
                 throw new ModelNotFoundException('No se encontró el producto solicitado.');
             }
@@ -77,6 +84,7 @@ class ProductCatalogWriterService
             $this->relations->syncProductPresentations($productId, $data['presentaciones']);
 
             $barcode = DB::table('productos_codigo_barra')
+                ->where('sede_id', $product->sede_id)
                 ->where('producto_id', $productId)
                 ->where('activo', true)
                 ->lockForUpdate()
@@ -90,6 +98,7 @@ class ProductCatalogWriterService
 
                 if ($newBarcode !== null && $newBarcode !== '') {
                     $existingBarcode = DB::table('productos_codigo_barra')
+                        ->where('sede_id', $product->sede_id)
                         ->where('codigo_barra', $newBarcode)
                         ->lockForUpdate()
                         ->first();
@@ -106,6 +115,7 @@ class ProductCatalogWriterService
                             ->update(['activo' => true]);
                     } else {
                         DB::table('productos_codigo_barra')->insert([
+                            'sede_id' => $product->sede_id,
                             'producto_id' => $productId,
                             'codigo_barra' => $newBarcode,
                             'activo' => true,

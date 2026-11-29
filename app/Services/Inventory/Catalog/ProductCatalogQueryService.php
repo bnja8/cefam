@@ -5,33 +5,60 @@ namespace App\Services\Inventory\Catalog;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
+use App\Services\Sedes\SedeContext;
 
 class ProductCatalogQueryService
 {
-    public function __construct(private readonly ProductCatalogDataService $data) {}
+    public function __construct(private readonly ProductCatalogDataService $data, private readonly SedeContext $sedeContext) {}
 
-    public function catalogPage(): LengthAwarePaginator
+    public function catalogPage(?string $term = null, array $filters = []): LengthAwarePaginator
     {
-        $products = DB::table('productos')
+        $products = $this->sedeContext->scope(DB::table('productos'), 'productos.sede_id')
             ->join('categorias_producto', 'categorias_producto.categoria_id', '=', 'productos.categoria_id')
-            ->leftJoin('productos_codigo_barra', function ($join) {
-                $join->on('productos_codigo_barra.producto_id', '=', 'productos.producto_id')
-                    ->where('productos_codigo_barra.activo', true);
-            })
+            ->leftJoinSub(
+                DB::table('productos_codigo_barra')
+                    ->select('producto_id')
+                    ->selectRaw('MIN(codigo_barra) as codigo_barra')
+                    ->where('activo', true)
+                    ->groupBy('producto_id'),
+                'active_barcodes',
+                fn ($join) => $join->on('active_barcodes.producto_id', '=', 'productos.producto_id')
+            )
             ->leftJoin('formas_farmaceuticas', 'formas_farmaceuticas.forma_farmaceutica_id', '=', 'productos.forma_farmaceutica_id')
             ->leftJoin('unidades_medida as content_units', 'content_units.unidad_medida_id', '=', 'productos.contenido_envase_unidad_id')
             ->leftJoin('unidades_medida as base_units', 'base_units.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
-            ->orderBy('productos.nombre')
+            ->when(trim((string) $term) !== '', function ($query) use ($term) {
+                $search = '%'.trim($term).'%';
+                $query->where(function ($where) use ($search) {
+                    $where->where('productos.nombre', 'like', $search)
+                        ->orWhere('productos.numero_serie', 'like', $search)
+                        ->orWhere('categorias_producto.nombre', 'like', $search)
+                        ->orWhere('productos.tipo_control_legal', 'like', $search)
+                        ->orWhereExists(function ($barcode) use ($search) {
+                            $barcode->selectRaw('1')
+                                ->from('productos_codigo_barra')
+                                ->whereColumn('productos_codigo_barra.producto_id', 'productos.producto_id')
+                                ->where('productos_codigo_barra.activo', true)
+                                ->where('productos_codigo_barra.codigo_barra', 'like', $search);
+                        });
+                });
+            })
+            ->when(! empty($filters['tipo']), fn ($query) => $query->where('productos.tipo_producto', $filters['tipo']))
+            ->when(isset($filters['categoria_id']), fn ($query) => $query->where('productos.categoria_id', $filters['categoria_id']))
+            ->when(isset($filters['controlado']), fn ($query) => $query->where('productos.es_controlado', $filters['controlado'] === 'si'))
+            ->orderByDesc('productos.producto_id')
             ->paginate(25, [
                 'productos.producto_id',
+                'productos.public_id',
                 'productos.numero_serie',
                 'productos.nombre',
                 'productos.presentaciones_comerciales',
                 'categorias_producto.nombre as categoria',
-                'productos_codigo_barra.codigo_barra',
+                'active_barcodes.codigo_barra',
                 'productos.tipo_producto',
                 'productos.es_medicamento',
                 'productos.es_controlado',
+                'productos.tipo_control_legal',
                 'productos.activo',
                 'formas_farmaceuticas.nombre as forma_farmaceutica',
                 'productos.contenido_envase_cantidad',
@@ -104,7 +131,7 @@ class ProductCatalogQueryService
 
     public function editData(int $productId): array
     {
-        $product = DB::table('productos')->where('producto_id', $productId)->first();
+        $product = $this->sedeContext->scope(DB::table('productos'))->where('producto_id', $productId)->first();
         if (! $product) {
             throw new ModelNotFoundException('No se encontró el producto solicitado.');
         }
@@ -112,9 +139,9 @@ class ProductCatalogQueryService
         return [
             'product' => $product,
             'commercialPresentations' => $this->data->decodeCommercialPresentations($product->presentaciones_comerciales),
-            'barcode' => DB::table('productos_codigo_barra')->where('producto_id', $productId)
+            'barcode' => DB::table('productos_codigo_barra')->where('sede_id', $product->sede_id)->where('producto_id', $productId)
                 ->where('activo', true)->first(),
-            'categories' => DB::table('categorias_producto')->orderBy('nombre')->get(['categoria_id', 'nombre']),
+            'categories' => $this->sedeContext->scope(DB::table('categorias_producto'))->orderBy('nombre')->get(['categoria_id', 'nombre']),
             'ingredients' => DB::table('productos_principios_activos')
                 ->join('principios_activos', 'principios_activos.principio_activo_id', '=', 'productos_principios_activos.principio_activo_id')
                 ->where('productos_principios_activos.producto_id', $productId)

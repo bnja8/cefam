@@ -5,6 +5,24 @@
         </button>
     </div>
     <div class="topbar-right">
+        @if ($isSiteAuditor)
+            <span class="topbar-site-label"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> Auditoría de sede: {{ $currentSedeName }}</span>
+            <form action="{{ route('sedes.audit.exit') }}" method="post">
+                @csrf
+                <button class="btn btn-outline btn-small" type="submit">Salir de Auditoría</button>
+            </form>
+        @elseif ($systemAdmin)
+            <form action="{{ route('sedes.active') }}" method="post" class="topbar-site-selector">
+                @csrf
+                <label class="sr-only" for="active-site">Sede de trabajo</label>
+                <select class="form-control" id="active-site" name="sede_id" onchange="this.form.submit()" aria-label="Sede de trabajo">
+                    <option value="">Selecciona una sede</option>
+                    @foreach ($sedeOptions as $site)<option value="{{ $site->sede_id }}" @selected((int) $activeSedeId === (int) $site->sede_id)>{{ $site->nombre }}</option>@endforeach
+                </select>
+            </form>
+        @elseif ($currentSedeName)
+            <span class="topbar-site-label"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> {{ $currentSedeName }}</span>
+        @endif
         <div class="notification-menu" data-notification-menu>
             <button
                 class="icon-btn notification-toggle"
@@ -24,7 +42,7 @@
                 <header class="notification-panel-header">
                     <div>
                         <h2>Notificaciones</h2>
-                        <p>Actualizaciones de alertas y reposiciones</p>
+                        <p>Avisos de seguridad y operación</p>
                     </div>
                     @if ($unreadNotificationCount > 0)
                         <form action="{{ route('notifications.read-all') }}" method="post">
@@ -49,7 +67,7 @@
                                 data-notification-item
                                 data-notification-unread="{{ $notification->leida_at === null ? 'true' : 'false' }}"
                             >
-                                <a class="notification-item-link" href="{{ route('notifications.open', $notification->notificacion_id) }}">
+                                @if (is_string($notification->open_url))<a class="notification-item-link" href="{{ $notification->open_url }}">@else<div class="notification-item-link">@endif
                                     <span class="notification-item-icon" aria-hidden="true"><i class="fa-solid {{ $notification->icon }}"></i></span>
                                     <span class="notification-item-copy">
                                         <span class="notification-item-heading">
@@ -66,7 +84,7 @@
                                     @if ($notification->leida_at === null)
                                         <span class="notification-unread-dot" aria-label="No leída"></span>
                                     @endif
-                                </a>
+                                @if (is_string($notification->open_url))</a>@else</div>@endif
                             </li>
                         @endforeach
                     </ul>
@@ -78,9 +96,9 @@
         <div class="user-profile">
             <div class="user-info">
                 <span class="user-name">{{ $userName }}</span>
-                <span class="user-role">{{ $userRoles->first() ?? 'Personal CESFAM' }}</span>
+                <span class="user-role">{{ $isSiteAuditor ? 'Auditor de sede' : ($userRoles->first() ?? 'Personal CESFAM') }}</span>
             </div>
-            <span class="user-avatar" aria-hidden="true">{{ $userAvatar }}</span>
+            <a class="user-avatar user-avatar-link" href="{{ route('profile.show') }}" aria-label="Ver perfil de {{ $userName }}" title="Ver mi perfil">{{ $userAvatar }}</a>
         </div>
         <form action="{{ route('logout') }}" method="post">
             @csrf

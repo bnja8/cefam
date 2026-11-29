@@ -21,4 +21,9 @@ class PersonalSalud extends Model
     {
         return $this->belongsTo(Usuario::class, 'usuario_rut', 'rut');
     }
+
+    public function sede(): BelongsTo
+    {
+        return $this->belongsTo(Sede::class, 'sede_id', 'sede_id');
+    }
 }

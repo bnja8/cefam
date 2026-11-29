@@ -6,6 +6,9 @@ namespace App\Http\Controllers\Professionals;
 use App\Http\Controllers\Controller;
 use App\Models\Usuario;
 use App\Services\Audit\AuditLogger;
+use App\Services\Records\RecordAccessService;
+use App\Services\Sedes\SedeContext;
+use App\Services\Sedes\SedeManagementLinkService;
 use App\Support\People\PersonName;
 use App\Support\People\Rut;
 use Illuminate\Http\RedirectResponse;
@@ -13,6 +16,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -44,7 +48,11 @@ class ProfessionalController extends Controller
         'Técnico Farmacéutico',
     ];
 
-    public function index(Request $request): View|JsonResponse
+    public function index(
+        Request $request,
+        RecordAccessService $recordAccess,
+        SedeManagementLinkService $siteLinks
+    ): View|JsonResponse
     {
         $user = Auth::user();
         abort_unless(
@@ -70,7 +78,13 @@ class ProfessionalController extends Controller
             ]);
         }
 
-        $types = DB::table('personal_salud')
+        $sedeContext = app(SedeContext::class);
+        $sites = $sedeContext->scope(DB::table('sedes'), 'sedes.sede_id')
+            ->where('sedes.activa', true)
+            ->orderBy('sedes.nombre')
+            ->get(['sedes.sede_id', 'sedes.nombre']);
+        $siteIds = $sites->pluck('sede_id')->map(static fn ($id): string => (string) $id)->all();
+        $types = $sedeContext->scope(DB::table('personal_salud'))
             ->select('tipo_profesional')
             ->distinct()
             ->orderBy('tipo_profesional')
@@ -79,10 +93,12 @@ class ProfessionalController extends Controller
             'buscar' => ['nullable', 'string', 'max:100'],
             'tipo_profesional' => ['nullable', 'string', Rule::in($types->all())],
             'estado' => ['nullable', Rule::in(['activo', 'inactivo'])],
+            'sede_id' => ['nullable', 'integer', Rule::in($siteIds)],
         ]);
 
-        $professionals = DB::table('personal_salud')
+        $professionals = $sedeContext->scope(DB::table('personal_salud'), 'personal_salud.sede_id')
             ->select('personal_salud.*', PersonName::expression('personal_salud', 'nombre_completo'))
+            ->when($filters['sede_id'] ?? null, fn ($query, int $siteId) => $query->where('personal_salud.sede_id', $siteId))
             ->when(($filters['estado'] ?? null) === 'activo',  fn ($query) => $query->where('personal_salud.activo', true))
             ->when(($filters['estado'] ?? null) === 'inactivo',  fn ($query) => $query->where('personal_salud.activo', false))
             ->when($filters['tipo_profesional'] ?? null,  fn ($query, string $type) => $query->where('tipo_profesional', $type))
@@ -95,11 +111,38 @@ class ProfessionalController extends Controller
                         ->orWhere( fn ($nameQuery) => PersonName::whereMatches($nameQuery, 'personal_salud', $search));
                 });
             })
-            ->orderBy('apellidoPaterno')
-            ->orderBy('apellidoMaterno')
-            ->orderBy('nombre')
+            ->orderByDesc('personal_salud.creado_at')
+            ->orderByDesc('personal_salud.rut')
             ->paginate(12)
             ->withQueryString();
+
+        $professionals->getCollection()->each(function ($professional) use ($request, $recordAccess, $siteLinks, $user): void {
+            if (! $request->expectsJson()) {
+                if ($user->hasPermission('users.manage') && $professional->activo && $professional->usuario_rut === null) {
+                    $professional->create_user_url = $siteLinks->signedRoute(
+                        'users.create',
+                        'usuarios',
+                        (int) $professional->sede_id,
+                        $request,
+                        ['rut' => $professional->rut]
+                    );
+                }
+
+                return;
+            }
+            $professional->edit_url = $recordAccess->signedRoute(
+                'api.v1.professionals.edit', 'personal', $professional->public_id,
+                ['professionalPublicId' => $professional->public_id], $request
+            );
+            $professional->update_url = $recordAccess->signedRoute(
+                'api.v1.professionals.update', 'personal', $professional->public_id,
+                ['professionalPublicId' => $professional->public_id], $request
+            );
+            $professional->toggle_url = $recordAccess->signedRoute(
+                'api.v1.professionals.toggle', 'personal', $professional->public_id,
+                ['professionalPublicId' => $professional->public_id], $request
+            );
+        });
 
         if ($request->expectsJson()) {
             return response()->json([
@@ -110,7 +153,7 @@ class ProfessionalController extends Controller
                     'per_page' => $professionals->perPage(),
                     'total' => $professionals->total(),
                 ],
-                'options' => ['types' => $types, 'professionalTypes' => self::PROFESSIONAL_TYPES],
+                'options' => ['types' => $types, 'professionalTypes' => self::PROFESSIONAL_TYPES, 'sites' => $sites],
             ]);
         }
 
@@ -118,13 +161,19 @@ class ProfessionalController extends Controller
             'screen' => 'list',
             'professionals' => $professionals,
             'types' => $types,
+            'sites' => $sites,
             'canRegister' => $user->hasPermission('personal.create'),
             'canManage' => $user->hasPermission('personal.edit'),
+            'canCreateAccount' => $user->hasPermission('users.manage'),
         ]);
     }
 
     // Valida y guarda un nuevo registro.
-    public function store(Request $request, AuditLogger $audit): RedirectResponse|JsonResponse
+    public function store(
+        Request $request,
+        AuditLogger $audit,
+        RecordAccessService $recordAccess
+    ): RedirectResponse|JsonResponse
     {
         $user = Auth::user();
         if (! $user instanceof Usuario || ! $user->hasPermission('personal.create')) {
@@ -133,6 +182,7 @@ class ProfessionalController extends Controller
         }
 
         $request->merge(['rut' => Rut::limpiarRut((string) $request->input('rut', ''))]);
+        $sedeId = app(SedeContext::class)->writeSedeId();
         $data = $request->validate([
             'rut' => [
                 'required',
@@ -149,23 +199,74 @@ class ProfessionalController extends Controller
             'especialidad' => ['nullable', 'string', 'max:100'],
         ]);
 
-        DB::table('personal_salud')->insert($data);
-        $audit->record('CREACION', 'personal_salud', null, 'EXITOSO', ['rut' => $data['rut']]);
+        $publicId = (string) Str::uuid();
+        $accountRut = DB::transaction(function () use ($data, $sedeId, $publicId, $audit): ?string {
+            // Si el acceso se creó primero, se enlaza únicamente la cuenta del mismo RUT y sede.
+            $accountRut = DB::table('usuarios')
+                ->where('rut', $data['rut'])
+                ->where('sede_id', $sedeId)
+                ->lockForUpdate()
+                ->value('rut');
+
+            DB::table('personal_salud')->insert($data + [
+                'sede_id' => $sedeId,
+                'public_id' => $publicId,
+                'usuario_rut' => $accountRut,
+                'creado_at' => now(),
+            ]);
+            $audit->record('CREACION', 'personal_salud', null, 'EXITOSO', [
+                'rut' => $data['rut'],
+                'cuenta_vinculada' => $accountRut !== null,
+            ]);
+
+            return $accountRut === null ? null : (string) $accountRut;
+        });
 
         if ($request->expectsJson()) {
+            $data['public_id'] = $publicId;
+            $data['cuenta_vinculada'] = $accountRut !== null;
+            if ($user->hasPermission('personal.edit')) {
+                $routePrefix = $request->routeIs('api.v1.*') ? 'api.v1.' : '';
+                $data['edit_url'] = $recordAccess->signedRoute(
+                    $routePrefix.'professionals.edit', 'personal', $publicId,
+                    ['professionalPublicId' => $publicId], $request
+                );
+                $data['update_url'] = $recordAccess->signedRoute(
+                    $routePrefix.'professionals.update', 'personal', $publicId,
+                    ['professionalPublicId' => $publicId], $request
+                );
+                $data['toggle_url'] = $recordAccess->signedRoute(
+                    $routePrefix.'professionals.toggle', 'personal', $publicId,
+                    ['professionalPublicId' => $publicId], $request
+                );
+            }
+
             return response()->json(['message' => 'Personal de salud registrado correctamente.', 'data' => $data], 201);
         }
 
         return redirect()->route('professionals.index')->with('status', 'Personal de salud registrado correctamente.');
     }
 
-    public function edit(string $professionalRut, AuditLogger $audit, Request $request): View|JsonResponse
+    public function edit(
+        string $professionalPublicId,
+        AuditLogger $audit,
+        Request $request,
+        RecordAccessService $recordAccess
+    ): View|JsonResponse
     {
-        $this->authorizeManagement($audit, $professionalRut, 'personal.edit');
-        $professional = DB::table('personal_salud')->where('rut', $professionalRut)->first();
+        $this->authorizeManagement($audit, $professionalPublicId, 'personal.edit');
+        $professional = app(SedeContext::class)->scope(DB::table('personal_salud'), 'personal_salud.sede_id')->where('public_id', $professionalPublicId)->first();
         abort_unless($professional, 404);
 
         if ($request->expectsJson()) {
+            $updateRoute = $request->routeIs('api.v1.*') ? 'api.v1.professionals.update' : 'professionals.update';
+            $professional->update_url = $recordAccess->signedRoute(
+                $updateRoute,
+                'personal',
+                $professional->public_id,
+                ['professionalPublicId' => $professional->public_id],
+                $request
+            );
             return response()->json([
                 'data' => $professional,
                 'options' => ['professionalTypes' => self::PROFESSIONAL_TYPES],
@@ -176,10 +277,10 @@ class ProfessionalController extends Controller
     }
 
     // Valida y actualiza el registro existente.
-    public function update(Request $request, string $professionalRut, AuditLogger $audit): RedirectResponse|JsonResponse
+    public function update(Request $request, string $professionalPublicId, AuditLogger $audit): RedirectResponse|JsonResponse
     {
-        $this->authorizeManagement($audit, $professionalRut, 'personal.edit');
-        $professional = DB::table('personal_salud')->where('rut', $professionalRut)->first();
+        $this->authorizeManagement($audit, $professionalPublicId, 'personal.edit');
+        $professional = app(SedeContext::class)->scope(DB::table('personal_salud'), 'personal_salud.sede_id')->where('public_id', $professionalPublicId)->first();
         abort_unless($professional, 404);
 
         $data = $request->validate([
@@ -191,9 +292,9 @@ class ProfessionalController extends Controller
             'activo' => ['nullable', 'boolean'],
         ]);
         $data['activo'] = $request->boolean('activo');
-        DB::table('personal_salud')->where('rut', $professionalRut)->update($data);
+        app(SedeContext::class)->scope(DB::table('personal_salud'))->where('rut', $professional->rut)->update($data);
         $audit->record('ACTUALIZACION', 'personal_salud', null, 'EXITOSO', [
-            'rut' => $professionalRut,
+            'public_id' => $professionalPublicId,
             'activo' => $data['activo'],
         ]);
 
@@ -204,16 +305,16 @@ class ProfessionalController extends Controller
         return redirect()->route('professionals.index')->with('status', 'Datos del personal actualizados.');
     }
 
-    public function toggle(string $professionalRut, AuditLogger $audit, Request $request): RedirectResponse|JsonResponse
+    public function toggle(string $professionalPublicId, AuditLogger $audit, Request $request): RedirectResponse|JsonResponse
     {
-        $this->authorizeManagement($audit, $professionalRut, 'personal.edit');
-        $professional = DB::table('personal_salud')->where('rut', $professionalRut)->first();
+        $this->authorizeManagement($audit, $professionalPublicId, 'personal.edit');
+        $professional = app(SedeContext::class)->scope(DB::table('personal_salud'), 'personal_salud.sede_id')->where('public_id', $professionalPublicId)->first();
         abort_unless($professional, 404);
 
         $active = ! $professional->activo;
-        DB::table('personal_salud')->where('rut', $professionalRut)->update(['activo' => $active]);
+        app(SedeContext::class)->scope(DB::table('personal_salud'))->where('rut', $professional->rut)->update(['activo' => $active]);
         $audit->record('CAMBIO_ESTADO', 'personal_salud', null, 'EXITOSO', [
-            'rut' => $professionalRut,
+            'public_id' => $professionalPublicId,
             'activo' => $active,
         ]);
 
@@ -224,11 +325,11 @@ class ProfessionalController extends Controller
         return redirect()->route('professionals.index')->with('status', 'Estado del personal actualizado.');
     }
 
-    private function authorizeManagement(AuditLogger $audit, string $professionalRut, string $permission): void
+    private function authorizeManagement(AuditLogger $audit, string $professionalPublicId, string $permission): void
     {
         $user = Auth::user();
         if (! $user instanceof Usuario || ! $user->hasPermission($permission)) {
-            $audit->record('ACCESO_DENEGADO', 'personal_salud', null, 'RECHAZADO', ['rut' => $professionalRut]);
+            $audit->record('ACCESO_DENEGADO', 'personal_salud', null, 'RECHAZADO', ['public_id' => $professionalPublicId]);
             abort(403);
         }
     }

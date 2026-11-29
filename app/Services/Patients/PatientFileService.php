@@ -3,6 +3,7 @@
 namespace App\Services\Patients;
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use RuntimeException;
 
 class PatientFileService
@@ -22,6 +23,7 @@ class PatientFileService
 
         $now = now();
         DB::table('fichas_pacientes')->insertOrIgnore([
+            'public_id' => (string) Str::uuid(),
             'paciente_rut' => $patientRut,
             'created_at' => $now,
             'updated_at' => $now,

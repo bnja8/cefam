@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>@yield('title', 'Documento clínico') | CESFAM</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    @unless (app()->environment('testing'))
+        @vite(['resources/css/app.css', 'resources/js/app.js'])
+    @endunless
+</head>
+<body class="print-intake-document">
+    <div class="intake-print-toolbar">
+        <span>Documento de ingreso · Puedes imprimirlo o guardarlo como PDF.</span>
+        <button class="btn btn-primary" type="button" data-page-print><i class="fa-solid fa-print" aria-hidden="true"></i> Imprimir / Guardar PDF</button>
+    </div>
+    <main id="main-content">
+        @yield('content')
+    </main>
+</body>
+</html>

@@ -3,20 +3,46 @@
     <x-page-header :title="$title" :description="$description">
         <x-slot:actions>
             @if ($screen === 'deliveries' && $canExport)
-                <a class="btn btn-primary" href="{{ route('reports.export', request()->only(['desde', 'hasta', 'buscar_entrega']) + ['tipo' => 'entregas']) }}"><i class="fa-solid fa-file-csv"></i> Descargar CSV</a>
+                <button class="btn btn-primary" type="button" data-open-report-export><i class="fa-solid fa-file-csv"></i> Descargar CSV</button>
             @elseif ($screen === 'kardex' && $canExport)
-                <a class="btn btn-primary" href="{{ route('reports.export', request()->only(['desde', 'hasta', 'buscar_kardex']) + ['tipo' => 'kardex']) }}"><i class="fa-solid fa-file-csv"></i> Imprimir CSV</a>
-            @elseif ($screen !== 'controlled' && $screen !== 'deliveries')
+                <button class="btn btn-primary" type="button" data-open-report-export><i class="fa-solid fa-file-csv"></i> Descargar CSV</button>
+            @elseif ($screen === 'stock' && $canExport)
+                <button class="btn btn-primary" type="button" data-open-report-export><i class="fa-solid fa-file-csv"></i> Descargar CSV</button>
+            @elseif ($screen !== 'controlled' && $screen !== 'deliveries' && $screen !== 'movements')
                 <button class="btn btn-outline" type="button" data-page-print><i class="fa-solid fa-print"></i> Imprimir / PDF</button>
             @endif
             @if ($screen === 'controlled' && $canExport)
-                <a class="btn btn-primary" href="{{ route('reports.export', request()->only(['desde', 'hasta']) + ['tipo' => 'controlados']) }}"><i class="fa-solid fa-file-excel"></i> Exportar a Excel (CSV)</a>
+                <button class="btn btn-primary" type="button" data-open-report-export><i class="fa-solid fa-file-csv"></i> Descargar CSV</button>
             @endif
             @if ($screen === 'movements' && $canExport)
-                <a class="btn btn-primary" href="{{ route('reports.export', request()->only(['desde', 'hasta']) + ['tipo' => 'movimientos']) }}"><i class="fa-solid fa-file-excel"></i> Exportar movimientos (CSV)</a>
+                <button class="btn btn-primary" type="button" data-open-report-export><i class="fa-solid fa-file-csv"></i> Descargar CSV</button>
             @endif
         </x-slot:actions>
     </x-page-header>
+
+    @if ($canExport)
+        <dialog class="delivery-order-dialog" data-report-export-dialog aria-labelledby="report-export-title">
+            <header class="delivery-order-dialog-header">
+                <span class="delivery-order-dialog-icon" aria-hidden="true"><i class="fa-solid fa-file-csv"></i></span>
+                <div><h2 id="report-export-title">Exportar reporte CSV</h2><p>{{ $screen === 'stock' ? 'El archivo representa las existencias actuales.' : 'Selecciona producto, lote y período; los campos vacíos no filtran.' }}</p></div>
+                <form method="dialog"><button class="delivery-order-dialog-close" type="submit" aria-label="Cerrar ventana"><i class="fa-solid fa-xmark"></i></button></form>
+            </header>
+            <form action="{{ route('reports.export') }}" method="get" class="delivery-order-dialog-body form-grid">
+                <input type="hidden" name="tipo" value="{{ $screen === 'deliveries' ? 'entregas' : ($screen === 'kardex' ? 'kardex' : ($screen === 'controlled' ? 'controlados' : ($screen === 'stock' ? 'existencias' : 'movimientos'))) }}">
+                <div class="form-group"><label for="csv-producto">Producto</label><input class="form-control" id="csv-producto" name="buscar_producto" value="{{ request('buscar_producto') }}" placeholder="Nombre o código"></div>
+                <div class="form-group"><label for="csv-lote">Lote</label><input class="form-control" id="csv-lote" name="buscar_lote" value="{{ request('buscar_lote') }}" placeholder="Número de lote"></div>
+                @if ($screen === 'deliveries')
+                    <div class="form-group"><label for="csv-buscar-entrega">Buscar entrega</label><input class="form-control" id="csv-buscar-entrega" name="buscar_entrega" value="{{ $deliveryFilters['buscar_entrega'] ?? '' }}" placeholder="Paciente o folio"></div>
+                    <div class="form-group"><label for="csv-sede">Sede</label><select class="form-control" id="csv-sede" name="sede_id"><option value="">Todas las sedes disponibles</option>@foreach ($deliverySites as $site)<option value="{{ $site->sede_id }}" @selected((string) ($deliveryFilters['sede_id'] ?? '') === (string) $site->sede_id)>{{ $site->nombre }}</option>@endforeach</select></div>
+                @endif
+                @unless ($screen === 'stock')
+                    <div class="form-group"><label for="csv-desde">Desde</label><input class="form-control" id="csv-desde" name="desde" type="date" value="{{ $filters['desde'] ?? '' }}"></div>
+                    <div class="form-group"><label for="csv-hasta">Hasta</label><input class="form-control" id="csv-hasta" name="hasta" type="date" value="{{ $filters['hasta'] ?? '' }}"></div>
+                @endunless
+                <div class="form-actions"><button class="btn btn-outline" type="button" data-close-report-export>Cerrar</button><button class="btn btn-primary" type="submit"><i class="fa-solid fa-file-csv"></i> Generar CSV</button></div>
+            </form>
+        </dialog>
+    @endif
 
     @if ($screen === 'controlled' || $screen === 'kardex')
     <section class="card report-filters" id="filtro-reportes">
@@ -25,6 +51,10 @@
             <form action="{{ request()->url() }}" method="get" class="form-grid {{ $screen === 'kardex' ? 'report-kardex-filters' : '' }}">
                 @if ($screen === 'kardex')
                     <div class="form-group"><label for="buscar-kardex">Buscar Kardex</label><input class="form-control" id="buscar-kardex" name="buscar_kardex" value="{{ $kardexFilters['buscar_kardex'] ?? '' }}" placeholder="Producto, lote, ubicación o documento"></div>
+                @endif
+                @if ($screen === 'controlled')
+                    <div class="form-group"><label for="buscar-producto-controlado">Buscar producto</label><input class="form-control" id="buscar-producto-controlado" name="buscar_producto" value="{{ $controlledFilters['buscar_producto'] ?? '' }}" placeholder="Nombre o código"></div>
+                    <div class="form-group"><label for="buscar-lote-controlado">Buscar lote</label><input class="form-control" id="buscar-lote-controlado" name="buscar_lote" value="{{ $controlledFilters['buscar_lote'] ?? '' }}" placeholder="Número de lote"></div>
                 @endif
                 <div class="form-group"><label for="desde">Desde</label><input class="form-control" id="desde" name="desde" type="date" value="{{ $filters['desde'] ?? '' }}"></div>
                 <div class="form-group"><label for="hasta">Hasta</label><input class="form-control" id="hasta" name="hasta" type="date" value="{{ $filters['hasta'] ?? '' }}"></div>
@@ -85,6 +115,7 @@
         <div class="card-body">
             <form action="{{ request()->url() }}" method="get" class="form-grid report-delivery-filters">
                 <div class="form-group"><label for="buscar-entrega">Buscar entrega</label><input class="form-control" id="buscar-entrega" name="buscar_entrega" value="{{ $deliveryFilters['buscar_entrega'] ?? '' }}" placeholder="Paciente, folio, producto o lote"></div>
+                <div class="form-group"><label for="sede-entrega">Sede</label><select class="form-control" id="sede-entrega" name="sede_id"><option value="">Todas las sedes disponibles</option>@foreach ($deliverySites as $site)<option value="{{ $site->sede_id }}" @selected((string) ($deliveryFilters['sede_id'] ?? '') === (string) $site->sede_id)>{{ $site->nombre }}</option>@endforeach</select></div>
                 <div class="form-group"><label for="desde">Desde</label><input class="form-control" id="desde" name="desde" type="date" value="{{ $filters['desde'] ?? '' }}"></div>
                 <div class="form-group"><label for="hasta">Hasta</label><input class="form-control" id="hasta" name="hasta" type="date" value="{{ $filters['hasta'] ?? '' }}"></div>
                 <div class="form-actions"><button class="btn btn-primary" type="submit"><i class="fa-solid fa-filter"></i> Aplicar filtro</button><a class="btn btn-outline" href="{{ request()->url() }}">Limpiar</a></div>
@@ -103,7 +134,7 @@
     <section class="card" id="stock-por-categoria">
         <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-chart-pie text-primary"></i> Productos con existencias por categoría</h2><span class="muted">{{ number_format($stockByCategory->total(), 0, ',', '.') }} categorías</span></div>
         <div class="card-body">
-            <form action="{{ request()->url() }}" method="get" class="form-grid">
+            <form action="{{ request()->url() }}" method="get" class="form-grid filters-form">
                 <div class="form-group"><label for="buscar-categoria">Buscar categoría</label><input class="form-control" id="buscar-categoria" name="buscar_categoria" value="{{ $stockFilters['buscar_categoria'] ?? '' }}" placeholder="Nombre de la categoría"></div>
                 <div class="form-group"><label for="estado-producto-categoria">Estado del producto</label><select class="form-control" id="estado-producto-categoria" name="estado_producto"><option value="activo" @selected(($stockFilters['estado_producto'] ?? 'activo') === 'activo')>Activos</option><option value="inactivo" @selected(($stockFilters['estado_producto'] ?? 'activo') === 'inactivo')>Inactivos</option><option value="todos" @selected(($stockFilters['estado_producto'] ?? 'activo') === 'todos')>Todos</option></select></div>
                 <div class="form-group"><label for="disponibilidad-categoria">Disponibilidad</label><select class="form-control" id="disponibilidad-categoria" name="disponibilidad"><option value="" @selected(($stockFilters['disponibilidad'] ?? null) === null)>Todas</option><option value="con_existencias" @selected(($stockFilters['disponibilidad'] ?? null) === 'con_existencias')>Con existencias</option><option value="sin_existencias" @selected(($stockFilters['disponibilidad'] ?? null) === 'sin_existencias')>Sin existencias</option></select></div>

@@ -4,6 +4,7 @@ namespace App\Http\Requests\Inventory;
 
 use Illuminate\Validation\Rule;
 use Illuminate\Support\Facades\DB;
+use App\Services\Sedes\SedeContext;
 
 class UpdateCategoryRequest extends InventoryRequest
 {
@@ -19,7 +20,7 @@ class UpdateCategoryRequest extends InventoryRequest
                 'required',
                 'string',
                 'max:100',
-                Rule::unique('categorias_producto', 'nombre')->ignore($this->route('categoryId'), 'categoria_id'),
+                Rule::unique('categorias_producto', 'nombre')->where('sede_id', app(SedeContext::class)->writeSedeId())->ignore($this->categoryId(), 'categoria_id'),
             ],
             'descripcion_categoria' => ['nullable', 'string', 'max:255'],
         ];
@@ -33,7 +34,7 @@ class UpdateCategoryRequest extends InventoryRequest
         }
 
         abort_unless(
-            DB::table('categorias_producto')->where('categoria_id', $this->route('categoryId'))->exists(),
+            app(SedeContext::class)->scope(DB::table('categorias_producto'))->where('categoria_id', $this->categoryId())->exists(),
             404
         );
 
@@ -43,6 +44,17 @@ class UpdateCategoryRequest extends InventoryRequest
     // Obtiene el identificador de categoría para la auditoría de acceso.
     protected function auditRecordId(): int|string|null
     {
-        return $this->route('categoryId');
+        return $this->route('categoryPublicId');
+    }
+
+    private function categoryId(): ?int
+    {
+        $publicId = $this->route('categoryPublicId');
+        if (! is_string($publicId) || $publicId === '') {
+            return null;
+        }
+        $id = app(SedeContext::class)->scope(DB::table('categorias_producto'))->where('public_id', $publicId)->value('categoria_id');
+
+        return $id === null ? null : (int) $id;
     }
 }

@@ -7,7 +7,9 @@ use App\Models\Usuario;
 use App\Models\Rol;
 use App\Providers\AppServiceProvider;
 use App\Services\Alerts\StockAlertService;
+use App\Services\Dispensations\DispensationStoreAction;
 use App\Services\Inventory\InventoryOperationService;
+use App\Services\Records\RecordAccessService;
 use App\Support\Formatting\NumberFormat;
 use App\Support\People\Rut;
 use Database\Seeders\DemoDataSeeder;
@@ -17,7 +19,9 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Http\UploadedFile;
 use Tests\TestCase;
 
 class FarmaciaFlowsTest extends TestCase
@@ -32,7 +36,70 @@ class FarmaciaFlowsTest extends TestCase
         parent::setUp();
         config(['app.administrator_initial_password' => self::ADMIN_TEST_PASSWORD]);
         $this->seed();
+        $testAdministratorRoleId = DB::table('roles')->insertGetId([
+            'public_id' => (string) \Illuminate\Support\Str::uuid(),
+            'nombre' => 'admin_sistema',
+            'descripcion' => 'Administrador de pruebas',
+            'slug' => 'admin_sistema',
+            'permissions_initialized' => true,
+            'activo' => true,
+        ]);
+        DB::table('permission_role')->insert(
+            DB::table('permissions')->pluck('permission_id')
+                ->map(static fn (int $permissionId): array => [
+                    'rol_id' => $testAdministratorRoleId,
+                    'permission_id' => $permissionId,
+                ])->all()
+        );
+        DB::table('usuario_rol')->where('usuario_rut', '12345674')->update(['rol_id' => $testAdministratorRoleId]);
         $this->actingAs(Usuario::where('rut', '12345674')->firstOrFail());
+        $this->withSession([
+            'active_sede_id' => DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id'),
+        ]);
+        Storage::fake('local');
+    }
+
+    private function supplyReceiptMetadata(bool $linkedToRequest = false): array
+    {
+        $metadata = [
+            'revision_tecnica' => [
+                'producto_presentacion' => 1,
+                'etiqueta' => 1,
+                'lote_vencimiento' => 1,
+                'cantidad' => 1,
+                'integridad_envase' => 1,
+                'embalaje' => 1,
+                'documentacion' => 1,
+                'transporte' => 1,
+                'cadena_frio' => 1,
+            ],
+        ];
+        if ($linkedToRequest) {
+            return $metadata;
+        }
+
+        return array_merge($metadata, [
+            'justificacion_sin_solicitud' => 'Recepción extraordinaria autorizada para pruebas.',
+            'autoriza_sin_solicitud' => '1',
+            'documentos' => [UploadedFile::fake()->create('respaldo.pdf', 12, 'application/pdf')],
+        ]);
+    }
+
+    private function receiveViaInventoryService(array $data): void
+    {
+        app(InventoryOperationService::class)->receive($data, (string) Auth::id());
+    }
+
+    private function recipeStoreUrl(string $patientRut): string
+    {
+        $publicId = DB::table('pacientes')->where('rut', $patientRut)->value('public_id');
+
+        return app(RecordAccessService::class)->signedRoute(
+            'recipes.store',
+            'pacientes',
+            $publicId,
+            ['patientPublicId' => $publicId]
+        );
     }
 
     public function test_dashboard_prioritizes_operational_access_without_metric_cards(): void
@@ -101,6 +168,31 @@ class FarmaciaFlowsTest extends TestCase
             ->assertDontSee('20:00-24:00', false);
     }
 
+    public function test_dashboard_handles_delivery_receipts_without_a_public_id(): void
+    {
+        $patientRut = DB::table('pacientes')->where('rut', '123456785')->value('rut');
+        $deliveryId = DB::table('entregas')->insertGetId([
+            'paciente_rut' => $patientRut,
+            'usuario_rut' => Auth::id(),
+            'receta_id' => null,
+            'estado' => 'CONFIRMADA',
+            'fecha_hora' => now(),
+        ]);
+
+        DB::table('ordenes_entrega')->insert([
+            'entrega_id' => $deliveryId,
+            'public_id' => null,
+            'numero_orden' => 'ORD-SIN-UUID-001',
+            'fecha_generacion' => now(),
+            'plantilla' => 'standard',
+        ]);
+
+        $this->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('Comprobante no disponible')
+            ->assertDontSee('data-print-order-url=""', false);
+    }
+
     public function test_dashboard_hourly_chart_reports_deliveries_in_their_actual_hour(): void
     {
         $patientRut = DB::table('pacientes')->value('rut');
@@ -145,11 +237,11 @@ class FarmaciaFlowsTest extends TestCase
     {
         $user = Usuario::query()->findOrFail('12345674');
 
-        $this->assertTrue($user->hasAnyRole(['Administrador']));
+        $this->assertTrue($user->hasAnyRole(['admin_sistema']));
         $pharmacistRoleId = DB::table('roles')->where('nombre', 'Químico Farmacéutico')->value('rol_id');
         DB::table('usuario_rol')->where('usuario_rut', $user->getKey())->update(['rol_id' => $pharmacistRoleId]);
 
-        $this->assertFalse($user->hasAnyRole(['Administrador']));
+        $this->assertFalse($user->hasAnyRole(['admin_sistema']));
         $this->assertTrue($user->hasAnyRole(['Químico Farmacéutico']));
         $this->assertFalse($user->hasAnyRole([]));
         $this->assertTrue(
@@ -269,13 +361,13 @@ class FarmaciaFlowsTest extends TestCase
             ->assertOk()
             ->assertJsonCount(10);
 
-        $this->get(route('dispensations.index', ['paciente_rut' => Rut::limpiarRut('12.345.678-5')]))
+        $response = $this->get(route('dispensations.index', ['paciente_rut' => Rut::limpiarRut('12.345.678-5')]))
             ->assertOk()
             ->assertSee('id="patient-search"', false)
-            ->assertSee('value="María González López · '.Rut::limpiarRut('12.345.678-5').'"', false)
             ->assertSee('name="paciente_rut"', false)
-            ->assertSee('type="hidden"', false)
-            ->assertSee('value="'.Rut::limpiarRut('12.345.678-5').'"', false);
+            ->assertDontSee('data-dispensation-store-url=', false);
+
+        $this->assertMatchesRegularExpression('/<input(?=[^>]*\\bid="patient-search")(?=[^>]*\\bvalue="")/s', $response->getContent());
     }
 
     public function test_versioned_person_lookup_prefills_existing_records_and_rejects_invalid_ruts(): void
@@ -447,7 +539,7 @@ class FarmaciaFlowsTest extends TestCase
             ->assertDontSee('Nueva Dispensación');
         $this->get(route('programs.index'))->assertOk()->assertSee('Programas de Salud');
         $this->get(route('recipes.index'))->assertOk()->assertSee('Recetas Médicas');
-        $this->get(route('supplies.index'))->assertOk()->assertSee('Remesas y CENABAST');
+        $this->get(route('supplies.index'))->assertOk()->assertSee('Remesas');
         $this->get(route('authorized-people.index'))->assertOk()->assertSee('Personas autorizadas');
         $this->get(route('alerts.index'))->assertRedirect(route('alerts.map'));
         $this->get(route('alerts.map'))->assertOk()->assertSee('Alertas');
@@ -549,17 +641,17 @@ class FarmaciaFlowsTest extends TestCase
     {
         $this->get(route('dispensations.index'))
             ->assertOk()
-            ->assertSee('Lector de Código de Barras')
-            ->assertSee('data-scanner-state="disconnected"', false)
+            ->assertSee('aria-label="Lector de código de barras"', false)
+            ->assertSee('data-scanner-state="inactive"', false)
             ->assertDontSee('data-scanner-test-button', false);
 
         $this->get(route('supplies.receive.form'))
             ->assertOk()
-            ->assertSee('Lector de Código de Barras')
+            ->assertSee('aria-label="Lector de código de barras"', false)
             ->assertSee('name="detalles[0][ubicacion_id]"', false)
             ->assertSee('Vitrina Farmacia')
             ->assertSee('Bodega Central')
-            ->assertSee('data-scanner-state="disconnected"', false)
+            ->assertSee('data-scanner-state="inactive"', false)
             ->assertDontSee('data-scanner-test-button', false);
         $this->get(route('dispensations.deliveries'))->assertDontSee('id="registrar-entrega"', false);
 
@@ -634,7 +726,7 @@ class FarmaciaFlowsTest extends TestCase
                 route('carts.unidosis.create'),
                 route('carts.unidosis.index'),
                 route('patients.index'),
-                route('patients.create'),
+                route('patients.intakes.start'),
                 route('carts.treatments.create'),
                 route('programs.affiliations.index'),
                 route('authorized-people.index'),
@@ -651,6 +743,8 @@ class FarmaciaFlowsTest extends TestCase
                 route('reports.deliveries'),
             ])
             ->assertSee('>Personas autorizadas</span>', false)
+            ->assertSee('>Ingreso</span>', false)
+            ->assertDontSee('>Registrar paciente</span>', false)
             ->assertDontSee('>Alertas operativas</span>', false);
     }
 
@@ -670,6 +764,530 @@ class FarmaciaFlowsTest extends TestCase
             }));
 
         $this->assertCount($routes->unique()->count(), $routes);
+    }
+
+    public function test_site_administrator_can_open_intakes_and_complete_consultations(): void
+    {
+        $adminRut = '12345674';
+        $sedeId = (int) DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
+        $siteAdminRoleId = (int) DB::table('roles')->where('slug', 'admin_sede')->value('rol_id');
+        DB::table('usuario_rol')->where('usuario_rut', $adminRut)->delete();
+        DB::table('usuario_rol')->insert(['usuario_rut' => $adminRut, 'rol_id' => $siteAdminRoleId]);
+        DB::table('usuarios')->where('rut', $adminRut)->update(['sede_id' => $sedeId]);
+        $siteAdmin = Usuario::query()->findOrFail($adminRut);
+
+        $this->actingAs($siteAdmin)
+            ->get(route('patients.intakes.start'))
+            ->assertOk()
+            ->assertSee('Formulario de Ingreso')
+            ->assertSee('data-patient-intake-form', false)
+            ->assertSee('data-intake-form-sections  hidden', false)
+            ->assertSee('A. Identificación del paciente')
+            ->assertSee('B. Motivo de ingreso')
+            ->assertSee('C. Antecedentes de salud')
+            ->assertSee('name="motivo_consulta"', false);
+        $patients = $this->getJson(route('patients.api.search', ['q' => 'María']))
+            ->assertOk()
+            ->json();
+        $this->assertIsString($patients[0]['intake_url']);
+        $this->assertIsString($patients[0]['intake_prefill_url']);
+        $prefill = $this->getJson($patients[0]['intake_prefill_url'])
+            ->assertOk()
+            ->assertJsonStructure([
+                'patient' => ['rut', 'public_id', 'nombre_completo', 'fecha_nacimiento', 'edad', 'sexo_registral', 'direccion', 'comuna', 'telefono', 'prevision'],
+                'store_url',
+                'background_questions',
+            ])
+            ->json();
+        $this->assertSame($patients[0]['public_id'], $prefill['patient']['public_id']);
+        $this->assertIsString($prefill['store_url']);
+        $this->get($patients[0]['intake_url'])
+            ->assertOk()
+            ->assertSee('Ficha existente · solo lectura')
+            ->assertSee('patient-locked-fields', false)
+            ->assertSee('name="motivo_consulta"', false);
+
+        $timestamp = now()->toDateTimeString();
+        $intakePublicId = (string) \Illuminate\Support\Str::uuid();
+        $intakeId = DB::table('ingresos_pacientes')->insertGetId([
+            'public_id' => $intakePublicId,
+            'numero_ingreso' => 'ING-TEST-ADMIN-001',
+            'sede_id' => $sedeId,
+            'paciente_rut' => '123456785',
+            'tipo_atencion' => 'ESPONTANEA',
+            'motivo_consulta' => 'Motivo de prueba',
+            'estado' => 'LISTO_MEDICO',
+            'registrado_por_rut' => $adminRut,
+            'fecha_hora_ingreso' => $timestamp,
+            'created_at' => $timestamp,
+            'updated_at' => $timestamp,
+        ]);
+        DB::table('evaluaciones_iniciales')->insert([
+            'ingreso_id' => $intakeId,
+            'prioridad_atencion' => 'HABITUAL',
+            'resultado_evaluacion' => 'Evaluación de prueba',
+            'registrado_por_rut' => $adminRut,
+            'fecha_hora_evaluacion' => $timestamp,
+        ]);
+        $patientPublicId = (string) DB::table('pacientes')->where('rut', '123456785')->value('public_id');
+        $fichaPublicId = (string) DB::table('fichas_pacientes')->where('paciente_rut', '123456785')->value('public_id');
+        $fileUrl = app(RecordAccessService::class)->signedRoute(
+            'patients.file',
+            'fichas',
+            $fichaPublicId,
+            ['fichaPublicId' => $fichaPublicId],
+            request()
+        );
+        $this->get($fileUrl)
+            ->assertOk()
+            ->assertSee('Ingresos')
+            ->assertSee('Fecha de ingreso')
+            ->assertSee('Ver ingreso')
+            ->assertSee('data-open-intake-document', false)
+            ->assertDontSee('Historial de episodios y consultas')
+            ->assertDontSee('Actualizar estado')
+            ->assertDontSee('Motivo de prueba');
+
+        $documentUrl = app(RecordAccessService::class)->signedRoute(
+            'patients.intakes.document',
+            'ingresos_pacientes',
+            $intakePublicId,
+            ['patientPublicId' => $patientPublicId, 'intakePublicId' => $intakePublicId],
+            request()
+        );
+        $this->get($documentUrl)
+            ->assertOk()
+            ->assertSee('Ingreso de paciente')
+            ->assertSee('Motivo de prueba')
+            ->assertSee('Evaluaciones y reevaluaciones')
+            ->assertSee('Evaluación de prueba')
+            ->assertSee('Imprimir / Guardar PDF');
+
+        $this->get(route('patients.consultations.queue'))
+            ->assertOk()
+            ->assertSee('María González López')
+            ->assertSee('Tomar atención');
+
+        $selectUrl = app(RecordAccessService::class)->signedRoute(
+            'patients.consultations.select',
+            'ingresos_pacientes',
+            $intakePublicId,
+            ['intakePublicId' => $intakePublicId],
+            request()
+        );
+        $this->post($selectUrl)->assertRedirect(route('patients.consultations.queue'));
+        $this->get(route('patients.consultations.queue'))
+            ->assertOk()
+            ->assertSee('Asignados a mí')
+            ->assertSee('Iniciar consulta');
+        $consultationId = DB::table('consultas_medicas')->where('ingreso_id', $intakeId)->value('consulta_id');
+        $consultationPublicId = DB::table('consultas_medicas')->where('consulta_id', $consultationId)->value('public_id');
+        $this->assertDatabaseHas('consultas_medicas', [
+            'consulta_id' => $consultationId,
+            'estado' => 'ASIGNADA',
+            'fecha_hora_inicio' => null,
+        ]);
+        $startUrl = app(RecordAccessService::class)->signedRoute(
+            'patients.consultations.start',
+            'ingresos_pacientes',
+            $intakePublicId,
+            ['intakePublicId' => $intakePublicId],
+            request()
+        );
+        $startResponse = $this->post($startUrl)->assertRedirect();
+        $episodeResponse = $this->get($startResponse->headers->get('Location'))->assertRedirect();
+        $consultationResponse = $this->get($episodeResponse->headers->get('Location'))
+            ->assertOk()
+            ->assertSee('Administración de sede')
+            ->assertSee('Crear receta para este episodio')
+            ->assertSee('name="diagnostico"', false);
+        $prescriptionUrl = app(RecordAccessService::class)->signedRoute(
+            'recipes.consultation.create',
+            'ingresos_pacientes',
+            $intakePublicId,
+            [
+                'patientPublicId' => $patientPublicId,
+                'intakePublicId' => $intakePublicId,
+                'consultationPublicId' => $consultationPublicId,
+            ],
+            request()
+        );
+        $this->get($prescriptionUrl)
+            ->assertOk()
+            ->assertSee('Profesional emisor *')
+            ->assertSee('Médico Cirujano');
+
+        $storeUrl = app(RecordAccessService::class)->signedRoute(
+            'patients.consultations.store',
+            'ingresos_pacientes',
+            $intakePublicId,
+            [
+                'patientPublicId' => $patientPublicId,
+                'intakePublicId' => $intakePublicId,
+                'consultationPublicId' => $consultationPublicId,
+            ],
+            request()
+        );
+        $this->post($storeUrl, [
+            'accion' => 'FINALIZAR',
+            'diagnostico' => 'Evaluación de prueba',
+            'plan' => 'Plan de prueba',
+            'resultado' => 'ALTA',
+        ])->assertRedirect(route('patients.consultations.queue'));
+        $this->assertDatabaseHas('consultas_medicas', [
+            'consulta_id' => $consultationId,
+            'profesional_rut' => null,
+            'usuario_rut' => $adminRut,
+            'estado' => 'FINALIZADA',
+        ]);
+        $this->assertDatabaseHas('ingresos_pacientes', [
+            'ingreso_id' => $intakeId,
+            'sede_id' => $sedeId,
+            'estado' => 'ATENDIDO',
+        ]);
+
+        $documentUrl = app(RecordAccessService::class)->signedRoute(
+            'patients.intakes.document',
+            'ingresos_pacientes',
+            $intakePublicId,
+            ['patientPublicId' => $patientPublicId, 'intakePublicId' => $intakePublicId],
+            request()
+        );
+        $this->get($documentUrl)
+            ->assertOk()
+            ->assertSee('Sin profesional asociado')
+            ->assertSee('Plan de prueba');
+    }
+
+    public function test_registering_an_intake_does_not_update_patient_demographics(): void
+    {
+        $adminRut = '12345674';
+        $sedeId = (int) DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
+        $siteAdminRoleId = (int) DB::table('roles')->where('slug', 'admin_sede')->value('rol_id');
+        DB::table('usuario_rol')->where('usuario_rut', $adminRut)->delete();
+        DB::table('usuario_rol')->insert(['usuario_rut' => $adminRut, 'rol_id' => $siteAdminRoleId]);
+        DB::table('usuarios')->where('rut', $adminRut)->update(['sede_id' => $sedeId]);
+        $this->actingAs(Usuario::query()->findOrFail($adminRut));
+        $patient = DB::table('pacientes')->where('rut', '123456785')->first([
+            'rut',
+            'public_id',
+            'nombre',
+            'apellidoPaterno',
+            'apellidoMaterno',
+            'fecha_nacimiento',
+            'sexo_registral',
+            'direccion',
+            'comuna',
+            'telefono',
+            'prevision',
+        ]);
+        $this->assertNotNull($patient);
+        $patientSearch = $this->getJson(route('patients.api.search', ['q' => $patient->rut]))
+            ->assertOk()
+            ->json();
+        $prefillUrl = collect($patientSearch)->firstWhere('public_id', $patient->public_id)['intake_prefill_url'];
+        $prefillResponse = $this->getJson($prefillUrl);
+        $this->assertSame(200, $prefillResponse->status(), $prefillResponse->getContent());
+        $prefill = $prefillResponse->json();
+
+        $this->post($prefill['store_url'], [
+            'patient_public_id' => $patient->public_id,
+            'intake_patient_selection' => $patient->rut,
+            'tipo_atencion' => 'PRIMERA_CONSULTA',
+            'motivo_consulta' => 'Control de datos demográficos',
+            'sintomas_principales' => 'Síntomas de prueba',
+            'inicio_sintomas' => 'Desde ayer',
+            'acompanante' => '0',
+            'enfermedades_cronicas_presentes' => '0',
+            'alergias_presentes' => '0',
+            'medicamentos_habituales_presentes' => '0',
+            'antecedentes_quirurgicos_presentes' => '0',
+            'discapacidad_dependencia_presente' => '0',
+            'medicamentos_ges_presentes' => '0',
+            'programas_salud_presentes' => '0',
+        ])->assertRedirect(route('patients.queue.index'))
+            ->assertSessionHasNoErrors();
+
+        $patientAfter = DB::table('pacientes')->where('rut', $patient->rut)->first([
+            'nombre',
+            'apellidoPaterno',
+            'apellidoMaterno',
+            'fecha_nacimiento',
+            'sexo_registral',
+            'direccion',
+            'comuna',
+            'telefono',
+            'prevision',
+        ]);
+        $this->assertSame(
+            [
+                $patient->nombre,
+                $patient->apellidoPaterno,
+                $patient->apellidoMaterno,
+                $patient->fecha_nacimiento,
+                $patient->sexo_registral,
+                $patient->direccion,
+                $patient->comuna,
+                $patient->telefono,
+                $patient->prevision,
+            ],
+            [
+                $patientAfter->nombre,
+                $patientAfter->apellidoPaterno,
+                $patientAfter->apellidoMaterno,
+                $patientAfter->fecha_nacimiento,
+                $patientAfter->sexo_registral,
+                $patientAfter->direccion,
+                $patientAfter->comuna,
+                $patientAfter->telefono,
+                $patientAfter->prevision,
+            ]
+        );
+        $this->assertDatabaseHas('ingresos_pacientes', [
+            'paciente_rut' => $patient->rut,
+            'motivo_consulta' => 'Control de datos demográficos',
+        ]);
+    }
+
+    public function test_due_follow_up_registers_a_new_linked_control_episode(): void
+    {
+        $adminRut = '12345674';
+        $sedeId = (int) DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
+        $patientRut = '123456785';
+        $now = now();
+        $intakePublicId = (string) \Illuminate\Support\Str::uuid();
+        $intakeId = DB::table('ingresos_pacientes')->insertGetId([
+            'public_id' => $intakePublicId,
+            'numero_ingreso' => 'ING-TEST-FOLLOWUP-001',
+            'sede_id' => $sedeId,
+            'paciente_rut' => $patientRut,
+            'tipo_atencion' => 'ESPONTANEA',
+            'motivo_consulta' => 'Consulta de origen',
+            'estado' => 'EN_SEGUIMIENTO',
+            'registrado_por_rut' => $adminRut,
+            'fecha_hora_ingreso' => $now,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $consultationPublicId = (string) \Illuminate\Support\Str::uuid();
+        $consultationId = DB::table('consultas_medicas')->insertGetId([
+            'public_id' => $consultationPublicId,
+            'ingreso_id' => $intakeId,
+            'sede_id' => $sedeId,
+            'usuario_rut' => $adminRut,
+            'estado' => 'FINALIZADA',
+            'diagnostico' => 'Diagnóstico previo',
+            'plan' => 'Plan de seguimiento',
+            'resultado' => 'SEGUIMIENTO',
+            'fecha_seguimiento' => now()->subDay()->toDateString(),
+            'fecha_hora_inicio' => $now->subDays(3),
+            'finalizada_at' => $now->subDays(2),
+            'created_at' => $now->subDays(3),
+            'updated_at' => $now->subDays(2),
+        ]);
+        $this->get(route('patients.followups.index'))
+            ->assertOk()
+            ->assertSee('María González López')
+            ->assertSee('Diagnóstico previo');
+
+        $patientPublicId = (string) DB::table('pacientes')->where('rut', $patientRut)->value('public_id');
+        $recordAccess = app(RecordAccessService::class);
+        $createUrl = $recordAccess->signedRoute(
+            'patients.followups.create',
+            'ingresos_pacientes',
+            $intakePublicId,
+            ['intakePublicId' => $intakePublicId, 'consultationPublicId' => $consultationPublicId],
+            request()
+        );
+
+        $this->get($createUrl)
+            ->assertOk()
+            ->assertSee('Registrar episodio de control')
+            ->assertSee('Plan de seguimiento');
+
+        $storeUrl = $recordAccess->signedRoute(
+            'patients.followups.store',
+            'ingresos_pacientes',
+            $intakePublicId,
+            ['intakePublicId' => $intakePublicId, 'consultationPublicId' => $consultationPublicId],
+            request()
+        );
+        $this->post($storeUrl, [
+            'motivo_consulta' => 'Control de evolución',
+            'sintomas_principales' => 'Sin cambios',
+            'acompanante' => false,
+        ])->assertRedirect(route('patients.queue.index'));
+
+        $this->assertDatabaseHas('ingresos_pacientes', [
+            'consulta_origen_id' => $consultationId,
+            'paciente_rut' => $patientRut,
+            'tipo_atencion' => 'CONTROL',
+            'motivo_consulta' => 'Control de evolución',
+            'estado' => 'REGISTRADO',
+        ]);
+        $this->assertDatabaseHas('consultas_medicas', [
+            'consulta_id' => $consultationId,
+            'estado' => 'FINALIZADA',
+            'resultado' => 'SEGUIMIENTO',
+        ]);
+        $this->get(route('patients.followups.index'))
+            ->assertOk()
+            ->assertDontSee('Diagnóstico previo');
+        $this->assertSame($patientPublicId, DB::table('pacientes')->where('rut', $patientRut)->value('public_id'));
+        $newEpisodePublicId = (string) DB::table('ingresos_pacientes')
+            ->where('consulta_origen_id', $consultationId)
+            ->value('public_id');
+        $documentUrl = $recordAccess->signedRoute(
+            'patients.intakes.document',
+            'ingresos_pacientes',
+            $newEpisodePublicId,
+            ['patientPublicId' => $patientPublicId, 'intakePublicId' => $newEpisodePublicId],
+            request()
+        );
+        $this->get($documentUrl)
+            ->assertOk()
+            ->assertSee('Seguimiento de origen')
+            ->assertSee('ING-TEST-FOLLOWUP-001')
+            ->assertSee('Plan anterior');
+    }
+
+    public function test_unclassified_intakes_are_identified_and_not_sorted_to_the_end(): void
+    {
+        $adminRut = '12345674';
+        $sedeId = (int) DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
+        $patientRut = '123456785';
+        $timestamp = now()->toDateTimeString();
+        $unclassifiedId = DB::table('ingresos_pacientes')->insertGetId([
+            'public_id' => (string) \Illuminate\Support\Str::uuid(),
+            'numero_ingreso' => 'ING-TEST-UNCLASSIFIED',
+            'sede_id' => $sedeId,
+            'paciente_rut' => $patientRut,
+            'tipo_atencion' => 'ESPONTANEA',
+            'motivo_consulta' => 'Episodio sin clasificación',
+            'estado' => 'REGISTRADO',
+            'registrado_por_rut' => $adminRut,
+            'fecha_hora_ingreso' => $timestamp,
+            'created_at' => $timestamp,
+            'updated_at' => $timestamp,
+        ]);
+        $classifiedId = DB::table('ingresos_pacientes')->insertGetId([
+            'public_id' => (string) \Illuminate\Support\Str::uuid(),
+            'numero_ingreso' => 'ING-TEST-CLASSIFIED',
+            'sede_id' => $sedeId,
+            'paciente_rut' => $patientRut,
+            'tipo_atencion' => 'ESPONTANEA',
+            'motivo_consulta' => 'Episodio clasificado',
+            'estado' => 'REGISTRADO',
+            'registrado_por_rut' => $adminRut,
+            'fecha_hora_ingreso' => $timestamp,
+            'created_at' => $timestamp,
+            'updated_at' => $timestamp,
+        ]);
+        $pendingClassificationId = DB::table('ingresos_pacientes')->insertGetId([
+            'public_id' => (string) \Illuminate\Support\Str::uuid(),
+            'numero_ingreso' => 'ING-TEST-PENDING-CLASSIFICATION',
+            'sede_id' => $sedeId,
+            'paciente_rut' => $patientRut,
+            'tipo_atencion' => 'ESPONTANEA',
+            'motivo_consulta' => 'Clasificación pendiente',
+            'estado' => 'EN_EVALUACION',
+            'registrado_por_rut' => $adminRut,
+            'fecha_hora_ingreso' => $timestamp,
+            'created_at' => $timestamp,
+            'updated_at' => $timestamp,
+        ]);
+        DB::table('evaluaciones_iniciales')->insert([
+            'ingreso_id' => $classifiedId,
+            'prioridad_atencion' => 'INMEDIATA',
+            'registrado_por_rut' => $adminRut,
+        ]);
+        DB::table('evaluaciones_iniciales')->insert([
+            'ingreso_id' => $pendingClassificationId,
+            'prioridad_atencion' => 'PENDIENTE',
+            'registrado_por_rut' => $adminRut,
+        ]);
+
+        $content = $this->get(route('patients.queue.index'))
+            ->assertOk()
+            ->assertSee('Pendiente de clasificación')
+            ->assertSee('ING-TEST-PENDING-CLASSIFICATION')
+            ->getContent();
+
+        $this->assertLessThan(
+            strpos($content, 'ING-TEST-CLASSIFIED'),
+            strpos($content, 'ING-TEST-UNCLASSIFIED')
+        );
+        $this->assertDatabaseHas('ingresos_pacientes', ['ingreso_id' => $unclassifiedId]);
+    }
+
+    public function test_pending_classification_stays_in_initial_evaluation_until_resolved(): void
+    {
+        $adminRut = '12345674';
+        $patientRut = '123456785';
+        $sedeId = (int) DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
+        $timestamp = now();
+        $intakePublicId = (string) \Illuminate\Support\Str::uuid();
+        DB::table('ingresos_pacientes')->insert([
+            'public_id' => $intakePublicId,
+            'numero_ingreso' => 'ING-TEST-CLASSIFICATION',
+            'sede_id' => $sedeId,
+            'paciente_rut' => $patientRut,
+            'tipo_atencion' => 'ESPONTANEA',
+            'motivo_consulta' => 'Pendiente de clasificación',
+            'estado' => 'EN_EVALUACION',
+            'atendido_por_rut' => $adminRut,
+            'inicio_atencion_en' => $timestamp,
+            'registrado_por_rut' => $adminRut,
+            'fecha_hora_ingreso' => $timestamp,
+            'created_at' => $timestamp,
+            'updated_at' => $timestamp,
+        ]);
+        $patientPublicId = (string) DB::table('pacientes')->where('rut', $patientRut)->value('public_id');
+        $this->get(route('patients.queue.index'))->assertOk();
+        $storeUrl = app(RecordAccessService::class)->signedRoute(
+            'patients.assessments.store',
+            'ingresos_pacientes',
+            $intakePublicId,
+            ['patientPublicId' => $patientPublicId, 'intakePublicId' => $intakePublicId],
+            request()
+        );
+
+        $this->post($storeUrl, [
+            'resultado_evaluacion' => 'Clasificación todavía pendiente',
+            'prioridad_atencion' => 'PENDIENTE',
+            'derivacion_externa' => false,
+        ])->assertRedirect(route('patients.queue.index'))
+            ->assertSessionHas('status', 'Evaluación guardada con clasificación pendiente; continúa en la cola de evaluación inicial.');
+        $this->assertDatabaseHas('ingresos_pacientes', [
+            'public_id' => $intakePublicId,
+            'estado' => 'EN_EVALUACION',
+            'atendido_por_rut' => $adminRut,
+        ]);
+        $this->get(route('patients.consultations.queue'))
+            ->assertOk()
+            ->assertDontSee('ING-TEST-CLASSIFICATION');
+
+        $this->post($storeUrl, [
+            'resultado_evaluacion' => 'Clasificación completada',
+            'prioridad_atencion' => 'HABITUAL',
+            'derivacion_externa' => false,
+        ])->assertRedirect(route('patients.queue.index'));
+        $this->assertDatabaseHas('ingresos_pacientes', [
+            'public_id' => $intakePublicId,
+            'estado' => 'LISTO_MEDICO',
+            'atendido_por_rut' => null,
+        ]);
+        $this->get(route('patients.consultations.queue'))
+            ->assertOk()
+            ->assertSee('ING-TEST-CLASSIFICATION')
+            ->assertSee('Tomar atención');
+    }
+
+    public function test_admin_role_display_names_preserve_their_permission_slugs(): void
+    {
+        $this->assertDatabaseHas('roles', ['slug' => 'gerencia', 'nombre' => 'Gerencia']);
+        $this->assertDatabaseHas('roles', ['slug' => 'admin_sede', 'nombre' => 'Administrador']);
+        $this->assertTrue(auth()->user()->isSystemAdmin());
     }
 
     public function test_demo_seeder_adds_example_data_and_is_idempotent(): void
@@ -760,6 +1378,10 @@ class FarmaciaFlowsTest extends TestCase
         $technicianRoleId = DB::table('roles')->where('nombre', 'Técnico Farmacéutico')->value('rol_id');
         $pharmacistRoleId = DB::table('roles')->where('nombre', 'Químico Farmacéutico')->value('rol_id');
 
+        DB::table('usuarios')->where('rut', $userRut)->update([
+            'sede_id' => DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id'),
+        ]);
+        $this->actingAs(Usuario::where('rut', $userRut)->firstOrFail());
         DB::table('usuario_rol')->where('usuario_rut', $userRut)->update(['rol_id' => $technicianRoleId]);
 
         $this->get(route('supplies.requests.create'))->assertOk();
@@ -767,15 +1389,20 @@ class FarmaciaFlowsTest extends TestCase
         $this->get(route('supplies.requests.products.search', ['q' => 'pa']))->assertOk();
         $this->get(route('inventory.adjust.form'))->assertOk();
         $this->get(route('inventory.adjustments.index'))->assertOk();
+        $sampleProductId = DB::table('productos')->where('numero_serie', 'MED-001')->value('producto_id');
+        $this->getJson(route('inventory.adjust.options', ['producto_id' => $sampleProductId]))
+            ->assertOk()
+            ->assertJsonStructure(['lotes']);
         $this->patch(route('inventory.adjustments.resolve', 1), ['decision' => 'APROBAR'])->assertForbidden();
         $this->get(route('inventory.transfer.form'))->assertForbidden();
+        $this->getJson(route('inventory.transfer.options', ['producto_id' => $sampleProductId]))->assertForbidden();
         $this->from(route('inventory.adjust.form'))->post(route('inventory.adjust'), [])
             ->assertRedirect(route('inventory.adjust.form'))
             ->assertSessionHasErrors('lote_id');
         $this->from(route('inventory.index'))->post(route('inventory.transfer'), [])->assertForbidden();
         $this->from(route('inventory.index'))->post(route('inventory.receive'), [])
-            ->assertRedirect(route('inventory.index'))
-            ->assertSessionHasErrors('producto_id');
+            ->assertRedirect(route('supplies.receive.form'))
+            ->assertSessionHas('info');
         $this->from(route('supplies.requests.create'))->post(route('supplies.requests.store'), [])
             ->assertRedirect(route('supplies.requests.create'))
             ->assertSessionHasErrors('detalles');
@@ -792,6 +1419,9 @@ class FarmaciaFlowsTest extends TestCase
         $this->get(route('inventory.adjust.form'))->assertOk();
         $this->get(route('inventory.adjustments.index'))->assertOk();
         $this->get(route('inventory.transfer.form'))->assertOk();
+        $this->getJson(route('inventory.transfer.options', ['producto_id' => $sampleProductId]))
+            ->assertOk()
+            ->assertJsonStructure(['lotes']);
         $this->from(route('inventory.adjust.form'))->post(route('inventory.adjust'), [])
             ->assertRedirect(route('inventory.adjust.form'))
             ->assertSessionHasErrors('lote_id');
@@ -1274,6 +1904,15 @@ class FarmaciaFlowsTest extends TestCase
             ->assertSee('Cuenta RutFormateado Prueba');
     }
 
+    public function test_user_list_search_uses_compact_filter_layout(): void
+    {
+        $this->get(route('users.index'))
+            ->assertOk()
+            ->assertSee('Consultar usuarios')
+            ->assertSee('id="buscar-usuario"', false)
+            ->assertDontSee('class="form-group form-span"', false);
+    }
+
     public function test_patient_staff_and_user_lists_render_actionable_cards_and_keep_filters(): void
     {
         $this->get(route('programs.index'))
@@ -1299,8 +1938,9 @@ class FarmaciaFlowsTest extends TestCase
             ->assertSee('<div class="person-card-grid searchable-cards">', false)
             ->assertSee('name="buscar"', false)
             ->assertSee('name="programa_id"', false)
-            ->assertSee('Dispensar')
             ->assertSee('Ficha de Paciente')
+            ->assertSee('Registrar ingreso')
+            ->assertDontSee('Dispensar')
             ->assertDontSee('>Editar</a>', false)
             ->assertDontSee('<table class="data-table searchable-table">', false);
 
@@ -1327,6 +1967,7 @@ class FarmaciaFlowsTest extends TestCase
     {
         $patientId = DB::table('pacientes')->where('rut', '123456785')->value('rut');
         DB::table('personas_autorizadas')->insert([
+            'public_id' => (string) \Illuminate\Support\Str::uuid(),
             'paciente_rut' => $patientId,
             'rut' => '109876543',
             'nombre' => 'Representante',
@@ -2022,7 +2663,15 @@ class FarmaciaFlowsTest extends TestCase
         $this->getJson(route('search', ['q' => 'María González']))
             ->assertOk()
             ->assertJsonFragment(['tipo' => 'Paciente', 'titulo' => 'María González López'])
-            ->assertJsonPath('0.url', route('dispensations.index', ['paciente_rut' => '123456785']));
+            ->assertJsonPath('0.url', function (string $url): bool {
+                $publicId = DB::table('pacientes')->where('rut', '123456785')->value('public_id');
+                parse_str((string) parse_url($url, PHP_URL_QUERY), $parameters);
+
+                return parse_url($url, PHP_URL_PATH) === parse_url(route('dispensations.select-patient', $publicId), PHP_URL_PATH)
+                    && filled($parameters['contexto'] ?? null)
+                    && filled($parameters['expires'] ?? null)
+                    && filled($parameters['signature'] ?? null);
+            });
 
         $this->getJson(route('search', ['q' => '12.345.678-5']))
             ->assertOk()
@@ -2036,6 +2685,65 @@ class FarmaciaFlowsTest extends TestCase
         $this->get(route('inventory.catalog', ['buscar' => '7801234567890']))
             ->assertOk()
             ->assertSee('Paracetamol 500 mg');
+    }
+
+    public function test_new_patient_professional_and_program_are_listed_first(): void
+    {
+        $patientRut = '77888999';
+        DB::table('pacientes')->insert([
+            'rut' => $patientRut,
+            'public_id' => (string) \Illuminate\Support\Str::uuid(),
+            'nombre' => 'Paciente',
+            'apellidoPaterno' => 'Reciente',
+            'apellidoMaterno' => 'Prueba',
+            'fecha_nacimiento' => '1990-01-01',
+            'activo' => true,
+        ]);
+        app(\App\Services\Patients\PatientFileService::class)->ensureForPatient($patientRut);
+
+        $professionalRut = '77888001';
+        DB::table('personal_salud')->insert([
+            'rut' => $professionalRut,
+            'public_id' => (string) \Illuminate\Support\Str::uuid(),
+            'nombre' => 'Profesional',
+            'apellidoPaterno' => 'Reciente',
+            'apellidoMaterno' => 'Prueba',
+            'tipo_profesional' => 'Otro',
+            'creado_at' => now()->addSecond(),
+        ]);
+
+        $programId = DB::table('programas_salud')->insertGetId([
+            'public_id' => (string) \Illuminate\Support\Str::uuid(),
+            'nombre' => 'Programa reciente de prueba',
+            'descripcion' => 'Creado para verificar el orden de la lista.',
+            'activo' => true,
+        ]);
+
+        $this->get(route('patients.index'))
+            ->assertOk()
+            ->assertViewHas('patients', fn ($patients) => $patients->first()?->rut === $patientRut);
+        $professionalResponse = $this->get(route('professionals.index'))->assertOk();
+        $professionalRows = $professionalResponse->getOriginalContent()->getData()['professionals'];
+        $this->assertSame($professionalRut, $professionalRows->first()?->rut);
+        $this->get(route('programs.index'))
+            ->assertOk()
+            ->assertViewHas('programs', fn ($programs) => $programs->first()?->programa_id === $programId);
+    }
+
+    public function test_catalog_does_not_repeat_a_product_with_multiple_active_barcodes(): void
+    {
+        $productId = DB::table('productos')->where('numero_serie', 'MED-001')->value('producto_id');
+        DB::table('productos_codigo_barra')->insert([
+            ['producto_id' => $productId, 'codigo_barra' => '7790000000001', 'activo' => true],
+            ['producto_id' => $productId, 'codigo_barra' => '7790000000002', 'activo' => true],
+        ]);
+
+        $this->get(route('inventory.catalog'))
+            ->assertOk()
+            ->assertViewHas('catalogProducts', function ($products) use ($productId): bool {
+                return $products->total() === DB::table('productos')->count()
+                    && $products->getCollection()->where('producto_id', $productId)->count() === 1;
+            });
     }
 
     public function test_program_enrollment_creates_multiple_product_quotas_for_patient(): void
@@ -2205,7 +2913,7 @@ class FarmaciaFlowsTest extends TestCase
             ->assertSee('No se puede dispensar')
             ->assertDontSee(route('dispensations.index', ['paciente_rut' => $patientId]), false);
 
-        $this->from(route('recipes.index'))->post(route('recipes.store'), [
+        $this->from(route('recipes.index'))->post($this->recipeStoreUrl($patientId), [
             'paciente_rut' => $patientId,
             'profesional_rut' => $professionalId,
             'numero_receta' => 'INACTIVE-PATIENT-REC',
@@ -2243,7 +2951,7 @@ class FarmaciaFlowsTest extends TestCase
             ->assertOk()
             ->assertDontSee('value="'.$professionalId.'"', false);
 
-        $this->from(route('recipes.create'))->post(route('recipes.store'), [
+        $this->from(route('recipes.create'))->post($this->recipeStoreUrl($patientId), [
             'paciente_rut' => $patientId,
             'profesional_rut' => $professionalId,
             'numero_receta' => 'INACTIVE-PROFESSIONAL-REC',
@@ -2274,15 +2982,13 @@ class FarmaciaFlowsTest extends TestCase
             ->assertOk()
             ->assertSee('data-patient-selected-rut-only="true"', false)
             ->assertSee('placeholder="Buscar por nombre o RUT"', false)
-            ->assertSee('Tratamiento clínico vinculado')
-            ->assertSee('name="indicar_tratamiento"', false)
-            ->assertSee('id="prescription-treatment-fields"', false);
-        $this->assertMatchesRegularExpression(
-            '/<div(?=[^>]*data-prescription-treatment-fields)(?=[^>]*hidden)[^>]*>/',
-            $page->getContent(),
-        );
+            ->assertSee('Plan de tratamiento asociado')
+            ->assertSee('name="tratamiento_id"', false)
+            ->assertSee('data-prescription-treatment-select', false)
+            ->assertDontSee('name="indicar_tratamiento"', false)
+            ->assertDontSee('máximo dispensable por mes calendario');
 
-        $this->post(route('recipes.store'), [
+        $this->post($this->recipeStoreUrl($patientId), [
             'paciente_rut' => $patientId,
             'profesional_rut' => $professionalId,
             'numero_receta' => 'REC-TEST-001',
@@ -2314,14 +3020,16 @@ class FarmaciaFlowsTest extends TestCase
         ]);
         $this->assertDatabaseHas('auditoria', ['accion' => 'CREACION', 'entidad' => 'recetas']);
         $prescriptionId = DB::table('recetas')->where('numero_receta', 'REC-TEST-001')->value('receta_id');
-        $this->get(route('recipes.index'))
+        $prescriptionPublicId = DB::table('recetas')->where('receta_id', $prescriptionId)->value('public_id');
+        $prescriptionPage = $this->get(route('recipes.index'))
             ->assertOk()
             ->assertSee('person-card', false)
             ->assertSee('María González López')
             ->assertSee('Ver medicamentos (1)')
             ->assertDontSee('<table class="data-table">', false)
-            ->assertSee('data-print-prescription-url="'.route('recipes.print', $prescriptionId).'"', false)
             ->assertDontSee('target="_blank"', false);
+        $this->assertSame(1, preg_match('/data-print-prescription-url="([^"]+)"/', $prescriptionPage->getContent(), $prescriptionPrintMatch));
+        $prescriptionPrintUrl = html_entity_decode($prescriptionPrintMatch[1], ENT_QUOTES | ENT_HTML5);
         $this->get(route('recipes.index', ['buscar' => 'REC-TEST-001', 'estado' => 'VIGENTE']))
             ->assertOk()
             ->assertSee('REC-TEST-001')
@@ -2332,7 +3040,7 @@ class FarmaciaFlowsTest extends TestCase
             ->assertSee('REC-TEST-001')
             ->assertSee('<option value="ESTANDAR" selected>Estándar</option>', false)
             ->assertDontSee('<option value="RETENIDA" selected>', false);
-        $this->get(route('recipes.print', $prescriptionId))
+        $this->get($prescriptionPrintUrl)
             ->assertOk()
             ->assertSee('Receta médica')
             ->assertSee('class="print-prescription"', false)
@@ -2350,7 +3058,7 @@ class FarmaciaFlowsTest extends TestCase
             ->assertDontSee('Firma paciente');
     }
 
-    public function test_prescription_form_can_register_a_linked_treatment_inline(): void
+    public function test_treatment_plans_are_structured_and_prescriptions_link_optionally(): void
     {
         $patientRut = DB::table('pacientes')->where('rut', '123456785')->value('rut');
         $professionalRut = DB::table('personal_salud')->value('rut');
@@ -2360,21 +3068,61 @@ class FarmaciaFlowsTest extends TestCase
 
         $this->get(route('recipes.create'))
             ->assertOk()
-            ->assertDontSee('name="tratamiento[fecha_inicio]"', false)
-            ->assertDontSee('name="tratamiento[fecha_termino]"', false)
-            ->assertSee('máximo dispensable por mes calendario');
+            ->assertSee('Plan de tratamiento asociado')
+            ->assertDontSee('máximo dispensable por mes calendario');
 
-        $this->post(route('recipes.store'), [
+        $this->post(route('treatments.store'), [
+            'paciente_rut' => $patientRut,
+            'nombre' => 'Educación para hipertensión',
+            'tipo_tratamiento' => 'NO_FARMACOLOGICO',
+            'objetivo' => 'Seguimiento de condición crónica.',
+            'fecha_inicio' => $startDate,
+            'indicaciones' => [['indicacion' => 'Recomendaciones de hábitos saludables.']],
+        ])->assertRedirect(route('treatments.index'));
+
+        $this->assertDatabaseHas('tratamientos', [
+            'paciente_rut' => $patientRut,
+            'nombre' => 'Educación para hipertensión',
+            'tipo_tratamiento' => 'NO_FARMACOLOGICO',
+            'fecha_inicio' => $startDate,
+        ]);
+        $this->assertDatabaseHas('tratamiento_indicaciones', [
+            'tratamiento_id' => DB::table('tratamientos')->where('nombre', 'Educación para hipertensión')->value('tratamiento_id'),
+            'indicacion' => 'Recomendaciones de hábitos saludables.',
+        ]);
+        $this->assertDatabaseCount('recetas', 0);
+
+        $this->post(route('treatments.store'), [
+            'paciente_rut' => $patientRut,
+            'nombre' => 'Control de hipertensión',
+            'tipo_tratamiento' => 'FARMACOLOGICO',
+            'objetivo' => 'Mantener control farmacológico.',
+            'fecha_inicio' => $startDate,
+            'medicamentos' => [[
+                'producto_id' => $productId,
+                'unidades_por_toma' => 1,
+                'frecuencia' => 'Cada 24 horas',
+                'horario' => '08:00',
+            ]],
+        ])->assertRedirect(route('treatments.index'));
+
+        $treatmentId = DB::table('tratamientos')->where('nombre', 'Control de hipertensión')->value('tratamiento_id');
+        $this->assertDatabaseHas('tratamiento_medicamentos', [
+            'tratamiento_id' => $treatmentId,
+            'producto_id' => $productId,
+            'unidades_por_toma' => 1,
+            'frecuencia' => 'Cada 24 horas',
+            'horario' => '08:00',
+        ]);
+
+        $this->post($this->recipeStoreUrl($patientRut), [
             'paciente_rut' => $patientRut,
             'profesional_rut' => $professionalRut,
-            'numero_receta' => 'REC-INLINE-TREATMENT-001',
+            'tratamiento_id' => $treatmentId,
+            'numero_receta' => 'REC-LINKED-TREATMENT-001',
             'fecha_emision' => $startDate,
             'fecha_vencimiento' => $endDate,
             'tipo_receta' => 'ESTANDAR',
-            'indicar_tratamiento' => '1',
-            'tratamiento' => [
-                'descripcion' => 'Indicación registrada desde la receta',
-            ],
             'detalles' => [[
                 'producto_id' => $productId,
                 'cantidad_indicada' => 14,
@@ -2384,15 +3132,18 @@ class FarmaciaFlowsTest extends TestCase
             ]],
         ])->assertRedirect(route('recipes.index'));
 
-        $prescriptionId = DB::table('recetas')->where('numero_receta', 'REC-INLINE-TREATMENT-001')->value('receta_id');
-        $this->assertDatabaseHas('tratamientos', [
+        $prescriptionId = DB::table('recetas')->where('numero_receta', 'REC-LINKED-TREATMENT-001')->value('receta_id');
+        $this->assertDatabaseHas('recetas', [
             'receta_id' => $prescriptionId,
-            'paciente_rut' => $patientRut,
-            'descripcion' => 'Indicación registrada desde la receta',
-            'fecha_inicio' => $startDate,
-            'fecha_termino' => $endDate,
+            'tratamiento_id' => $treatmentId,
         ]);
-        $this->assertDatabaseHas('auditoria', ['accion' => 'CREACION', 'entidad' => 'tratamientos']);
+        $this->assertDatabaseHas('receta_detalle', [
+            'receta_id' => $prescriptionId,
+            'producto_id' => $productId,
+            'cantidad_indicada' => 14,
+            'producto_nombre_snapshot' => DB::table('productos')->where('producto_id', $productId)->value('nombre'),
+        ]);
+        $this->assertSame(2, DB::table('tratamientos')->count());
     }
 
     public function test_prescription_medicine_field_searches_catalog_without_requiring_stock(): void
@@ -2444,13 +3195,13 @@ class FarmaciaFlowsTest extends TestCase
             ]],
         ];
 
-        $this->from(route('recipes.index'))->post(route('recipes.store'), $basePayload + [
+        $this->from(route('recipes.index'))->post($this->recipeStoreUrl($patientId), $basePayload + [
             'numero_receta' => 'REC-SOS-MISSING-001',
         ])->assertRedirect(route('recipes.index'))
             ->assertSessionHasErrors('detalles.0.duracion_dias');
         $this->assertDatabaseCount('recetas', 0);
 
-        $this->from(route('recipes.index'))->post(route('recipes.store'), array_merge($basePayload, [
+        $this->from(route('recipes.index'))->post($this->recipeStoreUrl($patientId), array_merge($basePayload, [
             'numero_receta' => 'REC-SOS-001',
             'detalles' => [[
                 'producto_id' => $productId,
@@ -2463,7 +3214,7 @@ class FarmaciaFlowsTest extends TestCase
         ]))->assertRedirect(route('recipes.index'))
             ->assertSessionHasErrors('detalles.0.es_sos');
 
-        $this->post(route('recipes.store'), array_merge($basePayload, [
+        $this->post($this->recipeStoreUrl($patientId), array_merge($basePayload, [
             'numero_receta' => 'REC-NO-SOS-001',
             'detalles' => [[
                 'producto_id' => $productId,
@@ -2482,7 +3233,9 @@ class FarmaciaFlowsTest extends TestCase
             'es_sos' => false,
         ]);
         $prescriptionId = DB::table('recetas')->where('numero_receta', 'REC-NO-SOS-001')->value('receta_id');
-        $this->get(route('recipes.print', $prescriptionId))
+        $prescriptionPublicId = DB::table('recetas')->where('receta_id', $prescriptionId)->value('public_id');
+        $printUrl = $this->signedRecordUrl('recipes.print', 'recetas', 'prescriptionPublicId', $prescriptionPublicId);
+        $this->get($printUrl)
             ->assertOk()
             ->assertSee('10 días')
             ->assertDontSee('SOS · máximo prescrito');
@@ -2556,7 +3309,9 @@ class FarmaciaFlowsTest extends TestCase
             ],
         ]);
 
-        $this->get(route('recipes.print', $recipeId))
+        $prescriptionPublicId = (string) \Illuminate\Support\Str::uuid();
+        DB::table('recetas')->where('receta_id', $recipeId)->update(['public_id' => $prescriptionPublicId]);
+        $this->get($this->signedRecordUrl('recipes.print', 'recetas', 'prescriptionPublicId', $prescriptionPublicId))
             ->assertOk()
             ->assertSee($products[0]->nombre)
             ->assertSee($products[1]->nombre)
@@ -2578,6 +3333,7 @@ class FarmaciaFlowsTest extends TestCase
 
         $orderId = DB::table('ordenes_entrega')->insertGetId([
             'entrega_id' => $deliveryId,
+            'public_id' => (string) \Illuminate\Support\Str::uuid(),
             'numero_orden' => 'ORD-RECENT-001',
             'fecha_generacion' => now(),
             'plantilla' => 'standard',
@@ -2589,16 +3345,23 @@ class FarmaciaFlowsTest extends TestCase
             ->assertSee('María González López')
             ->assertSee('Administración CESFAM Farmacia')
             ->assertSee('ORD-RECENT-001')
-            ->assertSee('Ver comprobante')
-            ->assertSee('href="'.route('dispensations.deliveries', ['comprobante' => $orderId]).'"', false)
+            ->assertSee('Guardar PDF')
+            ->assertSee('data-print-order-url=', false)
+            ->assertDontSee('href="'.route('delivery-orders.receipt', DB::table('ordenes_entrega')->where('orden_entrega_id', $orderId)->value('public_id')).'"', false)
             ->assertDontSee('<table class="data-table">', false);
 
-        $this->get(route('dispensations.deliveries', ['comprobante' => $orderId]))
+        $orderPublicId = DB::table('ordenes_entrega')->where('orden_entrega_id', $orderId)->value('public_id');
+        $receiptUrl = app(\App\Services\Records\RecordAccessService::class)->signedRoute(
+            'delivery-orders.receipt',
+            'entregas',
+            $orderPublicId,
+            ['orderPublicId' => $orderPublicId]
+        );
+        $this->get($receiptUrl)
             ->assertOk()
-            ->assertSee('data-dispensation-result-dialog', false)
+            ->assertSee('class="print-delivery-order"', false)
             ->assertSee('ORD-RECENT-001')
-            ->assertSee('id="entregas-recientes"', false)
-            ->assertDontSee('id="registrar-entrega"', false);
+            ->assertSee('Comprobante imprimible', false);
     }
 
     public function test_authorized_person_authorization_is_registered_and_can_be_revoked(): void
@@ -2636,6 +3399,7 @@ class FarmaciaFlowsTest extends TestCase
         $displayCaseId = DB::table('ubicaciones')->where('tipo', 'VITRINA')->value('ubicacion_id');
 
         $this->post(route('supplies.receive'), [
+            ...$this->supplyReceiptMetadata(),
             'codigo_remesa' => 'REM-TEST-001',
             'origen' => 'CENABAST',
             'fecha_recepcion' => now()->format('Y-m-d H:i:s'),
@@ -2678,6 +3442,39 @@ class FarmaciaFlowsTest extends TestCase
         ]);
         $this->assertSame('ACTIVO', DB::table('lotes')->where('lote_id', $lotId)->value('estado'));
         $this->assertNotNull(DB::table('lotes')->where('lote_id', $lotId)->value('fecha_recepcion'));
+
+        $shipmentPublicId = (string) DB::table('remesas')
+            ->where('codigo_remesa', 'REM-TEST-001')
+            ->value('public_id');
+        $this->get(route('supplies.index'))
+            ->assertOk()
+            ->assertSee('/remesas/'.$shipmentPublicId.'/detalle?contexto=', false)
+            ->assertDontSee('/api/v1/supplies/shipments/'.$shipmentPublicId.'?contexto=', false);
+
+        $recordAccess = app(RecordAccessService::class);
+        $detailUrl = $recordAccess->signedRoute(
+            'supplies.shipments.show',
+            'remesas',
+            $shipmentPublicId,
+            ['shipmentPublicId' => $shipmentPublicId],
+            request()
+        );
+        $this->get($detailUrl)
+            ->assertOk()
+            ->assertSee('Detalle de remesa REM-TEST-001')
+            ->assertSee('REM-LOT-TEST')
+            ->assertSee('50');
+
+        $apiUrl = $recordAccess->signedRoute(
+            'api.v1.supplies.shipments.show',
+            'remesas',
+            $shipmentPublicId,
+            ['shipmentPublicId' => $shipmentPublicId],
+            request()
+        );
+        $this->getJson($apiUrl)
+            ->assertOk()
+            ->assertJsonStructure(['data' => ['remesa' => ['codigo_remesa'], 'detalles' => [['producto']] ]]);
     }
 
     public function test_shipment_receipt_rejects_dates_with_years_longer_than_four_digits(): void
@@ -2714,6 +3511,7 @@ class FarmaciaFlowsTest extends TestCase
             ->sum('inventario.cantidad');
 
         $this->post(route('supplies.receive'), [
+            ...$this->supplyReceiptMetadata(),
             'codigo_remesa' => 'REM-QUALITY-001',
             'origen' => 'CENABAST',
             'fecha_recepcion' => now()->format('Y-m-d H:i:s'),
@@ -2748,6 +3546,7 @@ class FarmaciaFlowsTest extends TestCase
         ]);
 
         $this->from(route('supplies.receive.form'))->post(route('supplies.receive'), [
+            ...$this->supplyReceiptMetadata(),
             'codigo_remesa' => 'REM-QUALITY-002',
             'origen' => 'CENABAST',
             'fecha_recepcion' => now()->format('Y-m-d H:i:s'),
@@ -2772,6 +3571,86 @@ class FarmaciaFlowsTest extends TestCase
         );
     }
 
+    public function test_quarantined_receipt_quantity_is_segregated_until_it_is_released_or_rejected(): void
+    {
+        $productId = DB::table('productos')->where('numero_serie', 'MED-001')->value('producto_id');
+        $warehouseId = DB::table('ubicaciones')->where('tipo', 'BODEGA')->value('ubicacion_id');
+        $this->post(route('supplies.receive'), [
+            ...$this->supplyReceiptMetadata(),
+            'codigo_remesa' => 'REM-QUARANTINE-001',
+            'origen' => 'Proveedor de prueba',
+            'fecha_recepcion' => now()->format('Y-m-d H:i:s'),
+            'detalles' => [[
+                'producto_id' => $productId,
+                'ubicacion_id' => $warehouseId,
+                'numero_lote' => 'REM-QUARANTINE-LOT',
+                'fecha_vencimiento' => now()->addYear()->toDateString(),
+                'cantidad' => 10,
+                'cantidad_cuarentena' => 3,
+                'motivo_cuarentena' => 'Inspección de integridad pendiente.',
+            ]],
+        ])->assertRedirect(route('supplies.index'));
+
+        $shipment = DB::table('remesas')->where('codigo_remesa', 'REM-QUARANTINE-001')->first();
+        $detail = DB::table('remesa_detalle')->where('remesa_id', $shipment->remesa_id)->first();
+        $lotId = DB::table('lotes')->where('numero_lote', 'REM-QUARANTINE-LOT')->value('lote_id');
+        $this->assertDatabaseHas('inventario', [
+            'lote_id' => $lotId,
+            'ubicacion_id' => $warehouseId,
+            'cantidad' => 7,
+        ]);
+        $this->assertDatabaseHas('remesas', [
+            'remesa_id' => $shipment->remesa_id,
+            'estado_recepcion' => 'EN_CUARENTENA',
+        ]);
+        $this->assertDatabaseHas('remesa_detalle', [
+            'remesa_detalle_id' => $detail->remesa_detalle_id,
+            'cantidad_aceptada' => 7,
+            'cantidad_cuarentena' => 3,
+        ]);
+
+        foreach ([
+            ['decision' => 'LIBERAR_CUARENTENA', 'cantidad' => 2, 'motivo' => 'Inspección técnica conforme.'],
+            ['decision' => 'RECHAZAR_CUARENTENA', 'cantidad' => 1, 'motivo' => 'Envase comprometido.'],
+        ] as $resolution) {
+            $resolutionUrl = app(RecordAccessService::class)->signedRoute(
+                'supplies.shipments.resolve',
+                'remesas',
+                $shipment->public_id,
+                ['shipmentPublicId' => $shipment->public_id, 'detailId' => $detail->remesa_detalle_id],
+                request()
+            );
+            $this->post($resolutionUrl, $resolution)->assertRedirect(route('supplies.index'));
+        }
+
+        $this->assertDatabaseHas('inventario', [
+            'lote_id' => $lotId,
+            'ubicacion_id' => $warehouseId,
+            'cantidad' => 9,
+        ]);
+        $this->assertDatabaseHas('movimientos_inventario', [
+            'lote_id' => $lotId,
+            'tipo_movimiento' => 'RECEPCION',
+            'cantidad' => 2,
+            'referencia_tipo' => 'REMESA',
+            'referencia_id' => $shipment->remesa_id,
+        ]);
+        $this->assertDatabaseHas('remesa_detalle', [
+            'remesa_detalle_id' => $detail->remesa_detalle_id,
+            'cantidad_aceptada' => 9,
+            'cantidad_rechazada' => 1,
+            'cantidad_cuarentena' => 0,
+        ]);
+        $this->assertDatabaseHas('remesas', [
+            'remesa_id' => $shipment->remesa_id,
+            'estado_recepcion' => 'FINALIZADA',
+        ]);
+        $this->assertSame(
+            4,
+            DB::table('resoluciones_recepcion')->where('remesa_id', $shipment->remesa_id)->count()
+        );
+    }
+
     public function test_shipment_receipt_requires_a_registered_location_for_each_product(): void
     {
         $productId = DB::table('productos')->where('numero_serie', 'MED-001')->value('producto_id');
@@ -2793,15 +3672,32 @@ class FarmaciaFlowsTest extends TestCase
         $this->assertDatabaseMissing('remesas', ['codigo_remesa' => 'REM-INVALID-LOCATION']);
     }
 
-    public function test_linked_shipment_requires_requested_products_but_stocks_actual_received_quantity(): void
+    public function test_linked_shipment_supports_partial_receipts_and_rejects_over_receipt(): void
     {
         $productId = DB::table('productos')->where('numero_serie', 'MED-001')->value('producto_id');
         $otherProductId = DB::table('productos')->where('numero_serie', 'MED-002')->value('producto_id');
         $warehouseId = DB::table('ubicaciones')->where('tipo', 'BODEGA')->value('ubicacion_id');
         $this->post(route('supplies.requests.store'), [
+            'motivo' => 'Reposición para la sede.',
             'detalles' => [['producto_id' => $productId, 'cantidad_solicitada' => 100]],
         ])->assertRedirect(route('supplies.requests.index'));
         $requestId = DB::table('solicitudes_reposicion')->value('solicitud_id');
+        $requesterData = (array) DB::table('usuarios')->where('rut', auth()->id())->first();
+        $requesterRut = '99999999';
+        $requesterData['rut'] = $requesterRut;
+        if (Schema::hasColumn('usuarios', 'public_id')) {
+            $requesterData['public_id'] = (string) \Illuminate\Support\Str::uuid();
+        }
+        DB::table('usuarios')->insert($requesterData);
+        DB::table('solicitudes_reposicion')->where('solicitud_id', $requestId)->update(['usuario_rut' => $requesterRut]);
+        $requestPublicId = (string) DB::table('solicitudes_reposicion')
+            ->where('solicitud_id', $requestId)
+            ->value('public_id');
+        $this->post(
+            $this->signedRecordUrl('supplies.requests.resolve', 'reposiciones', 'requestPublicId', $requestPublicId),
+            ['decision' => 'AUTORIZAR']
+        )
+            ->assertRedirect(route('supplies.requests.index'));
         $expiry = now()->addYear()->toDateString();
         $details = [
             ['producto_id' => $productId, 'ubicacion_id' => $warehouseId, 'numero_lote' => 'REQUEST-LOT-A', 'fecha_vencimiento' => $expiry, 'cantidad' => 40],
@@ -2814,38 +3710,96 @@ class FarmaciaFlowsTest extends TestCase
             'fecha_recepcion' => now()->format('Y-m-d H:i:s'),
             'solicitud_id' => $requestId,
             'detalles' => $details,
+            ...$this->supplyReceiptMetadata(true),
         ])->assertRedirect(route('supplies.receive.form'))->assertSessionHasErrors('detalles');
         $this->assertDatabaseMissing('remesas', ['codigo_remesa' => 'REQUEST-MISMATCH']);
 
         $details = [[
             'producto_id' => $productId,
             'ubicacion_id' => $warehouseId,
-            'numero_lote' => 'REQUEST-LOT-RECEIVED',
+            'numero_lote' => 'REQUEST-LOT-PARTIAL',
             'fecha_vencimiento' => $expiry,
-            'cantidad_envases' => 1000,
+            'cantidad_envases' => 20,
             'unidades_por_envase' => 2,
         ]];
         $this->post(route('supplies.receive'), [
-            'codigo_remesa' => 'REQUEST-MATCH',
+            'codigo_remesa' => 'REQUEST-PARTIAL',
             'origen' => 'CENABAST',
             'fecha_recepcion' => now()->format('Y-m-d H:i:s'),
             'solicitud_id' => $requestId,
             'detalles' => $details,
+            ...$this->supplyReceiptMetadata(true),
         ])->assertRedirect(route('supplies.index'));
-        $this->assertDatabaseHas('solicitudes_reposicion', ['solicitud_id' => $requestId, 'estado' => 'RECIBIDA']);
+        $this->assertDatabaseHas('solicitudes_reposicion', ['solicitud_id' => $requestId, 'estado' => 'PARCIALMENTE_ATENDIDA']);
         $this->assertDatabaseHas('remesa_detalle', [
-            'numero_lote' => 'REQUEST-LOT-RECEIVED',
-            'cantidad' => 2000,
-            'cantidad_envases' => 1000,
+            'numero_lote' => 'REQUEST-LOT-PARTIAL',
+            'cantidad' => 40,
+            'cantidad_aceptada' => 40,
+            'cantidad_envases' => 20,
             'factor_conversion' => 2,
         ]);
-        $lotId = DB::table('lotes')->where('numero_lote', 'REQUEST-LOT-RECEIVED')->value('lote_id');
+        $lotId = DB::table('lotes')->where('numero_lote', 'REQUEST-LOT-PARTIAL')->value('lote_id');
         $this->assertDatabaseHas('inventario', [
             'lote_id' => $lotId,
             'ubicacion_id' => $warehouseId,
-            'cantidad' => 2000,
+            'cantidad' => 40,
         ]);
         $this->assertDatabaseCount('remesa_detalle', 1);
+
+        $this->from(route('supplies.receive.form'))->post(route('supplies.receive'), [
+            'codigo_remesa' => 'REQUEST-OVER-RECEIPT',
+            'origen' => 'CENABAST',
+            'fecha_recepcion' => now()->format('Y-m-d H:i:s'),
+            'solicitud_id' => $requestId,
+            'detalles' => [[
+                'producto_id' => $productId,
+                'ubicacion_id' => $warehouseId,
+                'numero_lote' => 'REQUEST-LOT-OVER',
+                'fecha_vencimiento' => $expiry,
+                'cantidad' => 61,
+            ]],
+            ...$this->supplyReceiptMetadata(true),
+        ])->assertRedirect(route('supplies.index'));
+        $this->assertDatabaseHas('solicitudes_reposicion', ['solicitud_id' => $requestId, 'estado' => 'ATENDIDA']);
+        $this->assertDatabaseHas('remesa_detalle', [
+            'numero_lote' => 'REQUEST-LOT-OVER',
+            'cantidad' => 61,
+            'cantidad_aceptada' => 60,
+            'cantidad_excedente' => 1,
+        ]);
+        $finalLotId = DB::table('lotes')->where('numero_lote', 'REQUEST-LOT-OVER')->value('lote_id');
+        $this->assertDatabaseHas('inventario', [
+            'lote_id' => $finalLotId,
+            'ubicacion_id' => $warehouseId,
+            'cantidad' => 60,
+        ]);
+        $shipmentPublicId = DB::table('remesas')->where('codigo_remesa', 'REQUEST-OVER-RECEIPT')->value('public_id');
+        $detailId = DB::table('remesa_detalle')->where('remesa_id', DB::table('remesas')->where('public_id', $shipmentPublicId)->value('remesa_id'))->value('remesa_detalle_id');
+        $shipmentDetailUrl = app(RecordAccessService::class)->signedRoute(
+            'supplies.shipments.show',
+            'remesas',
+            $shipmentPublicId,
+            ['shipmentPublicId' => $shipmentPublicId],
+            request()
+        );
+        $this->get($shipmentDetailUrl)->assertOk();
+        $resolutionUrl = app(RecordAccessService::class)->signedRoute(
+            'supplies.shipments.resolve',
+            'remesas',
+            $shipmentPublicId,
+            ['shipmentPublicId' => $shipmentPublicId, 'detailId' => $detailId],
+            request()
+        );
+        $this->post($resolutionUrl, [
+            'decision' => 'AUTORIZAR_EXCEDENTE',
+            'cantidad' => 1,
+            'motivo' => 'Excedente aprobado por autorización extraordinaria.',
+        ])->assertRedirect(route('supplies.index'));
+        $this->assertDatabaseHas('inventario', [
+            'lote_id' => $finalLotId,
+            'ubicacion_id' => $warehouseId,
+            'cantidad' => 61,
+        ]);
 
         $this->from(route('supplies.receive.form'))->post(route('supplies.receive'), [
             'codigo_remesa' => 'REQUEST-SECOND-RECEIPT',
@@ -2853,6 +3807,7 @@ class FarmaciaFlowsTest extends TestCase
             'fecha_recepcion' => now()->format('Y-m-d H:i:s'),
             'solicitud_id' => $requestId,
             'detalles' => $details,
+            ...$this->supplyReceiptMetadata(true),
         ])->assertRedirect(route('supplies.receive.form'))->assertSessionHasErrors('solicitud_id');
         $this->assertDatabaseMissing('remesas', ['codigo_remesa' => 'REQUEST-SECOND-RECEIPT']);
     }
@@ -2861,9 +3816,10 @@ class FarmaciaFlowsTest extends TestCase
     {
         $productId = DB::table('productos')->where('numero_serie', 'MED-001')->value('producto_id');
         $requestId = DB::table('solicitudes_reposicion')->insertGetId([
-            'estado' => 'RECIBIDA',
+            'estado' => 'ATENDIDA',
             'usuario_rut' => auth()->id(),
             'fecha_solicitud' => now()->subDay(),
+            'sede_id' => session('active_sede_id'),
         ]);
         DB::table('solicitud_reposicion_detalle')->insert([
             'solicitud_id' => $requestId,
@@ -2876,11 +3832,13 @@ class FarmaciaFlowsTest extends TestCase
             'fecha_recepcion' => now()->subDay(),
             'solicitud_id' => $requestId,
             'usuario_rut' => auth()->id(),
+            'sede_id' => session('active_sede_id'),
+            'estado_recepcion' => 'FINALIZADA',
         ]);
 
         $this->get(route('supplies.index', [
             'buscar_remesa' => 'REM-FILTRO-01',
-            'estado_solicitud' => 'RECIBIDA',
+            'estado_solicitud' => 'FINALIZADA',
         ]))
             ->assertOk()
             ->assertSee('<div class="person-card-grid">', false)
@@ -2889,11 +3847,11 @@ class FarmaciaFlowsTest extends TestCase
             ->assertDontSee('<table class="data-table">', false)
             ->assertSee('REM-FILTRO-01')
             ->assertSee('Proveedor de prueba')
-            ->assertSee('RECIBIDA');
+            ->assertSee('FINALIZADA');
 
         $this->get(route('supplies.requests.index', [
             'buscar_solicitud' => 'Paracetamol',
-            'estado_solicitud_lista' => 'RECIBIDA',
+            'estado_solicitud_lista' => 'ATENDIDA',
         ]))
             ->assertOk()
             ->assertSee('<div class="person-card-grid">', false)
@@ -2903,6 +3861,24 @@ class FarmaciaFlowsTest extends TestCase
             ->assertSee('#'.$requestId)
             ->assertSee('Fecha')
             ->assertSee('12');
+    }
+
+    public function test_legacy_inventory_receipt_form_redirects_to_traceable_shipment_workflow(): void
+    {
+        $lotNumber = 'LEGACY-RECEIPT-'.uniqid();
+
+        $this->post(route('inventory.receive'), [
+            'producto_id' => DB::table('productos')->where('numero_serie', 'MED-001')->value('producto_id'),
+            'ubicacion_id' => DB::table('ubicaciones')->where('tipo', 'BODEGA')->value('ubicacion_id'),
+            'numero_lote' => $lotNumber,
+            'fecha_vencimiento' => now()->addYear()->toDateString(),
+            'cantidad' => 4,
+            'origen' => 'Recepción heredada',
+            'documento_recepcion' => 'LEGACY-RECEIPT',
+        ])->assertRedirect(route('supplies.receive.form'))
+            ->assertSessionHas('info');
+
+        $this->assertDatabaseMissing('lotes', ['numero_lote' => $lotNumber]);
     }
 
     public function test_inventory_receipt_adds_to_existing_product_lot_and_location(): void
@@ -2918,7 +3894,7 @@ class FarmaciaFlowsTest extends TestCase
             ->value('stock_minimo');
         $movementCount = DB::table('movimientos_inventario')->where('lote_id', $lot->lote_id)->count();
 
-        $this->post(route('inventory.receive'), [
+        $this->receiveViaInventoryService([
             'producto_id' => $productId,
             'ubicacion_id' => $warehouseId,
             'numero_lote' => 'L250821',
@@ -2926,7 +3902,7 @@ class FarmaciaFlowsTest extends TestCase
             'cantidad' => 25,
             'origen' => 'Reposición de prueba',
             'documento_recepcion' => 'FAC-REC-001',
-        ])->assertRedirect(route('inventory.index'));
+        ]);
 
         $this->assertDatabaseHas('inventario', [
             'inventario_id' => $inventoryId,
@@ -2965,7 +3941,7 @@ class FarmaciaFlowsTest extends TestCase
         $this->assertDatabaseHas('inventario', ['inventario_id' => $inventory->inventario_id, 'cantidad' => 0]);
         $this->assertDatabaseMissing('kardex_inventario', ['inventario_id_origen' => $inventory->inventario_id]);
 
-        $this->post(route('inventory.receive'), [
+        $this->receiveViaInventoryService([
             'producto_id' => $productId,
             'ubicacion_id' => $warehouseId,
             'numero_lote' => $lot->numero_lote,
@@ -2973,7 +3949,7 @@ class FarmaciaFlowsTest extends TestCase
             'cantidad' => 5,
             'origen' => 'Recepción de prueba',
             'documento_recepcion' => 'KARDEX-DIRECT-001',
-        ])->assertRedirect(route('inventory.index'));
+        ]);
 
         $this->assertDatabaseMissing('inventario', ['inventario_id' => $inventory->inventario_id]);
         $this->assertDatabaseHas('inventario', [
@@ -3014,6 +3990,7 @@ class FarmaciaFlowsTest extends TestCase
         $this->assertDatabaseMissing('kardex_inventario', ['inventario_id_origen' => $reenteredInventory->inventario_id]);
 
         $this->post(route('supplies.receive'), [
+            ...$this->supplyReceiptMetadata(),
             'codigo_remesa' => 'KARDEX-SHIPMENT-001',
             'origen' => 'CENABAST',
             'fecha_recepcion' => now()->format('Y-m-d H:i:s'),
@@ -3053,13 +4030,18 @@ class FarmaciaFlowsTest extends TestCase
                 'for="desde"',
                 'for="hasta"',
             ], false)
-            ->assertSee('Imprimir CSV')
+            ->assertSee('Descargar CSV')
             ->assertDontSee('Imprimir / PDF')
             ->assertSee('KARDEX-DIRECT-001')
             ->assertSee('KARDEX-SHIPMENT-001')
             ->assertSee($lot->numero_lote);
 
-        $export = $this->get(route('reports.export', ['tipo' => 'kardex', 'buscar_kardex' => 'KARDEX-SHIPMENT-001']));
+        $export = $this->get(route('reports.export', [
+            'tipo' => 'kardex',
+            'buscar_kardex' => 'KARDEX-SHIPMENT-001',
+            'desde' => today()->toDateString(),
+            'hasta' => today()->toDateString(),
+        ]));
         $export->assertDownload('reporte-kardex-historico.csv');
         $content = $export->streamedContent();
         $this->assertStringContainsString('KARDEX-SHIPMENT-001', $content);
@@ -3071,7 +4053,7 @@ class FarmaciaFlowsTest extends TestCase
         $productId = DB::table('productos')->where('numero_serie', 'MED-001')->value('producto_id');
         $warehouseId = DB::table('ubicaciones')->where('tipo', 'BODEGA')->value('ubicacion_id');
 
-        $this->post(route('inventory.receive'), [
+        $this->receiveViaInventoryService([
             'producto_id' => $productId,
             'ubicacion_id' => $warehouseId,
             'numero_lote' => 'DIRECT-QUALITY-LOT',
@@ -3081,7 +4063,7 @@ class FarmaciaFlowsTest extends TestCase
             'motivo_rechazo' => 'Envases deteriorados',
             'origen' => 'Recepción directa',
             'documento_recepcion' => 'ACTA-REC-001',
-        ])->assertRedirect(route('inventory.index'));
+        ]);
 
         $lotId = DB::table('lotes')->where('numero_lote', 'DIRECT-QUALITY-LOT')->value('lote_id');
         $this->assertDatabaseHas('inventario', [
@@ -3108,7 +4090,7 @@ class FarmaciaFlowsTest extends TestCase
             'cantidad_rechazada' => 1,
             'origen' => 'Recepción directa',
             'documento_recepcion' => 'ACTA-REC-002',
-        ])->assertSessionHasErrors('motivo_rechazo');
+        ])->assertRedirect(route('supplies.receive.form'))->assertSessionHas('info');
 
         $this->assertDatabaseMissing('lotes', ['numero_lote' => 'DIRECT-QUALITY-LOT-2']);
     }
@@ -3124,7 +4106,7 @@ class FarmaciaFlowsTest extends TestCase
             'activo' => true,
         ]);
 
-        $this->post(route('inventory.receive'), [
+        $this->receiveViaInventoryService([
             'producto_id' => $productId,
             'ubicacion_id' => $warehouseId,
             'numero_lote' => 'DIRECT-CONVERSION-LOT',
@@ -3137,7 +4119,7 @@ class FarmaciaFlowsTest extends TestCase
             'motivo_rechazo' => 'Cuatro unidades dañadas',
             'origen' => 'Recepción directa',
             'documento_recepcion' => 'ACTA-REC-003',
-        ])->assertRedirect(route('inventory.index'));
+        ]);
 
         $lotId = DB::table('lotes')->where('numero_lote', 'DIRECT-CONVERSION-LOT')->value('lote_id');
         $this->assertDatabaseHas('lotes', [
@@ -3174,6 +4156,7 @@ class FarmaciaFlowsTest extends TestCase
             ->assertSee('name="detalles[0][fecha_fabricacion]"', false)
             ->assertSee('name="detalles[0][ubicacion_id]"', false);
         $this->post(route('supplies.receive'), [
+            ...$this->supplyReceiptMetadata(),
             'codigo_remesa' => 'REM-CONVERSION-001',
             'origen' => 'Proveedor de prueba',
             'fecha_recepcion' => now()->format('Y-m-d\TH:i'),
@@ -3220,7 +4203,7 @@ class FarmaciaFlowsTest extends TestCase
         $productId = DB::table('productos')->where('numero_serie', 'MED-002')->value('producto_id');
         $warehouseId = DB::table('ubicaciones')->where('tipo', 'BODEGA')->value('ubicacion_id');
 
-        $this->post(route('inventory.receive'), [
+        $this->receiveViaInventoryService([
             'producto_id' => $productId,
             'ubicacion_id' => $warehouseId,
             'numero_lote' => 'AMOX-LOT-NUEVO',
@@ -3228,7 +4211,7 @@ class FarmaciaFlowsTest extends TestCase
             'cantidad' => 30,
             'origen' => 'Reposición con nuevo vencimiento',
             'documento_recepcion' => 'FAC-REC-002',
-        ])->assertRedirect(route('inventory.index'));
+        ]);
 
         $this->get(route('inventory.index'))
             ->assertOk()
@@ -3236,7 +4219,8 @@ class FarmaciaFlowsTest extends TestCase
             ->assertSee('Amoxicilina 500 mg')
             ->assertSee('450');
 
-        $response = $this->get(route('products.stock', $productId));
+        $productPublicId = (string) DB::table('productos')->where('producto_id', $productId)->value('public_id');
+        $response = $this->get($this->signedRecordUrl('products.stock', 'productos', 'productPublicId', $productPublicId));
         $response->assertOk()
             ->assertSee('product-stock-navigation', false)
             ->assertSee('href="'.route('inventory.index').'"', false)
@@ -3276,7 +4260,12 @@ class FarmaciaFlowsTest extends TestCase
             ]);
         self::assertLessThanOrEqual(25, count($inventoryResponse->json('data')));
 
-        $lotResponse = $this->getJson(route('products.api.lots', $productId))
+        $lotResponse = $this->getJson($this->signedRecordUrl(
+            'api.v1.inventory.lots',
+            'productos',
+            'productPublicId',
+            (string) DB::table('productos')->where('producto_id', $productId)->value('public_id')
+        ))
             ->assertOk()
             ->assertJsonPath('medicamento.medicamento_id', $productId)
             ->assertJsonPath('medicamento.nombre', 'Amoxicilina 500 mg')
@@ -3317,18 +4306,20 @@ class FarmaciaFlowsTest extends TestCase
     public function test_receiving_same_lot_with_a_different_expiry_explains_new_lot_entry(): void
     {
         $productId = DB::table('productos')->where('numero_serie', 'MED-002')->value('producto_id');
-        $this->from(route('inventory.index'))->post(route('inventory.receive'), [
-            'producto_id' => $productId,
-            'ubicacion_id' => DB::table('ubicaciones')->where('tipo', 'BODEGA')->value('ubicacion_id'),
-            'numero_lote' => 'L260201',
-            'fecha_vencimiento' => now()->addMonths(12)->toDateString(),
-            'cantidad' => 10,
+        $this->from(route('supplies.receive.form'))->post(route('supplies.receive'), [
+            ...$this->supplyReceiptMetadata(),
+            'codigo_remesa' => 'REM-DIFFERENT-EXPIRY',
             'origen' => 'Reposición',
-            'documento_recepcion' => 'FAC-REC-003',
-        ])->assertRedirect(route('inventory.index'))
-            ->assertSessionHasErrors([
-                'numero_lote' => 'Ese número de lote ya está asociado a otra fecha de vencimiento. Ingresa el número de lote que aparece en el nuevo envase; cada lote con vencimiento distinto se registra por separado.',
-            ]);
+            'fecha_recepcion' => now()->format('Y-m-d H:i:s'),
+            'detalles' => [[
+                'producto_id' => $productId,
+                'ubicacion_id' => DB::table('ubicaciones')->where('tipo', 'BODEGA')->value('ubicacion_id'),
+                'numero_lote' => 'L260201',
+                'fecha_vencimiento' => now()->addMonths(12)->toDateString(),
+                'cantidad' => 10,
+            ]],
+        ])->assertRedirect(route('supplies.receive.form'))
+            ->assertSessionHasErrors('detalles');
     }
 
     public function test_stock_limits_are_configured_per_product_and_location_outside_receiving(): void
@@ -3844,7 +4835,7 @@ class FarmaciaFlowsTest extends TestCase
             ->assertJsonPath('data.0.codigo', 'PAGE-1');
     }
 
-    public function test_inventory_list_shows_the_soonest_active_lot_expiring_within_30_days(): void
+    public function test_inventory_list_shows_the_soonest_active_lot_with_stock(): void
     {
         $categoryId = DB::table('categorias_producto')->value('categoria_id');
         $baseUnitId = DB::table('unidades_medida')->where('codigo', 'unidad')->value('unidad_medida_id');
@@ -3857,8 +4848,8 @@ class FarmaciaFlowsTest extends TestCase
             'es_controlado' => false,
             'activo' => true,
         ]);
-        $soonestExpiry = today()->addDays(2)->toDateString();
-        $laterExpiry = today()->addDays(8)->toDateString();
+        $soonestExpiry = today()->addDays(45)->toDateString();
+        $laterExpiry = today()->addDays(60)->toDateString();
 
         foreach ([
             ['numero_lote' => 'EXPIRY-LATER', 'fecha_vencimiento' => $laterExpiry, 'estado' => 'ACTIVO'],
@@ -3883,9 +4874,9 @@ class FarmaciaFlowsTest extends TestCase
 
         $this->get(route('inventory.index', ['buscar' => 'EXPIRY-INFO']))
             ->assertOk()
-            ->assertSee('PRÓXIMO A VENCER (30 DÍAS)')
+            ->assertSee('LOTE CON VENCIMIENTO MÁS PRÓXIMO')
             ->assertSee('EXPIRY-SOONEST')
-            ->assertSee(today()->addDays(2)->format('d/m/Y'));
+            ->assertSee(today()->addDays(45)->format('d/m/Y'));
     }
 
     public function test_expired_lot_remains_visible_but_is_not_counted_as_available_stock(): void
@@ -4323,6 +5314,7 @@ class FarmaciaFlowsTest extends TestCase
             ->assertSee('data-product-search-url="'.route('supplies.requests.products.search').'"', false);
 
         $this->post(route('supplies.requests.store'), [
+            'motivo' => 'Reposición por bajo stock.',
             'detalles' => [[
                 'producto_id' => $productId,
                 'cantidad_solicitada' => 100,
@@ -4330,7 +5322,7 @@ class FarmaciaFlowsTest extends TestCase
         ])->assertRedirect(route('supplies.requests.index'));
 
         $requestId = DB::table('solicitudes_reposicion')->value('solicitud_id');
-        $this->assertDatabaseHas('solicitudes_reposicion', ['solicitud_id' => $requestId, 'estado' => 'PENDIENTE']);
+        $this->assertDatabaseHas('solicitudes_reposicion', ['solicitud_id' => $requestId, 'estado' => 'SOLICITADA']);
         $this->assertDatabaseHas('solicitud_reposicion_detalle', [
             'solicitud_id' => $requestId,
             'producto_id' => $productId,
@@ -4356,6 +5348,7 @@ class FarmaciaFlowsTest extends TestCase
 
         $this->from(route('supplies.requests.create'))
             ->post(route('supplies.requests.store'), [
+                'motivo' => 'Prueba de productos repetidos.',
                 'detalles' => [
                     ['producto_id' => $productId, 'cantidad_solicitada' => 100],
                     ['producto_id' => $productId, 'cantidad_solicitada' => 50],
@@ -4573,7 +5566,9 @@ class FarmaciaFlowsTest extends TestCase
             'activo' => true,
         ]);
 
+        $notificationPublicId = (string) \Illuminate\Support\Str::uuid();
         $notificationId = DB::table('notificaciones')->insertGetId([
+            'public_id' => $notificationPublicId,
             'usuario_rut' => Auth::id(),
             'tipo' => 'ALERTA_ASIGNADA',
             'titulo' => 'Alerta asignada',
@@ -4582,7 +5577,9 @@ class FarmaciaFlowsTest extends TestCase
             'accion_url' => route('alerts.index', [], false),
             'created_at' => now(),
         ]);
+        $otherNotificationPublicId = (string) \Illuminate\Support\Str::uuid();
         $otherNotificationId = DB::table('notificaciones')->insertGetId([
+            'public_id' => $otherNotificationPublicId,
             'usuario_rut' => $otherUserRut,
             'tipo' => 'ALERTA_ASIGNADA',
             'titulo' => 'Notificación privada',
@@ -4599,14 +5596,15 @@ class FarmaciaFlowsTest extends TestCase
             ->assertSee('notification-badge" aria-hidden="true">1', false)
             ->assertSee('Alerta asignada');
 
-        $this->get(route('notifications.open', $notificationId))
+        $this->get($this->signedRecordUrl('notifications.open', 'notificaciones', 'notificationPublicId', $notificationPublicId))
             ->assertRedirect(route('alerts.index', [], false));
         $this->assertNotNull(DB::table('notificaciones')->where('notificacion_id', $notificationId)->value('leida_at'));
 
-        $this->get(route('notifications.open', $otherNotificationId))->assertNotFound();
+        $this->get($this->signedRecordUrl('notifications.open', 'notificaciones', 'notificationPublicId', $otherNotificationPublicId))->assertForbidden();
         $this->assertNull(DB::table('notificaciones')->where('notificacion_id', $otherNotificationId)->value('leida_at'));
 
         $unreadId = DB::table('notificaciones')->insertGetId([
+            'public_id' => (string) \Illuminate\Support\Str::uuid(),
             'usuario_rut' => Auth::id(),
             'tipo' => 'ALERTA_RESUELTA',
             'titulo' => 'Alerta resuelta',
@@ -4637,6 +5635,7 @@ class FarmaciaFlowsTest extends TestCase
         ]);
 
         $this->post(route('supplies.requests.store'), [
+            'motivo' => 'Reposición para notificación.',
             'detalles' => [['producto_id' => $productId, 'cantidad_solicitada' => 300]],
         ])->assertRedirect(route('supplies.requests.index'));
 
@@ -4789,7 +5788,13 @@ class FarmaciaFlowsTest extends TestCase
 
         $this->get(route('reports.controlled'))
             ->assertOk()
-            ->assertSee('Exportar a Excel (CSV)')
+            ->assertSee('Descargar CSV')
+            ->assertDontSee('Imprimir / PDF')
+            ->assertSee('for="buscar-producto-controlado"', false)
+            ->assertSee('for="buscar-lote-controlado"', false);
+        $this->get(route('reports.movements'))
+            ->assertOk()
+            ->assertSee('Descargar CSV')
             ->assertDontSee('Imprimir / PDF');
     }
 
@@ -4803,6 +5808,7 @@ class FarmaciaFlowsTest extends TestCase
 
         foreach ([$date.' 23:59:59', $nextDate.' 00:00:00'] as $deliveryDate) {
             $deliveryId = DB::table('entregas')->insertGetId([
+                'sede_id' => session('active_sede_id'),
                 'paciente_rut' => $patientRut,
                 'usuario_rut' => auth()->id(),
                 'fecha_hora' => $deliveryDate,
@@ -4831,6 +5837,7 @@ class FarmaciaFlowsTest extends TestCase
 
         foreach ([now()->subYears(2), now()->addYears(2)] as $date) {
             $deliveryId = DB::table('entregas')->insertGetId([
+                'sede_id' => session('active_sede_id'),
                 'paciente_rut' => $patientRut,
                 'usuario_rut' => auth()->id(),
                 'fecha_hora' => $date,
@@ -4853,6 +5860,7 @@ class FarmaciaFlowsTest extends TestCase
             ->assertSeeInOrder([
                 'id="entregas-dispensaciones"',
                 'for="buscar-entrega"',
+                'for="sede-entrega"',
                 'for="desde"',
                 'for="hasta"',
             ], false)
@@ -4893,6 +5901,7 @@ class FarmaciaFlowsTest extends TestCase
 
         foreach ($deliveries as [$patientRut, $productId, $deliveryDate]) {
             $deliveryId = DB::table('entregas')->insertGetId([
+                'sede_id' => session('active_sede_id'),
                 'paciente_rut' => $patientRut,
                 'usuario_rut' => auth()->id(),
                 'fecha_hora' => $deliveryDate.' 12:00:00',
@@ -5023,11 +6032,13 @@ class FarmaciaFlowsTest extends TestCase
         $locationId = DB::table('ubicaciones')->where('tipo', 'BODEGA')->value('ubicacion_id');
         foreach (['SALIDA', 'RECEPCION'] as $type) {
             DB::table('movimientos_inventario')->insert([
+                'sede_id' => session('active_sede_id'),
                 'lote_id' => $lotId,
                 'ubicacion_id' => $locationId,
                 'tipo_movimiento' => $type,
                 'cantidad' => 1,
                 'usuario_rut' => auth()->id(),
+                'fecha_hora' => now()->toDateTimeString(),
                 'observacion' => 'Movimiento filtro especializado',
             ]);
         }
@@ -5035,6 +6046,8 @@ class FarmaciaFlowsTest extends TestCase
         $this->get(route('reports.movements', [
             'buscar_movimiento' => 'filtro especializado',
             'tipo_movimiento' => 'SALIDA',
+            'desde' => today()->toDateString(),
+            'hasta' => today()->toDateString(),
         ]))
             ->assertOk()
             ->assertDontSee('Filtrar período')
@@ -5047,8 +6060,8 @@ class FarmaciaFlowsTest extends TestCase
             ], false)
             ->assertSee('Paracetamol 500 mg')
             ->assertSee('SALIDA')
-            ->assertViewHas('movements',  fn ($movements) => $movements->getCollection()
-                ->every( fn ($movement) => $movement->tipo_movimiento === 'SALIDA'));
+            ->assertViewHas('movements', fn ($movements) => $movements->total() === 1
+                && $movements->getCollection()->every(fn ($movement) => $movement->tipo_movimiento === 'SALIDA'));
     }
 
     public function test_low_stock_automatically_creates_one_replenishment_request_for_the_deficit(): void
@@ -5176,7 +6189,7 @@ class FarmaciaFlowsTest extends TestCase
             'cantidad_solicitada' => 5,
         ]);
 
-        $this->post(route('inventory.receive'), [
+        $this->receiveViaInventoryService([
             'producto_id' => $productId,
             'ubicacion_id' => $locationId,
             'numero_lote' => 'AUTO-REPLENISHMENT-NEW-LOT',
@@ -5184,7 +6197,7 @@ class FarmaciaFlowsTest extends TestCase
             'cantidad' => 4,
             'origen' => 'Recepción de reposición',
             'documento_recepcion' => 'AUTO-REPLENISHMENT-RECEIPT',
-        ])->assertRedirect(route('inventory.index'));
+        ]);
 
         $this->assertDatabaseMissing('inventario', ['lote_id' => $lotId]);
         $this->assertDatabaseHas('kardex_inventario', [
@@ -5702,6 +6715,7 @@ class FarmaciaFlowsTest extends TestCase
             'descripcion' => 'Tratamiento para filtro de fechas',
             'fecha_inicio' => now()->subDays(10)->toDateString(),
             'activo' => true,
+            'sede_id' => DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id'),
         ]);
 
         foreach ([
@@ -5715,6 +6729,7 @@ class FarmaciaFlowsTest extends TestCase
                 'periodo' => $label,
                 'usuario_prepara_rut' => auth()->id(),
                 'estado' => 'PREPARANDO',
+                'sede_id' => DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id'),
             ]);
         }
 
@@ -5733,12 +6748,42 @@ class FarmaciaFlowsTest extends TestCase
         $productId = DB::table('productos')->where('numero_serie', 'MED-001')->value('producto_id');
         $locationId = DB::table('ubicaciones')->where('tipo', 'CARRO_UNIDOSIS')->value('ubicacion_id');
         $cartId = DB::table('carros')->where('tipo_carro', 'UNIDOSIS')->value('carro_id');
-        $treatmentId = DB::table('tratamientos')->insertGetId([
+        $professionalId = DB::table('personal_salud')->value('rut');
+        $this->post(route('treatments.store'), [
             'paciente_rut' => $patientId,
-            'descripcion' => 'Tratamiento de prueba',
+            'nombre' => 'Plan Unidosis de prueba',
+            'tipo_tratamiento' => 'FARMACOLOGICO',
+            'objetivo' => 'Preparación según receta vigente.',
             'fecha_inicio' => now()->toDateString(),
-            'activo' => true,
-        ]);
+            'medicamentos' => [[
+                'producto_id' => $productId,
+                'unidades_por_toma' => 1,
+                'frecuencia' => 'Cada 24 horas',
+                'horario' => '08:00',
+            ]],
+        ])->assertRedirect(route('treatments.index'));
+        $treatmentId = DB::table('tratamientos')->where('nombre', 'Plan Unidosis de prueba')->value('tratamiento_id');
+
+        $this->post($this->recipeStoreUrl($patientId), [
+            'paciente_rut' => $patientId,
+            'profesional_rut' => $professionalId,
+            'tratamiento_id' => $treatmentId,
+            'numero_receta' => 'REC-UNI-TEST-001',
+            'fecha_emision' => now()->toDateString(),
+            'fecha_vencimiento' => now()->addMonths(3)->toDateString(),
+            'tipo_receta' => 'ESTANDAR',
+            'detalles' => [[
+                'producto_id' => $productId,
+                'cantidad_indicada' => 3,
+                'unidades_por_toma' => 1,
+                'duracion_dias' => 3,
+                'frecuencia' => 'Cada 24 horas',
+                'horario' => '08:00',
+            ]],
+        ])->assertRedirect(route('recipes.index'));
+        $recipeId = DB::table('recetas')->where('numero_receta', 'REC-UNI-TEST-001')->value('receta_id');
+        $recipeDetailId = DB::table('receta_detalle')->where('receta_id', $recipeId)->value('receta_detalle_id');
+
         $firstLotId = DB::table('lotes')->insertGetId([
             'producto_id' => $productId,
             'numero_lote' => 'UNI-FEFO-01',
@@ -5755,44 +6800,78 @@ class FarmaciaFlowsTest extends TestCase
             'cantidad' => 4,
         ]);
 
-        $this->getJson(route('carts.unidosis.products.search', ['q' => 'Paracetamol']))
+        $this->get(route('carts.unidosis.create'))
             ->assertOk()
-            ->assertJsonFragment(['producto_id' => $productId]);
+            ->assertSee('REC-UNI-TEST-001')
+            ->assertSee('Paracetamol')
+            ->assertDontSee('data-product-search-url', false);
 
         $this->post(route('carts.unidosis.prepare'), [
             'tratamiento_id' => $treatmentId,
+            'receta_id' => $recipeId,
             'fecha_preparacion' => now()->toDateString(),
             'periodo' => 'MANANA',
             'detalles' => [[
-                'producto_id' => $productId,
+                'incluir' => '1',
+                'receta_detalle_id' => $recipeDetailId,
                 'cantidad' => 2,
-                'horario' => '08:00',
             ]],
         ])->assertRedirect(route('carts.unidosis.index'));
 
         $preparationId = DB::table('preparaciones_unidosis')->value('preparacion_id');
         $this->assertDatabaseHas('preparacion_unidosis_detalle', ['preparacion_id' => $preparationId, 'lote_id' => $firstLotId, 'cantidad' => 1]);
         $this->assertDatabaseHas('rotulos_unidosis', ['identificador' => 'UNI-'.$preparationId.'-1']);
+        $preparationPage = $this->get(route('carts.unidosis.index'))->assertOk();
+        $this->assertSame(1, preg_match('/data-print-unidosis-url="([^"]+)"/', $preparationPage->getContent(), $printUrlMatch));
+        $printUrl = html_entity_decode($printUrlMatch[1], ENT_QUOTES | ENT_HTML5);
+        $this->get($printUrl)
+            ->assertOk()
+            ->assertSee('Etiquetas de preparación Unidosis')
+            ->assertSee('PACIENTE')
+            ->assertSee('RUT: 12.345.678-5')
+            ->assertSee('Paracetamol')
+            ->assertSee('MEDICAMENTO PREPARADO')
+            ->assertSee('dispensed-label-sheet')
+            ->assertSee('dispensed-label')
+            ->assertSee('UNI-'.$preparationId.'-1')
+            ->assertSee('print-unidosis');
         $labelContent = DB::table('rotulos_unidosis')
             ->where('preparacion_detalle_id', DB::table('preparacion_unidosis_detalle')->where('preparacion_id', $preparationId)->value('preparacion_detalle_id'))
             ->value('contenido_generado');
-        $this->assertStringNotContainsString('Dosis:', $labelContent);
+        $this->assertStringContainsString('Dosis:', $labelContent);
         $this->assertStringContainsString('Horario: 08:00', $labelContent);
         $this->assertDatabaseHas('inventario', ['lote_id' => $firstLotId, 'cantidad' => 0]);
 
+        $patientPublicId = DB::table('pacientes')->where('rut', $patientId)->value('public_id');
+        $dispensationUrl = $this->signedRecordUrl(
+            'dispensations.store',
+            'pacientes',
+            'patientPublicId',
+            $patientPublicId
+        );
+        $this->from(route('dispensations.index'))->post($dispensationUrl, [
+            'paciente_rut' => $patientId,
+            'receta_id' => $recipeId,
+            'detalles' => [['producto_id' => $productId, 'cantidad' => 2]],
+        ])->assertRedirect(route('dispensations.index'))
+            ->assertSessionHasErrors('detalles.0.cantidad');
+        $this->assertDatabaseCount('entregas', 0);
+
         $this->from(route('carts.unidosis.create'))->post(route('carts.unidosis.prepare'), [
             'tratamiento_id' => $treatmentId,
+            'receta_id' => $recipeId,
             'fecha_preparacion' => now()->toDateString(),
             'periodo' => 'TARDE',
             'detalles' => [[
-                'producto_id' => $productId,
-                'cantidad' => 1,
-                'horario' => '8:00 PM',
+                'incluir' => '1',
+                'receta_detalle_id' => $recipeDetailId,
+                'cantidad' => 2,
             ]],
         ])->assertRedirect(route('carts.unidosis.create'))
-            ->assertSessionHasErrors('detalles.0.horario');
+            ->assertSessionHasErrors('detalles.0.cantidad');
 
         $pharmacistId = '103333333';
+        $siteId = DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
         DB::table('usuarios')->insert([
             'rut' => $pharmacistId,
             'nombre' => 'Química',
@@ -5800,11 +6879,19 @@ class FarmaciaFlowsTest extends TestCase
             'apellidoMaterno' => 'Farmacéutica',
             'password_hash' => bcrypt('UnaClaveSegura!2026'),
             'activo' => true,
+            'sede_id' => $siteId,
         ]);
         $roleId = DB::table('roles')->where('nombre', 'Químico Farmacéutico')->value('rol_id');
         DB::table('usuario_rol')->insert(['usuario_rut' => $pharmacistId, 'rol_id' => $roleId]);
-        $this->actingAs(Usuario::findOrFail($pharmacistId))
-            ->patch(route('carts.unidosis.confirm', $preparationId))
+        $this->actingAs(Usuario::findOrFail($pharmacistId));
+        $preparationPublicId = DB::table('preparaciones_unidosis')->where('preparacion_id', $preparationId)->value('public_id');
+        $confirmationUrl = app(RecordAccessService::class)->signedRoute(
+            'carts.unidosis.confirm',
+            'unidosis',
+            $preparationPublicId,
+            ['preparationPublicId' => $preparationPublicId]
+        );
+        $this->patch($confirmationUrl)
             ->assertRedirect(route('carts.unidosis.index'));
         $this->assertDatabaseHas('preparaciones_unidosis', [
             'preparacion_id' => $preparationId,
@@ -6321,7 +7408,7 @@ class FarmaciaFlowsTest extends TestCase
         $this->assertDatabaseHas('recetas', ['receta_id' => $recipeId, 'estado' => 'UTILIZADA']);
     }
 
-    public function test_long_term_treatment_caps_dispensing_per_calendar_month_and_allows_next_month_refill(): void
+    public function test_prescription_quantity_has_no_monthly_cap_but_cannot_be_exceeded(): void
     {
         $patientRut = '123456785';
         $patientId = (int) $patientRut;
@@ -6329,56 +7416,66 @@ class FarmaciaFlowsTest extends TestCase
         $locationId = DB::table('ubicaciones')->where('tipo', 'VITRINA')->value('ubicacion_id');
         $issuedAt = now();
         $expiresAt = $issuedAt->copy()->addMonths(6);
-        $recipeId = $this->createPrescription($patientId, $productId, 3);
+        $prescribedQuantity = 60;
+        $recipeId = $this->createPrescription($patientId, $productId, $prescribedQuantity);
         DB::table('recetas')->where('receta_id', $recipeId)->update([
             'fecha_vencimiento' => $expiresAt->toDateString(),
         ]);
-        DB::table('tratamientos')->insert([
-            'receta_id' => $recipeId,
+        $treatmentId = DB::table('tratamientos')->insertGetId([
             'paciente_rut' => $patientRut,
-            'descripcion' => 'Tratamiento prolongado de prueba',
+            'descripcion' => 'Control de hipertensión — tratamiento prolongado de prueba',
+            'nombre' => 'Control de hipertensión',
+            'tipo_tratamiento' => 'FARMACOLOGICO',
+            'objetivo' => 'Seguimiento farmacológico.',
             'fecha_inicio' => $issuedAt->toDateString(),
             'fecha_termino' => $expiresAt->toDateString(),
             'activo' => true,
+            'estado' => 'ACTIVO',
+            'sede_id' => DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id'),
         ]);
+        DB::table('recetas')->where('receta_id', $recipeId)->update(['tratamiento_id' => $treatmentId]);
         $this->setProductLocationStock($productId, $locationId, 0, [
-            ['LONG-TERM-MONTHLY', 30, $expiresAt->toDateString(), 'ACTIVO'],
+            ['LONG-TERM-NO-MONTHLY-CAP', $prescribedQuantity, $expiresAt->toDateString(), 'ACTIVO'],
         ]);
+        $patientPublicId = DB::table('pacientes')->where('rut', $patientRut)->value('public_id');
+        $storeUrl = $this->signedRecordUrl('dispensations.store', 'pacientes', 'patientPublicId', $patientPublicId);
 
-        $this->post(route('dispensations.store'), [
+        $this->post($storeUrl, [
             'paciente_rut' => $patientRut,
             'receta_id' => $recipeId,
-            'detalles' => [['producto_id' => $productId, 'cantidad' => 2]],
-        ])->assertRedirectContains(route('dispensations.index'))
-            ->assertRedirectContains('comprobante=');
+            'detalles' => [['producto_id' => $productId, 'cantidad' => 45]],
+        ])->assertRedirect(route('dispensations.index'));
 
-        $options = $this->getJson(route('dispensations.patient-options', ['patientRut' => $patientRut]))
+        $optionsUrl = $this->signedRecordUrl(
+            'api.v1.dispensations.patient-options',
+            'pacientes',
+            'patientPublicId',
+            $patientPublicId
+        );
+        $options = $this->getJson($optionsUrl)
             ->assertOk()
-            ->assertJsonPath('recetas.0.detalles.0.es_tratamiento_prolongado', true);
-        $this->assertEquals(1, $options->json('recetas.0.detalles.0.cantidad_pendiente'));
+            ->assertJsonPath('recetas.0.detalles.0.cantidad_pendiente', 15);
+        $this->assertArrayNotHasKey('es_tratamiento_prolongado', $options->json('recetas.0.detalles.0'));
 
-        $this->from(route('dispensations.index'))->post(route('dispensations.store'), [
+        $this->from(route('dispensations.index'))->post($storeUrl, [
             'paciente_rut' => $patientRut,
             'receta_id' => $recipeId,
-            'detalles' => [['producto_id' => $productId, 'cantidad' => 2]],
+            'detalles' => [['producto_id' => $productId, 'cantidad' => 16]],
         ])->assertRedirect(route('dispensations.index'))
             ->assertSessionHasErrors('detalles.0.cantidad');
         $this->assertSame(1, DB::table('entregas')->where('receta_id', $recipeId)->count());
 
-        $this->travelTo($issuedAt->copy()->addMonthNoOverflow()->startOfMonth()->addDay());
-        $nextMonthOptions = $this->getJson(route('dispensations.patient-options', ['patientRut' => $patientRut]))
-            ->assertOk()
-            ->assertJsonPath('recetas.0.detalles.0.es_tratamiento_prolongado', true);
-        $this->assertEquals(3, $nextMonthOptions->json('recetas.0.detalles.0.cantidad_pendiente'));
-
-        $this->post(route('dispensations.store'), [
+        $this->post($storeUrl, [
             'paciente_rut' => $patientRut,
             'receta_id' => $recipeId,
-            'detalles' => [['producto_id' => $productId, 'cantidad' => 3]],
-        ])->assertRedirectContains(route('dispensations.index'))
-            ->assertRedirectContains('comprobante=');
+            'detalles' => [['producto_id' => $productId, 'cantidad' => 15]],
+        ])->assertRedirect(route('dispensations.index'));
         $this->assertSame(2, DB::table('entregas')->where('receta_id', $recipeId)->count());
-        $this->assertDatabaseHas('recetas', ['receta_id' => $recipeId, 'estado' => 'VIGENTE']);
+        $this->assertSame($prescribedQuantity, (int) DB::table('entrega_detalle')
+            ->join('entregas', 'entregas.entrega_id', '=', 'entrega_detalle.entrega_id')
+            ->where('entregas.receta_id', $recipeId)
+            ->where('entregas.estado', 'CONFIRMADA')
+            ->sum('entrega_detalle.cantidad'));
     }
 
     public function test_expired_prescriptions_are_hidden_and_cannot_be_dispensed(): void
@@ -6581,6 +7678,105 @@ class FarmaciaFlowsTest extends TestCase
     }
 
     // Impide que el servicio registre un traspaso entre una ubicación y sí misma.
+    public function test_inventory_operation_forms_load_lots_for_the_selected_product_only(): void
+    {
+        $inventory = DB::table('inventario')
+            ->join('lotes', 'lotes.lote_id', '=', 'inventario.lote_id')
+            ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
+            ->where('productos.activo', true)
+            ->where('lotes.estado', 'ACTIVO')
+            ->where('lotes.fecha_vencimiento', '>=', today()->toDateString())
+            ->where('inventario.cantidad', '>', 0)
+            ->orderBy('productos.producto_id')
+            ->first(['productos.producto_id', 'lotes.lote_id', 'lotes.numero_lote']);
+        $this->assertNotNull($inventory);
+
+        $this->get(route('inventory.transfer.form'))
+            ->assertOk()
+            ->assertSee('data-options-url="'.route('inventory.transfer.options').'"', false)
+            ->assertDontSee($inventory->numero_lote);
+        $this->getJson(route('inventory.transfer.options', ['producto_id' => $inventory->producto_id]))
+            ->assertOk()
+            ->assertJsonFragment(['lote_id' => $inventory->lote_id, 'numero_lote' => $inventory->numero_lote]);
+
+        $this->get(route('inventory.adjust.form'))
+            ->assertOk()
+            ->assertSee('data-options-url="'.route('inventory.adjust.options').'"', false)
+            ->assertDontSee($inventory->numero_lote);
+        $this->getJson(route('inventory.adjust.options', ['producto_id' => $inventory->producto_id]))
+            ->assertOk()
+            ->assertJsonFragment(['lote_id' => $inventory->lote_id, 'numero_lote' => $inventory->numero_lote]);
+
+        $this->getJson(route('api.v1.inventory.options'))
+            ->assertOk()
+            ->assertJsonCount(0, 'productos')
+            ->assertJsonCount(0, 'lotes');
+        $this->getJson(route('api.v1.inventory.options', ['producto_id' => $inventory->producto_id]))
+            ->assertOk()
+            ->assertJsonCount(1, 'productos')
+            ->assertJsonFragment(['lote_id' => $inventory->lote_id, 'numero_lote' => $inventory->numero_lote]);
+    }
+
+    public function test_multi_line_transfer_rolls_back_every_line_when_one_line_fails(): void
+    {
+        $source = DB::table('inventario')
+            ->join('lotes', 'lotes.lote_id', '=', 'inventario.lote_id')
+            ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
+            ->where('productos.activo', true)
+            ->where('lotes.estado', 'ACTIVO')
+            ->where('lotes.fecha_vencimiento', '>=', today()->toDateString())
+            ->where('inventario.cantidad', '>', 0)
+            ->orderBy('inventario.inventario_id')
+            ->first([
+                'inventario.lote_id',
+                'inventario.ubicacion_id as origen_id',
+                'inventario.cantidad',
+                'lotes.producto_id',
+            ]);
+        $this->assertNotNull($source);
+        $destinationId = DB::table('ubicaciones')->where('ubicacion_id', '!=', $source->origen_id)->value('ubicacion_id');
+        $initialSourceStock = (float) $source->cantidad;
+        $initialDestinationStock = (float) (DB::table('inventario')
+            ->where('lote_id', $source->lote_id)
+            ->where('ubicacion_id', $destinationId)
+            ->value('cantidad') ?? 0);
+        $initialTransferCount = DB::table('traspasos_inventario')->count();
+
+        try {
+            app(InventoryOperationService::class)->transfer([
+                'detalles' => [
+                    [
+                        'producto_id' => $source->producto_id,
+                        'lote_id' => $source->lote_id,
+                        'origen_id' => $source->origen_id,
+                        'destino_id' => $destinationId,
+                        'cantidad' => 1,
+                    ],
+                    [
+                        'producto_id' => $source->producto_id,
+                        'lote_id' => $source->lote_id,
+                        'origen_id' => $source->origen_id,
+                        'destino_id' => $destinationId,
+                        'cantidad' => $initialSourceStock,
+                    ],
+                ],
+            ], (string) Auth::id());
+            $this->fail('Se esperaba que la segunda línea fuera rechazada por stock insuficiente.');
+        } catch (ValidationException) {
+            // La segunda línea falla y debe revertir el movimiento de la primera.
+        }
+
+        $this->assertSame($initialSourceStock, (float) DB::table('inventario')
+            ->where('lote_id', $source->lote_id)
+            ->where('ubicacion_id', $source->origen_id)
+            ->value('cantidad'));
+        $this->assertSame($initialDestinationStock, (float) (DB::table('inventario')
+            ->where('lote_id', $source->lote_id)
+            ->where('ubicacion_id', $destinationId)
+            ->value('cantidad') ?? 0));
+        $this->assertSame($initialTransferCount, DB::table('traspasos_inventario')->count());
+    }
+
     public function test_inventory_operation_service_rejects_self_transfers(): void
     {
         $lotId = DB::table('lotes')->where('numero_lote', 'L250821')->value('lote_id');
@@ -6632,6 +7828,7 @@ class FarmaciaFlowsTest extends TestCase
             'fecha_vencimiento' => now()->addMonth()->toDateString(),
             'tipo_receta' => 'ESTANDAR',
             'estado' => 'VIGENTE',
+            'sede_id' => DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id'),
         ]);
         DB::table('receta_detalle')->insert([
             'receta_id' => $prescriptionId,
@@ -6677,5 +7874,108 @@ class FarmaciaFlowsTest extends TestCase
         }
 
         return $createdLotIds;
+    }
+
+    private function signedRecordUrl(string $routeName, string $section, string $parameter, string $publicId): string
+    {
+        $request = request();
+        $request->setUserResolver(static fn () => auth()->user());
+        $request->setLaravelSession(app('session.store'));
+
+        return app(RecordAccessService::class)->signedRoute(
+            $routeName,
+            $section,
+            $publicId,
+            [$parameter => $publicId],
+            $request
+        );
+    }
+
+    public function test_alert_history_filters_and_csv_export_use_the_same_results_and_columns(): void
+    {
+        $product = DB::table('productos')->where('numero_serie', 'MED-002')->firstOrFail();
+        $sedeId = DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
+        $lotId = DB::table('lotes')->insertGetId([
+            'producto_id' => $product->producto_id,
+            'numero_lote' => 'ALERT-HISTORY-CSV-LOT',
+            'fecha_vencimiento' => today()->addYear()->toDateString(),
+            'estado' => 'ACTIVO',
+        ]);
+        $targetDate = today()->subDays(2)->setTime(10, 15, 0);
+        $targetAlertId = DB::table('alertas')->insertGetId([
+            'tipo_alerta' => 'STOCK_CRITICO',
+            'producto_id' => $product->producto_id,
+            'lote_id' => $lotId,
+            'responsable_rut' => Auth::id(),
+            'sede_id' => $sedeId,
+            'mensaje' => 'Alerta del historial filtrado.',
+            'fecha_generacion' => $targetDate,
+            'atendida' => false,
+        ]);
+        DB::table('historial_alertas')->insert([
+            'alerta_id' => $targetAlertId,
+            'usuario_rut' => Auth::id(),
+            'tipo_evento' => 'SEGUIMIENTO',
+            'estado_anterior' => 'ACTIVA',
+            'estado_nuevo' => 'EN_SEGUIMIENTO',
+            'responsable_anterior_rut' => Auth::id(),
+            'responsable_nuevo_rut' => Auth::id(),
+            'descripcion' => '=HYPERLINK("https://example.invalid")',
+            'created_at' => $targetDate,
+        ]);
+
+        $otherAlertId = DB::table('alertas')->insertGetId([
+            'tipo_alerta' => 'STOCK_BAJO',
+            'sede_id' => $sedeId,
+            'mensaje' => 'Alerta fuera del filtro.',
+            'fecha_generacion' => now(),
+            'atendida' => false,
+        ]);
+        DB::table('historial_alertas')->insert([
+            'alerta_id' => $otherAlertId,
+            'usuario_rut' => Auth::id(),
+            'tipo_evento' => 'SEGUIMIENTO',
+            'descripcion' => 'Otro evento que no debe exportarse.',
+            'created_at' => now(),
+        ]);
+
+        $filters = [
+            'fecha' => $targetDate->toDateString(),
+            'producto_id' => $product->producto_id,
+            'lote_id' => $lotId,
+            'realizada_por' => Auth::id(),
+        ];
+
+        $this->get(route('alerts.history', $filters))
+            ->assertOk()
+            ->assertSee('Producto')
+            ->assertSee('Lote')
+            ->assertSee('Realizada por')
+            ->assertSee('ALERT-HISTORY-CSV-LOT')
+            ->assertSee('HYPERLINK')
+            ->assertDontSee('Otro evento que no debe exportarse.');
+
+        $export = $this->get(route('alerts.history.export', $filters))
+            ->assertDownload('historial-alertas.csv');
+        $content = $export->streamedContent();
+        $headerLine = explode("\n", $content, 2)[0] ?? '';
+        $headers = str_getcsv(rtrim(ltrim($headerLine, "\xEF\xBB\xBF"), "\r"), ';');
+        $this->assertSame([
+            'FECHA Y HORA',
+            'ALERTA',
+            'ACCIÓN',
+            'REALIZADA POR',
+            'CAMBIO DE RESPONSABLE',
+            'RESPONSABLE ACTUAL',
+            'DETALLE / ESTADO',
+        ], $headers);
+
+        foreach ([
+            'ALERT-HISTORY-CSV-LOT',
+            "'=HYPERLINK",
+        ] as $expected) {
+            $this->assertStringContainsString($expected, $content);
+        }
+        $this->assertStringNotContainsString('Otro evento que no debe exportarse.', $content);
     }
 }

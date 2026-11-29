@@ -3,11 +3,12 @@
 namespace App\Services\Inventory\Catalog;
 
 use Illuminate\Support\Facades\DB;
+use App\Services\Sedes\SedeContext;
 use Illuminate\Validation\ValidationException;
 
 class ProductCatalogDataService
 {
-    public function __construct() {}
+    public function __construct(private readonly SedeContext $sedeContext) {}
 
     public function normalizeProductData(array $data, ?int $productId = null): array
     {
@@ -16,7 +17,7 @@ class ProductCatalogDataService
             ?? ($data['es_medicamento']
                 ? ($data['contenido_envase_unidad_id'] ?? null)
                 : ($productId
-                    ? DB::table('productos')->where('producto_id', $productId)->value('unidad_base_inventario_id')
+                    ? $this->sedeContext->scope(DB::table('productos'))->where('producto_id', $productId)->value('unidad_base_inventario_id')
                     : DB::table('unidades_medida')->where('codigo', 'unidad')->value('unidad_medida_id')));
 
         if (! $data['unidad_base_inventario_id']) {
@@ -30,7 +31,7 @@ class ProductCatalogDataService
             ?? ($productId === null
                 ? []
                 : $this->decodeCommercialPresentations(
-                    DB::table('productos')->where('producto_id', $productId)->value('presentaciones_comerciales')
+                    $this->sedeContext->scope(DB::table('productos'))->where('producto_id', $productId)->value('presentaciones_comerciales')
                 ));
         $data['presentaciones_comerciales'] = array_values(array_map(
             fn (string $name) => trim(preg_replace('/\s+/u', ' ', $name) ?? $name),

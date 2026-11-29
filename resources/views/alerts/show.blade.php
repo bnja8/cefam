@@ -68,7 +68,7 @@
                 @if ($canManageAlertActions || ($alert->producto_id && $canManageReplenishment && ! $isExpiry))
                     <div class="alert-detail-actions">
                         @if ($canManageAlertActions)
-                            <form action="{{ route('alerts.assign', $alert->alerta_id) }}" method="post" class="alert-action-form">
+                            <form action="{{ $assignUrl }}" method="post" class="alert-action-form">
                                 @csrf @method('patch')
                                 <label for="responsable-alerta">Asignar responsable</label>
                                 <select class="form-control" id="responsable-alerta" name="responsable_rut" required>
@@ -82,13 +82,13 @@
                             </form>
 
                             @if (! $alert->reconocida_en)
-                                <form action="{{ route('alerts.acknowledge', $alert->alerta_id) }}" method="post">
+                                <form action="{{ $acknowledgeUrl }}" method="post">
                                     @csrf @method('patch')
                                     <button class="btn btn-outline btn-small" type="submit"><i class="fa-solid fa-eye"></i> Reconocer</button>
                                 </form>
                             @endif
 
-                            <form action="{{ route('alerts.follow', $alert->alerta_id) }}" method="post" class="alert-action-form">
+                            <form action="{{ $followUrl }}" method="post" class="alert-action-form">
                                 @csrf
                                 <label for="observacion-alerta">Registrar seguimiento</label>
                                 <input class="form-control" id="observacion-alerta" name="observacion" maxlength="1000" placeholder="Acción u observación" required>
@@ -97,7 +97,7 @@
                         @endif
 
                         @if ($alert->producto_id && $canManageReplenishment && ! $isExpiry)
-                            <form action="{{ route('alerts.replenish', $alert->alerta_id) }}" method="post">
+                            <form action="{{ $replenishUrl }}" method="post">
                                 @csrf
                                 <button class="btn btn-primary btn-small" type="submit"><i class="fa-solid fa-truck-ramp-box"></i> Gestión de reposición</button>
                             </form>
@@ -111,11 +111,11 @@
                     @endif
                     @if ($isExpiry)
                         @if ($alert->tipo_alerta === 'VENCIDO' && (string) $alert->responsable_rut === (string) Auth::id())
-                            <a class="btn btn-primary btn-small" href="{{ route('alerts.expiry-withdrawal', $alert->alerta_id) }}"><i class="fa-solid fa-scale-balanced"></i> Solicitar retiro por vencimiento</a>
+                            <a class="btn btn-primary btn-small" href="{{ $expiryWithdrawalUrl }}"><i class="fa-solid fa-scale-balanced"></i> Solicitar retiro por vencimiento</a>
                         @endif
                     @endif
                     @if ($alert->producto_id)
-                        <a class="btn btn-outline btn-small" href="{{ route('products.stock', $alert->producto_id) }}"><i class="fa-solid fa-boxes-stacked"></i> Consultar lote en Inventario</a>
+                        <a class="btn btn-outline btn-small" href="{{ $productStockUrl }}"><i class="fa-solid fa-boxes-stacked"></i> Consultar lote en Inventario</a>
                     @endif
                 </div>
             </div>

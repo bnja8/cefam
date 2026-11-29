@@ -2,8 +2,8 @@
 @section('content')
     <x-page-header title="Roles y permisos" description="Consulta los roles, revisa sus permisos y administra su estado.">
         <x-slot:actions>
-            <a class="btn btn-outline" href="{{ route('users.index') }}">Volver a Administración</a>
-            <a class="btn btn-primary" href="{{ route('roles.create') }}"><i class="fa-solid fa-user-shield" aria-hidden="true"></i> Registrar rol</a>
+            <a class="btn btn-outline" href="{{ $usersIndexUrl }}">Volver a Administración</a>
+            <a class="btn btn-primary" href="{{ $roleCreateUrl }}"><i class="fa-solid fa-user-shield" aria-hidden="true"></i> Registrar rol</a>
         </x-slot:actions>
     </x-page-header>
 
@@ -29,17 +29,21 @@
                         @endif
                     </x-slot:details>
                     <x-slot:actions>
-                        <a class="btn btn-outline btn-small" href="{{ route('roles.permissions.show', $role->rol_id) }}">
-                            <i class="fa-solid fa-key" aria-hidden="true"></i> Ver permisos
-                        </a>
-                        @if ($role->nombre !== 'Administrador')
-                            <form action="{{ route('roles.toggle', $role->rol_id) }}" method="post">
-                                @csrf
-                                @method('patch')
-                                <button class="btn btn-small {{ $role->activo ? 'btn-outline' : 'btn-primary' }}" type="submit">
-                                    {{ $role->activo ? 'Desactivar' : 'Activar' }}
-                                </button>
-                            </form>
+                        @if (isset($role->details_url, $role->toggle_url))
+                            <a class="btn btn-outline btn-small" href="{{ $role->details_url }}">
+                                <i class="fa-solid fa-key" aria-hidden="true"></i> Ver permisos
+                            </a>
+                            @if ($role->can_toggle)
+                                <form action="{{ $role->toggle_url }}" method="post">
+                                    @csrf
+                                    @method('patch')
+                                    <button class="btn btn-small {{ $role->activo ? 'btn-outline' : 'btn-primary' }}" type="submit">
+                                        {{ $role->activo ? 'Desactivar' : 'Activar' }}
+                                    </button>
+                                </form>
+                            @endif
+                        @else
+                            <span class="person-card-unavailable">Acciones no disponibles</span>
                         @endif
                     </x-slot:actions>
                 </x-person-card>

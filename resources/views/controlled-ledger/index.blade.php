@@ -59,7 +59,7 @@
         <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-file-signature text-primary"></i> Registrar ingreso o salida</h2></div>
         <div class="card-body">
             @if ($products->isEmpty() || $lots->isEmpty())
-                <div class="notice notice-info"><i class="fa-solid fa-circle-info"></i><span>No hay productos controlados con lotes vigentes. Registra el producto y recibe el lote mediante Remesas / CENABAST antes de registrar un movimiento.</span></div>
+                <div class="notice notice-info"><i class="fa-solid fa-circle-info"></i><span>No hay productos controlados con lotes vigentes. Registra el producto y recibe el lote mediante Remesas antes de registrar un movimiento.</span></div>
             @else
                 <form action="{{ route('controlled-ledger.store') }}" method="post" class="form-grid">
                     @csrf

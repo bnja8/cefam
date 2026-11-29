@@ -5,12 +5,15 @@ namespace App\Services\Programs;
 use App\Support\People\PersonName;
 use App\Support\People\Rut;
 use Illuminate\Support\Facades\DB;
+use App\Services\Sedes\SedeContext;
 
 class HealthProgramQueryService
 {
+    public function __construct(private readonly SedeContext $sedeContext) {}
+
     public function programs(array $filters): mixed
     {
-        return DB::table('programas_salud')
+        return $this->sedeContext->scope(DB::table('programas_salud'), 'programas_salud.sede_id')
             ->leftJoin('paciente_programa', function ($join) {
                 $join->on('paciente_programa.programa_id', '=', 'programas_salud.programa_id')
                     ->where('paciente_programa.activo', true)
@@ -25,7 +28,7 @@ class HealthProgramQueryService
                     ->where('pacientes.activo', true)
                     ->where('programas_salud.activo', true);
             })
-            ->groupBy('programas_salud.programa_id', 'programas_salud.nombre', 'programas_salud.descripcion', 'programas_salud.activo')
+            ->groupBy('programas_salud.programa_id', 'programas_salud.public_id', 'programas_salud.nombre', 'programas_salud.descripcion', 'programas_salud.activo')
             ->when(($filters['estado_programa'] ?? null) === 'activo', fn ($query) => $query->where('programas_salud.activo', true))
             ->when(($filters['estado_programa'] ?? null) === 'inactivo', fn ($query) => $query->where('programas_salud.activo', false))
             ->when($filters['buscar_programa'] ?? null, function ($query, string $search) {
@@ -33,9 +36,10 @@ class HealthProgramQueryService
                 $query->where(fn ($query) => $query->where('programas_salud.nombre', 'like', $term)
                     ->orWhere('programas_salud.descripcion', 'like', $term));
             })
-            ->orderBy('programas_salud.nombre')
+            ->orderByDesc('programas_salud.programa_id')
             ->paginate(15, [
                 'programas_salud.programa_id',
+                'programas_salud.public_id',
                 'programas_salud.nombre',
                 'programas_salud.descripcion',
                 'programas_salud.activo',
@@ -46,9 +50,9 @@ class HealthProgramQueryService
 
     public function enrollments(array $filters, string $today): mixed
     {
-        return DB::table('paciente_programa')
+        return $this->sedeContext->scope(DB::table('paciente_programa')
             ->join('pacientes', 'pacientes.rut', '=', 'paciente_programa.paciente_rut')
-            ->join('programas_salud', 'programas_salud.programa_id', '=', 'paciente_programa.programa_id')
+            ->join('programas_salud', 'programas_salud.programa_id', '=', 'paciente_programa.programa_id'), 'programas_salud.sede_id')
             ->when($filters['programa_id_afiliacion'] ?? null, fn ($query, $programId) => $query->where('programas_salud.programa_id', $programId))
             ->when($filters['desde_afiliacion'] ?? null, fn ($query, $date) => $query->whereDate('paciente_programa.fecha_inicio', '>=', $date))
             ->when($filters['hasta_afiliacion'] ?? null, fn ($query, $date) => $query->whereDate('paciente_programa.fecha_inicio', '<=', $date))
@@ -90,6 +94,7 @@ class HealthProgramQueryService
                     ->orWhere('pacientes.activo', false)
                     ->orWhere('programas_salud.activo', false)))
             ->orderByDesc('paciente_programa.fecha_inicio')
+            ->orderByDesc('paciente_programa.paciente_programa_id')
             ->paginate(15, [
                 'paciente_programa.paciente_programa_id',
                 'pacientes.rut',
@@ -116,9 +121,9 @@ class HealthProgramQueryService
 
     public function activeEnrollmentCount(string $today): int
     {
-        return DB::table('paciente_programa')
+        return $this->sedeContext->scope(DB::table('programas_salud'), 'programas_salud.sede_id')
+            ->join('paciente_programa', 'paciente_programa.programa_id', '=', 'programas_salud.programa_id')
             ->join('pacientes', 'pacientes.rut', '=', 'paciente_programa.paciente_rut')
-            ->join('programas_salud', 'programas_salud.programa_id', '=', 'paciente_programa.programa_id')
             ->where('paciente_programa.activo', true)
             ->where('pacientes.activo', true)
             ->where('programas_salud.activo', true)

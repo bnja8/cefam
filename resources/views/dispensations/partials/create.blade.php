@@ -2,7 +2,7 @@
     <section class="card" id="registrar-entrega">
         <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-barcode text-primary"></i> Registrar dispensación</h2></div>
         <div class="card-body">
-            <form id="dispensation-form" action="{{ route('dispensations.store') }}" method="post" class="stack-form" data-dispensation-form>
+            <form id="dispensation-form" action="{{ $selectedPatientStoreUrl ?: route('dispensations.index') }}" method="post" class="stack-form" data-dispensation-form>
                 @csrf
                 <input type="hidden" name="transcripcion_manual" value="1">
                 <input type="hidden" name="tratamiento_sos" value="{{ old('tratamiento_sos', '0') ? '1' : '0' }}" data-treatment-sos-mode>
@@ -11,7 +11,8 @@
                         id="patient-search"
                         value-id="paciente_rut"
                         :selected-patient="$selectedPatient"
-                        :options-url="route('dispensations.patient-options', ['patientRut' => '__PATIENT__'])"
+                        :options-url="$selectedPatientOptionsUrl"
+                        :store-url="$selectedPatientStoreUrl"
                         required
                     />
                     <div class="form-group">
@@ -30,6 +31,15 @@
                             <span data-authorized-person-button-label>{{ old('nueva_persona_autorizada') ? 'Cerrar formulario' : 'Registrar persona autorizada' }}</span>
                         </button>
                     </div>
+                    @if (auth()->user()->hasPermission('patients.clinical.view'))
+                        <div class="notice notice-warning form-span" data-patient-allergy-warning role="alert" hidden>
+                            <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+                            <div><strong>Alergias registradas en la ficha</strong><p data-patient-allergy-text></p></div>
+                        </div>
+                        <div class="notice notice-info form-span" data-patient-medication-context hidden>
+                            <div><strong>Antecedentes para cotejar con la receta</strong><p data-patient-medication-text></p></div>
+                        </div>
+                    @endif
                 </div>
                 <section
                     class="dispensation-new-authorized-person"
@@ -148,7 +158,6 @@
                                 name="detalles[{{ $index }}][producto_id]"
                                 :product="$selectedProducts->get((int) ($detail['producto_id'] ?? 0))"
                                 barcode-url="{{ route('products.barcode.lookup') }}"
-                                fefo-url="{{ route('products.api.fefo', 0) }}"
                                 field-class="prescription-field-product"
                                 search-label="Medicamento *"
                                 search-help="Busca el medicamento indicado en la receta y selecciona un resultado."
@@ -179,7 +188,7 @@
                         <strong data-dispensation-product-name></strong>
                         <div class="dispensation-fefo-summary" data-prescription-fefo role="status" aria-live="polite" hidden></div>
                     </header>
-                    <x-product-search id="dispensation-product-template" field-key="producto_id" barcode-url="{{ route('products.barcode.lookup') }}" fefo-url="{{ route('products.api.fefo', 0) }}" field-class="prescription-field-product" search-label="Medicamento *" search-help="Busca el medicamento indicado en la receta y selecciona un resultado." :prescription="true" :show-availability="false" />
+                    <x-product-search id="dispensation-product-template" field-key="producto_id" barcode-url="{{ route('products.barcode.lookup') }}" field-class="prescription-field-product" search-label="Medicamento *" search-help="Busca el medicamento indicado en la receta y selecciona un resultado." :prescription="true" :show-availability="false" />
                     <div class="form-group prescription-field-dose" data-prescription-only><label>Dosis por toma *</label><input class="form-control" data-name="unidades_por_toma" type="number" min="0.01" step="0.01" required data-dose-amount><small>Cantidad administrada en cada toma; la frecuencia indica el intervalo entre dosis.</small><small data-dose-unit></small></div>
                     <div class="form-group prescription-field-duration" data-prescription-only><label>Duración (días) *</label><input class="form-control" data-name="duracion_dias" type="number" min="1" max="365" step="1" required data-treatment-duration></div>
                     <div class="form-group prescription-field-frequency" data-prescription-only><label>Frecuencia *</label><input class="form-control" data-name="frecuencia" maxlength="100" placeholder="Cada 8 horas" required data-prescription-frequency></div>
@@ -218,7 +227,7 @@
     @endif
     @if ($deliveryOrder)
         @php($order = $deliveryOrder['order'])
-        <dialog class="delivery-order-dialog" data-dispensation-result-dialog data-open-on-load="true" aria-labelledby="dispensation-result-title">
+        <dialog class="delivery-order-dialog" data-dispensation-result-dialog data-open-on-load="true" data-print-status-scope aria-labelledby="dispensation-result-title">
             <header class="delivery-order-dialog-header">
                 <span class="delivery-order-dialog-icon" aria-hidden="true"><img src="{{ asset('logo.jpg') }}" alt=""></span>
                 <div>
@@ -262,7 +271,7 @@
                                     <td>{{ \Illuminate\Support\Carbon::parse($detail->fecha_vencimiento)->format('d/m/Y') }}</td>
                                     <td><strong>{{ \App\Support\Formatting\NumberFormat::format($detail->cantidad) }} {{ $detail->unidad_base_codigo }}</strong></td>
                                     <td>
-                                        <button class="btn btn-outline btn-small" type="button" aria-label="Imprimir etiqueta de {{ $detail->producto }}" data-print-label-url="{{ route('delivery-orders.label', [$order->orden_entrega_id, $detail->entrega_detalle_id]) }}">
+                                        <button class="btn btn-outline btn-small" type="button" aria-label="Imprimir etiqueta de {{ $detail->producto }}" data-print-label-url="{{ app(\App\Services\Records\RecordAccessService::class)->signedRoute('delivery-orders.label', 'entregas', $order->public_id, ['orderPublicId' => $order->public_id, 'detailPublicId' => $detail->public_id]) }}">
                                             <i class="fa-solid fa-print" aria-hidden="true"></i> Imprimir etiqueta
                                         </button>
                                     </td>
@@ -275,8 +284,8 @@
                 <footer class="delivery-order-dialog-footer">
                     <span>Dispensación confirmada por <strong>{{ $order->responsable }}</strong></span>
                     <div class="delivery-order-dialog-actions">
-                        <button class="btn btn-outline" type="button" data-print-label-url="{{ route('delivery-orders.labels', $order->orden_entrega_id) }}"><i class="fa-solid fa-print" aria-hidden="true"></i> Imprimir etiquetas</button>
-                        <button class="btn btn-outline" type="button" data-print-order-url="{{ route('delivery-orders.receipt', $order->orden_entrega_id) }}"><i class="fa-solid fa-print" aria-hidden="true"></i> Imprimir Orden</button>
+                        <button class="btn btn-outline" type="button" data-print-label-url="{{ app(\App\Services\Records\RecordAccessService::class)->signedRoute('delivery-orders.labels', 'entregas', $order->public_id, ['orderPublicId' => $order->public_id]) }}"><i class="fa-solid fa-print" aria-hidden="true"></i> Imprimir etiquetas</button>
+                        <button class="btn btn-outline" type="button" data-print-order-url="{{ app(\App\Services\Records\RecordAccessService::class)->signedRoute('delivery-orders.receipt', 'entregas', $order->public_id, ['orderPublicId' => $order->public_id]) }}"><i class="fa-solid fa-print" aria-hidden="true"></i> Imprimir Orden</button>
                         <form method="dialog"><button class="btn btn-primary" type="submit">Finalizar y Nueva Atención</button></form>
                     </div>
                 </footer>

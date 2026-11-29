@@ -52,7 +52,9 @@ return new class extends Migration
     {
         $existingTables = array_values(array_filter(
             self::TABLES,
-            static fn (string $table): bool => Schema::hasTable($table)
+            fn (string $table): bool => Schema::hasTable($table)
+                // This legacy table was renamed by a later migration.
+                || ($table === 'profesionales_salud' && Schema::hasTable('personal_salud'))
         ));
         if (count($existingTables) === count(self::TABLES)) {
             return;
@@ -66,7 +68,8 @@ return new class extends Migration
 
         if (! Schema::hasTable('farmacia_migration_ownership')) {
             Schema::create('farmacia_migration_ownership', function (Blueprint $table): void {
-                $table->string('migration')->primary();
+                // 191 UTF-8 characters keep this primary key within older MySQL index limits.
+                $table->string('migration', 191)->primary();
             });
         }
         if (! $ownsSchema) {

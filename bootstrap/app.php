@@ -1,48 +1,88 @@
 <?php
+
 // Configura el inicio de la aplicación.
 
-
+use App\Http\Middleware\AuthorizeRoutePermission;
+use App\Http\Middleware\NormalizeRutInput;
+use App\Http\Middleware\ValidateRecordContext;
+use App\Http\Middleware\ValidateSiteScopeContext;
+use App\Services\Authentication\LoginAttemptCooldown;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Request;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
         web: __DIR__.'/../routes/web.php',
         api: [
-            __DIR__.'/../routes/api/Auth/auth.php',
-            __DIR__.'/../routes/api/Alerts/alerts.php',
-            __DIR__.'/../routes/api/AuthorizedPeople/authorized-people.php',
-            __DIR__.'/../routes/api/Carts/carts.php',
-            __DIR__.'/../routes/api/ControlledLedger/controlled-ledger.php',
-            __DIR__.'/../routes/api/Dashboard/dashboard.php',
-            __DIR__.'/../routes/api/DeliveryOrders/delivery-orders.php',
-            __DIR__.'/../routes/api/Dispensations/dispensations.php',
-            __DIR__.'/../routes/api/Inventory/inventory.php',
-            __DIR__.'/../routes/api/Modules/users.php',
-            __DIR__.'/../routes/api/Notifications/notifications.php',
-            __DIR__.'/../routes/api/Patients/patients.php',
-            __DIR__.'/../routes/api/Prescriptions/prescriptions.php',
-            __DIR__.'/../routes/api/Professionals/professionals.php',
-            __DIR__.'/../routes/api/Programs/programs.php',
-            __DIR__.'/../routes/api/Reports/reports.php',
-            __DIR__.'/../routes/api/Search/search.php',
-            __DIR__.'/../routes/api/Supplies/supplies.php',
+            __DIR__.'/../routes/Auth/auth.php',
+            __DIR__.'/../routes/Alerts/alerts.php',
+            __DIR__.'/../routes/AuthorizedPeople/authorized-people.php',
+            __DIR__.'/../routes/Carts/carts.php',
+            __DIR__.'/../routes/ControlledLedger/controlled-ledger.php',
+            __DIR__.'/../routes/Dashboard/dashboard.php',
+            __DIR__.'/../routes/DeliveryOrders/delivery-orders.php',
+            __DIR__.'/../routes/Dispensations/dispensations.php',
+            __DIR__.'/../routes/Inventory/inventory.php',
+            __DIR__.'/../routes/Modules/users.php',
+            __DIR__.'/../routes/Notifications/notifications.php',
+            __DIR__.'/../routes/Patients/patients.php',
+            __DIR__.'/../routes/Prescriptions/prescriptions.php',
+            __DIR__.'/../routes/Professionals/professionals.php',
+            __DIR__.'/../routes/Programs/programs.php',
+            __DIR__.'/../routes/Reports/reports.php',
+            __DIR__.'/../routes/Search/search.php',
+            __DIR__.'/../routes/Supplies/supplies.php',
         ],
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
     )
-    ->withMiddleware(/* Callback que completa un paso de la operación actual. */ function (Middleware $middleware) {
+    ->withMiddleware(function (Middleware $middleware) {
         $middleware->redirectGuestsTo('/login');
-        $middleware->web(append: [\App\Http\Middleware\AuthorizeRoutePermission::class]);
+        // En web, normaliza el RUT antes de autorizar; la bitácora registra las acciones que ya pasaron el control de permisos.
+        $middleware->web(append: [
+            NormalizeRutInput::class,
+            AuthorizeRoutePermission::class,
+        ]);
+        $middleware->api(append: [
+            NormalizeRutInput::class,
+        ]);
+        $middleware->alias([
+            'record.context' => ValidateRecordContext::class,
+            'record.site-scope' => ValidateSiteScopeContext::class,
+        ]);
         $middleware->trustProxies(
-            headers: \Illuminate\Http\Request::HEADER_X_FORWARDED_FOR,
+            headers: Request::HEADER_X_FORWARDED_AWS_ELB,
         );
     })
-    ->withExceptions(/* Callback que completa un paso de la operación actual. */ function (Exceptions $exceptions) {
+    ->withExceptions(function (Exceptions $exceptions) {
+        // Las rutas API responden en JSON aunque el cliente no envíe Accept; las credenciales no se conservan al redirigir formularios web con errores.
         $exceptions->dontFlash(['autorizador_rut', 'autorizador_password']);
+        $exceptions->render(function (ThrottleRequestsException $exception, Request $request) {
+            if (! $request->routeIs('login.store', 'api.v1.login')) {
+                return null;
+            }
+
+            // Convert the framework's raw login 429 into the same server-timed wait shown by the login form.
+            $retryAfter = max(1, (int) ($exception->getHeaders()['Retry-After'] ?? 60));
+            app(LoginAttemptCooldown::class)->holdFor($request, $retryAfter);
+
+            if ($request->routeIs('api.v1.login')) {
+                return response()->json([
+                    'message' => 'Espera antes de volver a intentar iniciar sesión.',
+                    'retry_after' => $retryAfter,
+                ], 423);
+            }
+
+            return redirect()->route('login')
+                ->withErrors(['rut' => 'Espera antes de volver a intentar iniciar sesión.'])
+                ->with('login_cooldown_until', now()->addSeconds($retryAfter)->timestamp)
+                ->withInput($request->only('rut'));
+        });
         $exceptions->shouldRenderJsonWhen(
-            static fn (\Illuminate\Http\Request $request, \Throwable $exception): bool => $request->expectsJson()
+            static fn (Request $request, Throwable $exception): bool => $request->expectsJson()
                 || $request->is('api/*'),
         );
     })->create();

@@ -4,9 +4,11 @@ namespace App\Services\Inventory;
 
 use App\Services\Alerts\StockAlertService;
 use App\Services\Audit\AuditLogger;
+use App\Services\Sedes\SedeContext;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class InventoryReceiptService
@@ -15,7 +17,8 @@ class InventoryReceiptService
         private readonly AuditLogger $audit,
         private readonly StockAlertService $alerts,
         private readonly InventoryQuantityConverter $quantityConverter,
-        private readonly InventoryKardexService $kardex
+        private readonly InventoryKardexService $kardex,
+        private readonly SedeContext $sedeContext
     ) {}
 
     public function receive(array $data, string $userRut): void
@@ -34,15 +37,17 @@ class InventoryReceiptService
         $manufacturingDate = $data['fecha_fabricacion'] ?? null;
         $receiptDate = Carbon::parse($data['fecha_recepcion'] ?? now())->toDateTimeString();
 
-        DB::transaction(function () use ($data, $manufacturingDate, $receiptDate, $rejectedQuantity, $userRut): void {
+        $sedeId = $this->sedeContext->writeSedeId();
+        DB::transaction(function () use ($data, $manufacturingDate, $receiptDate, $rejectedQuantity, $userRut, $sedeId): void {
             $productIsActive = DB::table('productos')->where('producto_id', $data['producto_id'])
-                ->where('activo', true)->lockForUpdate()->first(['producto_id']);
+                ->where('activo', true)->where('sede_id', $sedeId)->lockForUpdate()->first(['producto_id']);
             if (! $productIsActive) {
                 throw ValidationException::withMessages(['producto_id' => 'No se puede recibir stock de un producto inactivo.']);
             }
 
             $locationExists = DB::table('ubicaciones')
                 ->where('ubicacion_id', $data['ubicacion_id'])
+                ->where('sede_id', $sedeId)
                 ->exists();
             if (! $locationExists) {
                 throw new ModelNotFoundException('No se encontró la ubicación solicitada.');
@@ -82,6 +87,7 @@ class InventoryReceiptService
                 }
             } else {
                 $lotId = DB::table('lotes')->insertGetId([
+                    'public_id' => (string) Str::uuid(),
                     'producto_id' => $data['producto_id'],
                     'numero_lote' => $data['numero_lote'],
                     'fecha_fabricacion' => $manufacturingDate,
@@ -125,6 +131,7 @@ class InventoryReceiptService
                     'lote_id' => $lotId,
                     'ubicacion_id' => $data['ubicacion_id'],
                     'tipo_movimiento' => 'RECEPCION',
+                    'sede_id' => $sedeId,
                     'cantidad' => $acceptedQuantity,
                     ...$this->quantityConverter->movementSnapshot($quantitySnapshot),
                     'usuario_rut' => $userRut,

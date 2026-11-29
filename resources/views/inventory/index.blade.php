@@ -1,13 +1,17 @@
 @extends('layouts.app')
 @section('content')
-    <x-page-header :title="$screen === 'stock' ? 'Inventario y Existencias' : ($screen === 'catalog' ? 'Catálogo de productos' : ($screen === 'categories' ? 'Categorías de productos' : ($screen === 'category-create' ? 'Nueva categoría' : ($screen === 'product-create' ? 'Agregar producto' : ($screen === 'transfer' ? 'Traspasar existencias' : ($screen === 'adjustments' ? 'Solicitudes de ajustes' : 'Solicitar ajuste'))))))" description="Control de existencias con trazabilidad por lote, ubicación y vencimiento">
+    <x-page-header :title="$screen === 'stock' ? 'Inventario y Existencias' : ($screen === 'catalog' ? 'Catálogo de productos' : ($screen === 'categories' ? 'Categorías de productos' : ($screen === 'category-create' ? 'Nueva categoría' : ($screen === 'product-create' ? 'Agregar producto' : ($screen === 'transfers' ? 'Historial de traspasos' : ($screen === 'transfer' ? 'Traspasar existencias' : ($screen === 'adjustments' ? 'Solicitudes de ajustes' : 'Solicitar ajuste')))))))" description="Control de existencias con trazabilidad por lote, ubicación y vencimiento">
         <x-slot:actions>
             @if ($screen === 'stock')
                 @if ($canViewCategories)<a class="btn btn-outline" href="{{ route('categories.index') }}"><i class="fa-solid fa-tags"></i> Categorías</a>@endif
                 @if ($canViewCategories)<a class="btn btn-outline" href="{{ route('locations.index') }}"><i class="fa-solid fa-location-dot"></i> Ubicaciones</a>@endif
                 @if ($canViewProductCatalog)<a class="btn btn-outline" href="{{ route('inventory.catalog') }}"><i class="fa-solid fa-capsules"></i> Catálogo</a>@endif
-                @if ($canTransferStock)<a class="btn btn-outline" href="{{ route('inventory.transfer.form') }}"><i class="fa-solid fa-right-left"></i> Trasladar stock</a>@endif
+                @if ($canTransferStock)<a class="btn btn-outline" href="{{ route('inventory.transfers.index') }}"><i class="fa-solid fa-right-left"></i> Traspasos</a>@endif
                 @if ($canRequestAdjustments)<a class="btn btn-outline" href="{{ route('inventory.adjustments.index') }}"><i class="fa-solid fa-scale-balanced"></i> Solicitudes de ajuste</a>@endif
+            @elseif ($screen === 'transfers')
+                <a class="btn btn-primary" href="{{ route('inventory.transfer.form') }}"><i class="fa-solid fa-plus"></i> Nuevo traspaso</a>
+            @elseif ($screen === 'transfer')
+                <a class="btn btn-outline" href="{{ route('inventory.transfers.index') }}"><i class="fa-solid fa-list"></i> Ver historial</a>
             @elseif ($screen === 'adjustments')
                 <a class="btn btn-primary" href="{{ route('inventory.adjust.form') }}"><i class="fa-solid fa-plus"></i> Nueva solicitud</a>
             @elseif ($screen === 'adjust')
@@ -36,6 +40,25 @@
                 <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
                 <input class="form-control" id="inventory-search" type="search" value="{{ $filters['buscar'] ?? '' }}" placeholder="Buscar producto o código..." autocomplete="off">
             </label>
+            <div class="inventory-toolbar-filters">
+                <label class="inventory-filter" for="inventory-category-filter">
+                    <span>Categoría</span>
+                    <select class="form-control" id="inventory-category-filter" aria-label="Filtrar existencias por categoría">
+                        <option value="">Todas las categorías</option>
+                        @foreach ($categories as $category)
+                            <option value="{{ $category->categoria_id }}" @selected((string) ($filters['categoria_id'] ?? '') === (string) $category->categoria_id)>{{ $category->nombre }}</option>
+                        @endforeach
+                    </select>
+                </label>
+                <label class="inventory-filter" for="inventory-psychotropic-filter">
+                    <span>Psicotrópico</span>
+                    <select class="form-control" id="inventory-psychotropic-filter" aria-label="Filtrar existencias por control psicotrópico">
+                        <option value="" @selected(empty($filters['psicotropico']))>Todos</option>
+                        <option value="si" @selected(($filters['psicotropico'] ?? '') === 'si')>Sí</option>
+                        <option value="no" @selected(($filters['psicotropico'] ?? '') === 'no')>No</option>
+                    </select>
+                </label>
+            </div>
             <span class="inventory-result-count muted" data-inventory-count>
                 @if ($productStock->total() > 0)
                     Mostrando {{ $productStock->firstItem() }}–{{ $productStock->lastItem() }} de {{ $productStock->total() }} productos
@@ -47,11 +70,12 @@
         <p class="muted inventory-status" data-inventory-status role="status" aria-live="polite"></p>
         <div class="table-responsive">
             <table class="data-table searchable-table inventory-table" data-inventory-api="{{ route('inventory.api.index') }}">
-                <thead><tr><th>PRODUCTO / CÓDIGO INTERNO</th><th>STOCK REGISTRADO</th><th>DISPONIBLE</th><th>VENCIDO</th><th>BLOQUEADO</th><th>PRÓXIMO A VENCER (30 DÍAS)</th><th>LOTES</th><th>ESTADO</th><th>ACCIÓN</th></tr></thead>
+                <thead><tr><th>PRODUCTO / CÓDIGO INTERNO</th><th>CONTROL PSICOTRÓPICO</th><th>STOCK REGISTRADO</th><th>DISPONIBLE</th><th>VENCIDO</th><th>BLOQUEADO</th><th>LOTE CON VENCIMIENTO MÁS PRÓXIMO</th><th>LOTES</th><th>ESTADO</th><th>ACCIÓN</th></tr></thead>
                 <tbody id="inventory-product-rows">
                 @forelse ($productStock as $item)
                     <tr>
-                        <td><a class="text-link" href="{{ route('products.stock', $item->producto_id) }}"><strong>{{ $item->codigo_producto }} · {{ $item->producto }}</strong></a><small class="table-subtitle">{{ $item->cantidad_lotes }} {{ $item->cantidad_lotes === 1 ? 'lote' : 'lotes' }} · Stock contado en {{ $item->unidad_base_codigo ?? 'unidad sin definir' }} · Ver lotes y ubicaciones</small></td>
+                        <td>@if (is_string($item->stock_url))<a class="text-link" href="{{ $item->stock_url }}">@endif<strong>{{ $item->codigo_producto }} · {{ $item->producto }}</strong>@if (is_string($item->stock_url))</a>@endif<small class="table-subtitle">{{ $item->cantidad_lotes }} {{ $item->cantidad_lotes === 1 ? 'lote' : 'lotes' }} · Stock contado en {{ $item->unidad_base_codigo ?? 'unidad sin definir' }} · Ver lotes y ubicaciones</small></td>
+                        <td><span class="badge {{ $item->tipo_control_legal === 'PSICOTROPICO' ? 'badge-warning' : 'badge-info' }}">{{ $item->tipo_control_legal === 'PSICOTROPICO' ? 'Sí' : 'No' }}</span></td>
                         <td>{{ \App\Support\Formatting\NumberFormat::format($item->cantidad_total) }}</td>
                         <td><strong>{{ \App\Support\Formatting\NumberFormat::format($item->cantidad_disponible) }}</strong></td>
                         <td>{{ \App\Support\Formatting\NumberFormat::format($item->cantidad_vencida) }}</td>
@@ -66,10 +90,10 @@
                         </td>
                         <td><span class="inventory-count-pill">{{ $item->cantidad_lotes }}</span></td>
                         <td><span class="badge {{ ! $item->activo ? 'badge-danger' : ((float) $item->cantidad_disponible > 0 ? 'badge-success' : 'badge-warning') }}">{{ ! $item->activo ? 'Producto inactivo' : ((float) $item->cantidad_disponible > 0 ? 'Disponible' : 'Sin stock vigente') }}</span></td>
-                        <td><a class="btn btn-outline btn-small" href="{{ route('products.stock', $item->producto_id) }}">Ver lotes</a></td>
+                        <td>@if (is_string($item->stock_url))<a class="btn btn-outline btn-small" href="{{ $item->stock_url }}">Ver lotes</a>@else<span class="person-card-unavailable">Detalle no disponible</span>@endif</td>
                     </tr>
                 @empty
-                    <tr><td colspan="9" class="empty-state">Todavía no hay productos en el inventario. Registra una recepción para comenzar.</td></tr>
+                    <tr><td colspan="10" class="empty-state">Todavía no hay productos en el inventario. Registra una recepción para comenzar.</td></tr>
                 @endforelse
                 </tbody>
             </table>
@@ -85,6 +109,41 @@
     @if ($screen === 'catalog' && $canViewCatalog)
     <section class="card inventory-card" id="catalogo-productos">
         <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-capsules text-primary"></i> Productos del catálogo</h2><span class="muted">{{ $catalogProducts->total() }} productos</span></div>
+        <div class="card-body">
+            <form action="{{ route('inventory.catalog') }}" method="get" class="form-grid" data-live-search>
+                <div class="form-group form-span">
+                    <label for="buscar-catalogo">Buscar producto del catálogo</label>
+                    <input class="form-control" id="buscar-catalogo" name="buscar" value="{{ $filters['buscar'] ?? '' }}" placeholder="Nombre, código, categoría, tipo de control o código de barras" maxlength="100">
+                </div>
+                <div class="form-group">
+                    <label for="tipo-catalogo">Tipo de producto</label>
+                    <select class="form-control" id="tipo-catalogo" name="tipo">
+                        <option value="">Todos los tipos</option>
+                        <option value="MEDICAMENTO" @selected(($filters['tipo'] ?? '') === 'MEDICAMENTO')>Medicamento</option>
+                        <option value="INSUMO_CLINICO" @selected(($filters['tipo'] ?? '') === 'INSUMO_CLINICO')>Insumo clínico</option>
+                        <option value="DISPOSITIVO_MEDICO" @selected(($filters['tipo'] ?? '') === 'DISPOSITIVO_MEDICO')>Dispositivo médico</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="categoria-catalogo">Categoría</label>
+                    <select class="form-control" id="categoria-catalogo" name="categoria_id">
+                        <option value="">Todas las categorías</option>
+                        @foreach ($categories as $category)
+                            <option value="{{ $category->categoria_id }}" @selected((string) ($filters['categoria_id'] ?? '') === (string) $category->categoria_id)>{{ $category->nombre }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="controlado-catalogo">Controlado</label>
+                    <select class="form-control" id="controlado-catalogo" name="controlado">
+                        <option value="" @selected(empty($filters['controlado']))>Todos</option>
+                        <option value="si" @selected(($filters['controlado'] ?? '') === 'si')>Sí</option>
+                        <option value="no" @selected(($filters['controlado'] ?? '') === 'no')>No</option>
+                    </select>
+                </div>
+                <div class="form-actions"><button class="btn btn-primary" type="submit"><i class="fa-solid fa-magnifying-glass"></i> Buscar</button><a class="btn btn-outline" href="{{ route('inventory.catalog') }}">Limpiar</a></div>
+            </form>
+        </div>
         <div class="table-responsive">
             <table class="data-table searchable-table">
                 <thead><tr><th>CÓDIGO</th><th>PRODUCTO</th><th>PRESENTACIONES COMERCIALES</th><th>TIPO</th><th>ESPECIFICACIÓN</th><th>CATEGORÍA</th><th>CÓDIGO DE BARRAS</th><th>CONTROLADO</th><th>ESTADO</th>@if ($canManageCatalog)<th>ACCIÓN</th>@endif</tr></thead>
@@ -106,7 +165,7 @@
                             <td>{{ $product->categoria }}</td>
                             <td>{{ $product->codigo_barra ?? '—' }}</td><td>{{ $product->es_controlado ? 'Sí' : 'No' }}</td>
                             <td><span class="badge {{ $product->activo ? 'badge-success' : 'badge-danger' }}">{{ $product->activo ? 'Activo' : 'Inactivo' }}</span></td>
-                            @if ($canManageCatalog)<td><a class="btn btn-outline btn-small" href="{{ route('products.edit', $product->producto_id) }}">Editar</a></td>@endif
+                            @if ($canManageCatalog)<td>@if (is_string($product->edit_url))<a class="btn btn-outline btn-small" href="{{ $product->edit_url }}">Editar</a>@else<span class="person-card-unavailable">Edición no disponible</span>@endif</td>@endif
                         </tr>
                     @empty
                         <tr><td colspan="{{ $canManageCatalog ? 10 : 9 }}" class="empty-state">No hay productos en el catálogo.</td></tr>
@@ -119,7 +178,7 @@
     @endif
 
     @if ($screen === 'categories' || ($screen === 'category-create' && $canManageCategories))
-    <div class="dashboard-grid">
+    <div class="dashboard-grid dashboard-grid--full">
         @if ($screen === 'categories' || $canManageCategories)
         <section class="card" id="categorias">
             <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-tags text-primary"></i> Categorías de productos</h2>@if ($screen === 'categories')<span class="muted">{{ number_format($categories->total(), 0, ',', '.') }} resultados</span>@endif</div>
@@ -142,7 +201,7 @@
                             @foreach ($categories as $category)
                                 <tr>
                                     <td>{{ $category->nombre }}</td>
-                                    @if ($canManageCategories)<td class="table-actions-column"><a class="btn btn-outline btn-small" href="{{ route('categories.edit', $category->categoria_id) }}">Editar</a></td>@endif
+                                    @if ($canManageCategories)<td class="table-actions-column">@if (is_string($category->edit_url))<a class="btn btn-outline btn-small" href="{{ $category->edit_url }}">Editar</a>@else<span class="person-card-unavailable">Edición no disponible</span>@endif</td>@endif
                                 </tr>
                             @endforeach
                         </tbody>
@@ -157,7 +216,7 @@
     @endif
 
     @if ($screen === 'product-create' && $canManageCatalog)
-    <div class="dashboard-grid">
+    <div class="dashboard-grid dashboard-grid--full">
         <section class="card" id="producto">
             <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-capsules text-primary"></i> Agregar producto al catálogo</h2></div>
             <div class="card-body">
@@ -171,18 +230,67 @@
     </div>
     @endif
 
+    @if ($screen === 'transfers')
+        <section class="card" id="traspasos-registrados">
+            <div class="card-header">
+                <h2 class="card-title"><i class="fa-solid fa-clock-rotate-left text-primary"></i> Historial de traspasos realizados</h2>
+                <span class="badge badge-info">{{ number_format($transferHistory->total(), 0, ',', '.') }} traspasos</span>
+            </div>
+            <div class="table-responsive">
+                <table class="data-table">
+                    <thead><tr><th>FECHA</th><th>PRODUCTO / LOTE</th><th>DESDE</th><th>HACIA</th><th>CANTIDAD</th><th>RESPONSABLE</th><th>OBSERVACIÓN</th></tr></thead>
+                    <tbody>
+                        @forelse ($transferHistory as $transfer)
+                            <tr>
+                                <td>{{ \Illuminate\Support\Carbon::parse($transfer->fecha_hora)->format('d/m/Y H:i') }}</td>
+                                <td><strong>{{ $transfer->producto }}</strong><small class="table-subtitle">Lote {{ $transfer->numero_lote }}</small></td>
+                                <td>{{ $transfer->origen }}</td>
+                                <td>{{ $transfer->destino }}</td>
+                                <td>{{ \App\Support\Formatting\NumberFormat::format($transfer->cantidad) }}</td>
+                                <td>{{ $transfer->responsable }}</td>
+                                <td>{{ $transfer->observacion ?: '—' }}</td>
+                            </tr>
+                        @empty
+                            <tr><td colspan="7" class="empty-state">No hay traspasos registrados.</td></tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+            <x-record-pagination :paginator="$transferHistory" />
+        </section>
+    @endif
+
     @if ($screen === 'transfer')
         <section class="card" id="traspaso">
             <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-right-left text-primary"></i> Traspaso entre ubicaciones</h2></div>
             <div class="card-body">
                 <form action="{{ route('inventory.transfer') }}" method="post" class="stack-form">
                     @csrf
-                    <div class="form-group"><label for="lote_id">Producto / lote disponible *</label><select class="form-control" id="lote_id" name="lote_id" required><option value="">Selecciona lote</option>@foreach ($lots as $lot)<option value="{{ $lot->lote_id }}" data-location="{{ $lot->ubicacion_id }}" @selected(old('lote_id', request('lote_id')) == $lot->lote_id)>{{ $lot->producto }} · {{ $lot->numero_lote }} · {{ $lot->ubicacion }} ({{ \App\Support\Formatting\NumberFormat::format($lot->cantidad) }} {{ $lot->unidad_base_codigo }})</option>@endforeach</select></div>
-                    <div class="form-group"><label for="origen_id">Desde *</label><select class="form-control" id="origen_id" name="origen_id" required><option value="">Ubicación de origen</option>@foreach ($locations as $location)<option value="{{ $location->ubicacion_id }}" @selected(old('origen_id', request('ubicacion_id')) == $location->ubicacion_id)>{{ $location->nombre }}</option>@endforeach</select></div>
-                    <div class="form-group"><label for="destino_id">Hacia *</label><select class="form-control" id="destino_id" name="destino_id" required><option value="">Ubicación de destino</option>@foreach ($locations as $location)<option value="{{ $location->ubicacion_id }}" @selected(old('destino_id') == $location->ubicacion_id)>{{ $location->nombre }}</option>@endforeach</select></div>
-                    <div class="form-group"><label for="transfer-cantidad">Cantidad en la unidad del producto *</label><input class="form-control" id="transfer-cantidad" name="cantidad" type="number" min="0.01" step="0.01" value="{{ old('cantidad') }}" required></div>
-                    <div class="form-group"><label for="observacion">Observación</label><input class="form-control" id="observacion" name="observacion" value="{{ old('observacion') }}" maxlength="1000"></div>
-                    <button class="btn btn-outline" type="submit"><i class="fa-solid fa-right-left"></i> Registrar traspaso</button>
+                    <div class="detail-heading"><h3>Medicamentos a trasladar</h3><button class="btn btn-outline btn-small" type="button" data-add-row="transfer-details"><i class="fa-solid fa-plus"></i> Agregar medicamento</button></div>
+                    <x-barcode-scanner-test />
+                    <div id="transfer-details" class="detail-rows" data-next-index="1" data-max-rows="30">
+                        <div class="detail-row inventory-adjustment-detail-row" data-transfer-row>
+                            <x-product-search id="transfer-product-0" name="detalles[0][producto_id]" barcode-url="{{ route('products.barcode.lookup') }}" search-url="{{ route('recipes.products.search') }}" search-label="Producto *" search-help="Escribe el nombre y selecciona un medicamento." :show-availability="false" :show-scanner-status="true" />
+                            <div class="form-group"><label>Lote *</label><select class="form-control" name="detalles[0][lote_id]" data-transfer-lot data-options-url="{{ route('inventory.transfer.options') }}" required><option value="">Selecciona un producto primero</option></select></div>
+                            <div class="form-group"><label>Desde *</label><select class="form-control" name="detalles[0][origen_id]" data-transfer-origin required><option value="">Ubicación de origen</option>@foreach ($locations as $location)<option value="{{ $location->ubicacion_id }}">{{ $location->nombre }}</option>@endforeach</select></div>
+                            <div class="form-group"><label>Hacia *</label><select class="form-control" name="detalles[0][destino_id]" required><option value="">Ubicación de destino</option>@foreach ($locations as $location)<option value="{{ $location->ubicacion_id }}">{{ $location->nombre }}</option>@endforeach</select></div>
+                            <div class="form-group"><label>Cantidad *</label><input class="form-control" name="detalles[0][cantidad]" type="number" min="0.01" step="0.01" required></div>
+                            <div class="form-group"><label>Observación</label><input class="form-control" name="detalles[0][observacion]" maxlength="1000"></div>
+                            <button class="icon-btn detail-remove" type="button" aria-label="Eliminar medicamento" disabled><i class="fa-solid fa-trash"></i></button>
+                        </div>
+                    </div>
+                    <template id="transfer-detail-template">
+                        <div class="detail-row inventory-adjustment-detail-row" data-transfer-row>
+                            <x-product-search id="transfer-product-template" field-key="producto_id" barcode-url="{{ route('products.barcode.lookup') }}" search-url="{{ route('recipes.products.search') }}" search-label="Producto *" search-help="Escribe el nombre y selecciona un medicamento." :show-availability="false" :show-scanner-status="true" />
+                            <div class="form-group"><label>Lote *</label><select class="form-control" data-name="lote_id" data-transfer-lot data-options-url="{{ route('inventory.transfer.options') }}" required><option value="">Selecciona un producto primero</option></select></div>
+                            <div class="form-group"><label>Desde *</label><select class="form-control" data-name="origen_id" data-transfer-origin required><option value="">Ubicación de origen</option>@foreach ($locations as $location)<option value="{{ $location->ubicacion_id }}">{{ $location->nombre }}</option>@endforeach</select></div>
+                            <div class="form-group"><label>Hacia *</label><select class="form-control" data-name="destino_id" required><option value="">Ubicación de destino</option>@foreach ($locations as $location)<option value="{{ $location->ubicacion_id }}">{{ $location->nombre }}</option>@endforeach</select></div>
+                            <div class="form-group"><label>Cantidad *</label><input class="form-control" data-name="cantidad" type="number" min="0.01" step="0.01" required></div>
+                            <div class="form-group"><label>Observación</label><input class="form-control" data-name="observacion" maxlength="1000"></div>
+                            <button class="icon-btn detail-remove" type="button" aria-label="Eliminar medicamento"><i class="fa-solid fa-trash"></i></button>
+                        </div>
+                    </template>
+                    <button class="btn btn-outline" type="submit"><i class="fa-solid fa-right-left"></i> Registrar traspasos</button>
                 </form>
             </div>
         </section>
@@ -197,6 +305,38 @@
                 @else
                     <div class="notice notice-info"><i class="fa-solid fa-clock"></i><span>Las solicitudes quedan pendientes y no modifican existencias hasta que un Químico Farmacéutico las autorice.</span></div>
                 @endif
+                <form action="{{ route('inventory.adjustments.index') }}" method="get" class="form-grid">
+                    <div class="form-group">
+                        <label for="tipo-ajuste">Tipo de producto</label>
+                        <select class="form-control" id="tipo-ajuste" name="tipo">
+                            <option value="">Todos los tipos</option>
+                            <option value="MEDICAMENTO" @selected(($adjustmentFilters['tipo'] ?? '') === 'MEDICAMENTO')>Medicamento</option>
+                            <option value="INSUMO_CLINICO" @selected(($adjustmentFilters['tipo'] ?? '') === 'INSUMO_CLINICO')>Insumo clínico</option>
+                            <option value="DISPOSITIVO_MEDICO" @selected(($adjustmentFilters['tipo'] ?? '') === 'DISPOSITIVO_MEDICO')>Dispositivo médico</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="categoria-ajuste">Categoría</label>
+                        <select class="form-control" id="categoria-ajuste" name="categoria_id">
+                            <option value="">Todas las categorías</option>
+                            @foreach ($adjustmentCategories as $category)
+                                <option value="{{ $category->categoria_id }}" @selected((string) ($adjustmentFilters['categoria_id'] ?? '') === (string) $category->categoria_id)>{{ $category->nombre }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="controlado-ajuste">Controlado</label>
+                        <select class="form-control" id="controlado-ajuste" name="controlado">
+                            <option value="" @selected(empty($adjustmentFilters['controlado']))>Todos</option>
+                            <option value="si" @selected(($adjustmentFilters['controlado'] ?? '') === 'si')>Sí</option>
+                            <option value="no" @selected(($adjustmentFilters['controlado'] ?? '') === 'no')>No</option>
+                        </select>
+                    </div>
+                    <div class="form-actions">
+                        <button class="btn btn-primary" type="submit"><i class="fa-solid fa-filter"></i> Filtrar</button>
+                        <a class="btn btn-outline" href="{{ route('inventory.adjustments.index') }}">Limpiar</a>
+                    </div>
+                </form>
                 <div class="table-responsive">
                     <table class="data-table">
                         <thead><tr><th>FECHA</th><th>PRODUCTO / LOTE</th><th>UBICACIÓN</th><th>AJUSTE</th><th>SOLICITANTE</th><th>ESTADO / RESOLUCIÓN</th><th>ACCIÓN</th></tr></thead>
@@ -231,9 +371,13 @@
                                         @endif
                                     </td>
                                     <td class="table-actions-column">
-                                        <a class="btn btn-outline btn-small" href="{{ route('inventory.adjustments.show', $adjustmentRequest->grupo_ajuste_id) }}">
-                                            <i class="fa-solid fa-eye"></i> Ver solicitud
-                                        </a>
+                                        @if (is_string($adjustmentRequest->show_url))
+                                            <a class="btn btn-outline btn-small" href="{{ $adjustmentRequest->show_url }}">
+                                                <i class="fa-solid fa-eye"></i> Ver solicitud
+                                            </a>
+                                        @else
+                                            <span class="person-card-unavailable">Detalle no disponible</span>
+                                        @endif
                                     </td>
                                 </tr>
                             @empty
@@ -259,7 +403,8 @@
                         <button class="btn btn-outline btn-small" type="button" data-add-row="adjustment-details"><i class="fa-solid fa-plus"></i> Agregar medicamento</button>
                     </div>
                     @error('detalles')<small class="field-error">{{ $message }}</small>@enderror
-                    <div id="adjustment-details" class="detail-rows" data-adjustment-details data-next-index="{{ ($adjustmentDetails->keys()->max() ?? -1) + 1 }}">
+                    <x-barcode-scanner-test />
+                    <div id="adjustment-details" class="detail-rows" data-adjustment-details data-max-rows="30" data-next-index="{{ ($adjustmentDetails->keys()->max() ?? -1) + 1 }}">
                         @foreach ($adjustmentDetails as $index => $detail)
                             <div class="detail-row inventory-adjustment-detail-row" data-adjustment-row>
                                 <div class="adjustment-field-product">
@@ -267,19 +412,21 @@
                                         id="adjustment-product-{{ $index }}"
                                         name="detalles[{{ $index }}][producto_id]"
                                         field-class="adjustment-product-picker"
+                                        barcode-url="{{ route('products.barcode.lookup') }}"
                                         search-url="{{ route('recipes.products.search') }}"
                                         search-label="Buscar medicamento *"
                                         search-placeholder="Buscar por nombre"
                                         search-help="Escribe el nombre del medicamento y selecciona un resultado."
                                         :product="$detail['product']"
                                         :show-availability="false"
+                                        :show-scanner-status="true"
                                     />
                                     @error("detalles.$index.producto_id")<small class="field-error">{{ $message }}</small>@enderror
                                 </div>
                                 <div class="form-group adjustment-field-lot">
                                     <label for="adjustment-lot-{{ $index }}" data-adjustment-label="lot">Lote *</label>
-                                    <select class="form-control" id="adjustment-lot-{{ $index }}" name="detalles[{{ $index }}][lote_id]" data-adjustment-field="lot" data-adjustment-lot data-selected-lot="{{ $detail['lote_id'] ?? '' }}" required>
-                                        <option value="">Selecciona lote</option>
+                                    <select class="form-control" id="adjustment-lot-{{ $index }}" name="detalles[{{ $index }}][lote_id]" data-adjustment-field="lot" data-adjustment-lot data-options-url="{{ route('inventory.adjust.options') }}" data-selected-lot="{{ $detail['lote_id'] ?? '' }}" required>
+                                        <option value="">Selecciona un producto primero</option>
                                     </select>
                                     @error("detalles.$index.lote_id")<small class="field-error">{{ $message }}</small>@enderror
                                     <small data-adjustment-lot-stock aria-live="polite"></small>
@@ -328,17 +475,19 @@
                         id="adjustment-product-template"
                         field-key="producto_id"
                         field-class="adjustment-product-picker"
+                        barcode-url="{{ route('products.barcode.lookup') }}"
                         search-url="{{ route('recipes.products.search') }}"
                         search-label="Buscar medicamento *"
                         search-placeholder="Buscar por nombre"
                         search-help="Escribe el nombre del medicamento y selecciona un resultado."
                         :show-availability="false"
+                        :show-scanner-status="true"
                     />
                 </div>
                 <div class="form-group adjustment-field-lot">
                     <label data-adjustment-label="lot">Lote *</label>
-                    <select class="form-control" data-name="lote_id" data-adjustment-field="lot" data-adjustment-lot required>
-                        <option value="">Selecciona lote</option>
+                    <select class="form-control" data-name="lote_id" data-adjustment-field="lot" data-adjustment-lot data-options-url="{{ route('inventory.adjust.options') }}" required>
+                        <option value="">Selecciona un producto primero</option>
                     </select>
                     <small data-adjustment-lot-stock aria-live="polite"></small>
                 </div>
@@ -369,11 +518,6 @@
                 </div>
                 <button class="icon-btn detail-remove adjustment-field-remove" type="button" aria-label="Eliminar medicamento"><i class="fa-solid fa-trash"></i></button>
             </div>
-        </template>
-        <template id="adjustment-lot-options">
-            @foreach ($adjustmentLots as $lot)
-                <option value="{{ $lot->lote_id }}" data-product="{{ $lot->producto_id }}" data-stock="{{ $lot->existencia_total }}" data-stock-by-location="{{ json_encode($lot->existencia_por_ubicacion, JSON_HEX_APOS | JSON_HEX_QUOT) }}" data-unit="{{ $lot->unidad_base_codigo }}">{{ $lot->numero_lote }} · {{ $lot->estado_lote === 'ACTIVO' ? 'Lote activo' : 'Lote inactivo' }} · vence {{ \Illuminate\Support\Carbon::parse($lot->fecha_vencimiento)->format('d/m/Y') }} · existencia {{ \App\Support\Formatting\NumberFormat::format($lot->existencia_total) }} {{ $lot->unidad_base_codigo }}</option>
-            @endforeach
         </template>
     @endif
 @endsection

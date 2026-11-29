@@ -5,38 +5,44 @@ namespace App\Services\Alerts;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use App\Services\Sedes\SedeContext;
 
 class StockAlertService
 {
     public function __construct(
         private readonly StockThresholdAlertService $stockAlerts,
         private readonly StockExpiryAlertService $expiryAlerts,
-        private readonly StockReplenishmentService $replenishment
+        private readonly StockReplenishmentService $replenishment,
+        private readonly SedeContext $sedeContext
     ) {}
 
     public function check(int $lotId, int $locationId): void
     {
-        DB::transaction(function () use ($lotId, $locationId): void {
+        $sedeId = $this->sedeContext->writeSedeId();
+        DB::transaction(function () use ($lotId, $locationId, $sedeId): void {
             $lot = DB::table('lotes')
                 ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
                 ->where('lotes.lote_id', $lotId)
+                ->where('productos.sede_id', $sedeId)
                 ->lockForUpdate()
                 ->first([
                     'lotes.producto_id',
                     'productos.nombre as producto',
+                    'productos.sede_id',
                     'lotes.numero_lote',
                     'lotes.fecha_vencimiento',
                 ]);
             if (! $lot) {
-                throw new ModelNotFoundException('No se encontr? el lote solicitado.');
+                throw new ModelNotFoundException('No se encontró el lote solicitado.');
             }
 
             $location = DB::table('ubicaciones')
                 ->where('ubicacion_id', $locationId)
+                ->where('sede_id', $sedeId)
                 ->lockForUpdate()
                 ->first(['nombre']);
             if (! $location) {
-                throw new ModelNotFoundException('No se encontr? la ubicaci?n solicitada.');
+                throw new ModelNotFoundException('No se encontró la ubicación solicitada.');
             }
 
             $inventory = DB::table('inventario')
@@ -58,9 +64,21 @@ class StockAlertService
         return $this->stockAlerts->refreshConfiguredStockAlerts();
     }
 
+    public function refreshProductLocation(int $productId, int $locationId): void
+    {
+        $this->stockAlerts->refreshProductLocation($productId, $locationId);
+    }
+
+    public function lowStockLocationCount(): int
+    {
+        return (int) $this->sedeContext->scope(DB::table('vw_stock_producto_ubicacion'))
+            ->whereColumn('stock_disponible', '<=', 'stock_minimo')
+            ->count();
+    }
+
     public function stockByLocationForProduct(int $productId): Collection
     {
-        return DB::table('vw_stock_producto_ubicacion')
+        return $this->sedeContext->scope(DB::table('vw_stock_producto_ubicacion'))
             ->where('producto_id', $productId)
             ->orderBy('ubicacion')
             ->get();

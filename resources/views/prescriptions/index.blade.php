@@ -5,10 +5,10 @@
     </x-page-header>
 
     @if ($screen === 'list')
-    <section class="card" id="recetas-registradas">
+    <section class="card" id="recetas-registradas" data-print-status-scope>
         <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-file-prescription text-primary"></i> Recetas registradas</h2><span class="muted">{{ number_format($prescriptions->total(), 0, ',', '.') }} resultados</span></div>
         <div class="card-body">
-            <form action="{{ route('recipes.index') }}" method="get" class="form-grid">
+            <form action="{{ route('recipes.index') }}" method="get" class="form-grid" data-live-search>
                 <div class="form-group form-span"><label for="buscar-receta">Buscar receta</label><input class="form-control" id="buscar-receta" name="buscar" value="{{ $filters['buscar'] ?? '' }}" placeholder="Paciente, profesional, número o estado"></div>
                 <div class="form-group"><label for="estado-receta">Estado</label><select class="form-control" id="estado-receta" name="estado"><option value="">Todos</option>@foreach (['VIGENTE', 'VENCIDA', 'UTILIZADA', 'ANULADA'] as $state)<option value="{{ $state }}" @selected(($filters['estado'] ?? '') === $state)>{{ $state }}</option>@endforeach</select></div>
                 <div class="form-group"><label for="tipo-receta-filtro">Tipo</label><select class="form-control" id="tipo-receta-filtro" name="tipo_receta"><option value="">Todos</option>@foreach (['ESTANDAR' => 'Estándar', 'RETENIDA' => 'Retenida'] as $type => $label)<option value="{{ $type }}" @selected(($filters['tipo_receta'] ?? '') === $type)>{{ $label }}</option>@endforeach</select></div>
@@ -16,73 +16,102 @@
             </form>
             <p class="muted" data-print-status role="status" aria-live="polite" hidden></p>
         </div>
-        <div class="person-card-grid searchable-cards">
-                @forelse ($prescriptions as $prescription)
-                    <x-person-card
-                        :name="$prescription->paciente"
-                        :subtitle="'Receta '.$prescription->numero_receta"
-                        :status="$prescription->estado"
-                        :active="$prescription->estado === 'VIGENTE' && $prescription->fecha_vencimiento >= now()->toDateString()"
-                        :status-class="match ($prescription->estado) {
-                            'VIGENTE' => $prescription->fecha_vencimiento >= now()->toDateString() ? 'badge-success' : 'badge-warning',
-                            'VENCIDA' => 'badge-warning',
-                            'UTILIZADA' => 'badge-info',
-                            default => 'badge-danger',
-                        }"
-                    >
-                        <x-slot:details>
-                            <div class="person-card-meta-row">
-                                <i class="fa-solid fa-id-card" aria-hidden="true"></i>
-                                <span>RUT <strong>{{ $prescription->rut }}</strong></span>
-                            </div>
-                            <div class="person-card-meta-row">
-                                <i class="fa-solid fa-user-doctor" aria-hidden="true"></i>
-                                <span>Profesional <strong>{{ $prescription->profesional }}</strong></span>
-                            </div>
-                            <div class="person-card-meta-row">
-                                <i class="fa-solid fa-prescription-bottle-medical" aria-hidden="true"></i>
-                                <span>Tipo <span class="badge {{ $prescription->tipo_receta === 'RETENIDA' ? 'badge-warning' : 'badge-info' }}">{{ $prescription->tipo_receta }}</span></span>
-                            </div>
-                            <div class="person-card-meta-row">
-                                <i class="fa-regular fa-calendar" aria-hidden="true"></i>
-                                <span>Emisión <strong>{{ \Illuminate\Support\Carbon::parse($prescription->fecha_emision)->format('d/m/Y') }}</strong></span>
-                            </div>
-                            <div class="person-card-meta-row">
-                                <i class="fa-regular fa-calendar-check" aria-hidden="true"></i>
-                                <span>Vencimiento <strong>{{ \Illuminate\Support\Carbon::parse($prescription->fecha_vencimiento)->format('d/m/Y') }}</strong></span>
-                            </div>
-                            <details class="prescription-card-medicines">
-                                <summary class="btn btn-outline btn-small">Ver medicamentos ({{ $prescription->medicamentos->count() }})</summary>
-                                <div class="prescription-card-medicine-list">
-                                    @foreach ($prescription->medicamentos as $medicine)
-                                        <article class="prescription-card-medicine">
-                                            <strong>{{ $medicine->producto }}</strong>
-                                            <span>{{ \App\Support\Formatting\NumberFormat::format($medicine->cantidad_indicada) }} {{ $medicine->unidad_base_codigo }} prescritas · {{ $medicine->estado_dispensacion }}</span>
-                                            <span>Vía: {{ $medicine->via_administracion ?: '—' }} · Dosis: {{ $medicine->dosis ?: '—' }}</span>
-                                            <span>Frecuencia: {{ \App\Support\Prescriptions\MedicationFrequency::label($medicine->frecuencia) }} · {{ $medicine->es_sos ? 'SOS · máximo prescrito' : ($medicine->duracion_dias ? $medicine->duracion_dias.' días' : '—') }}</span>
-                                            <span>{{ \App\Support\Formatting\NumberFormat::format($medicine->cantidad_dispensada) }} entregadas · {{ \App\Support\Formatting\NumberFormat::format($medicine->cantidad_pendiente) }} pendientes</span>
-                                            @if ($medicine->indicaciones)
-                                                <span>Indicaciones: {{ $medicine->indicaciones }}</span>
-                                            @endif
-                                        </article>
-                                    @endforeach
-                                </div>
-                            </details>
-                        </x-slot:details>
-                        <x-slot:actions>
-                            <button class="btn btn-outline btn-small" type="button" data-print-prescription-url="{{ route('recipes.print', $prescription->receta_id) }}"><i class="fa-solid fa-print" aria-hidden="true"></i> Imprimir</button>
-                        </x-slot:actions>
-                    </x-person-card>
-                @empty
-                    <div class="empty-panel" role="status">
-                        <span class="empty-icon"><i class="fa-regular fa-folder-open"></i></span>
-                        <h2>No se encontraron recetas</h2>
-                        <p>Prueba con otros términos de búsqueda o filtros.</p>
-                    </div>
-                @endforelse
+        <div class="table-responsive">
+            <table class="data-table searchable-table prescription-list-table">
+                <thead>
+                    <tr>
+                        <th scope="col">N.º receta</th>
+                        <th scope="col">Tipo</th>
+                        <th scope="col">Paciente</th>
+                        <th scope="col">Profesional</th>
+                        <th scope="col">Plan asociado</th>
+                        <th scope="col">Emisión y vigencia</th>
+                        <th scope="col">Estado</th>
+                        <th scope="col">Medicamentos</th>
+                        <th scope="col">Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @forelse ($prescriptions as $prescription)
+                        <tr>
+                            <td><strong>{{ $prescription->numero_receta }}</strong></td>
+                            <td><span class="badge {{ $prescription->tipo_receta === 'RETENIDA' ? 'badge-warning' : 'badge-info' }}">{{ $prescription->tipo_receta }}</span></td>
+                            <td class="prescription-list-patient">
+                                <strong>{{ $prescription->paciente }}</strong>
+                                <small class="table-subtitle">RUT {{ $prescription->rut }}</small>
+                            </td>
+                            <td>{{ $prescription->profesional }}</td>
+                            <td>{{ $prescription->tratamiento_nombre ?: '—' }}</td>
+                            <td>
+                                <strong>{{ \Illuminate\Support\Carbon::parse($prescription->fecha_emision)->format('d/m/Y') }}</strong>
+                                <small class="table-subtitle">Vence {{ \Illuminate\Support\Carbon::parse($prescription->fecha_vencimiento)->format('d/m/Y') }}</small>
+                            </td>
+                            <td>
+                                <span class="badge {{ match ($prescription->estado) {
+                                    'VIGENTE' => $prescription->fecha_vencimiento >= now()->toDateString() ? 'badge-success' : 'badge-warning',
+                                    'VENCIDA' => 'badge-warning',
+                                    'UTILIZADA' => 'badge-info',
+                                    default => 'badge-danger',
+                                } }}">{{ $prescription->estado }}</span>
+                            </td>
+                            <td>
+                                <details class="prescription-card-medicines prescription-list-medicines">
+                                    <summary class="btn btn-outline btn-small">Ver medicamentos ({{ $prescription->medicamentos->count() }})</summary>
+                                    <div class="prescription-card-medicine-list">
+                                        @foreach ($prescription->medicamentos as $medicine)
+                                            <article class="prescription-card-medicine">
+                                                <strong>{{ $medicine->producto }}</strong>
+                                                @if ($medicine->producto_concentracion_snapshot || $medicine->producto_forma_snapshot)
+                                                    <span>{{ $medicine->producto_concentracion_snapshot ?: '' }}{{ $medicine->producto_concentracion_snapshot && $medicine->producto_forma_snapshot ? ' · ' : '' }}{{ $medicine->producto_forma_snapshot ?: '' }}</span>
+                                                @endif
+                                                <span>{{ \App\Support\Formatting\NumberFormat::format($medicine->cantidad_indicada) }} {{ $medicine->unidad_base_codigo }} prescritas · {{ $medicine->estado_dispensacion }}</span>
+                                                <span>Vía: {{ $medicine->via_administracion ?: '—' }} · Dosis: {{ $medicine->dosis ?: '—' }}</span>
+                                                <span>Frecuencia: {{ \App\Support\Prescriptions\MedicationFrequency::label($medicine->frecuencia) }} · {{ $medicine->es_sos ? 'SOS · máximo prescrito' : ($medicine->duracion_dias ? $medicine->duracion_dias.' días' : '—') }}</span>
+                                                <span>{{ \App\Support\Formatting\NumberFormat::format($medicine->cantidad_dispensada) }} entregadas · {{ \App\Support\Formatting\NumberFormat::format($medicine->cantidad_pendiente) }} pendientes</span>
+                                                @if ($medicine->indicaciones)
+                                                    <span>Indicaciones: {{ $medicine->indicaciones }}</span>
+                                                @endif
+                                            </article>
+                                        @endforeach
+                                    </div>
+                                </details>
+                            </td>
+                            <td class="prescription-list-actions">
+                                @if (is_string($prescription->print_url))<button class="btn btn-outline btn-small" type="button" data-print-prescription-url="{{ $prescription->print_url }}"><i class="fa-solid fa-print" aria-hidden="true"></i> Imprimir</button>@else<span class="person-card-unavailable">Impresión no disponible</span>@endif
+                            </td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="9" class="empty-state">No se encontraron recetas. Prueba con otros términos de búsqueda o filtros.</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
         </div>
         <x-record-pagination :paginator="$prescriptions" />
     </section>
+    @endif
+    @if ($screen === 'list' && $confirmedPrescriptionId > 0)
+        <dialog class="delivery-order-dialog prescription-confirmation-dialog @if (is_string($confirmedPrescriptionPreviewUrl)) prescription-preview-dialog @endif" data-prescription-result-dialog data-open-on-load="true" aria-labelledby="prescription-confirmation-title">
+            <header class="delivery-order-dialog-header">
+                <span class="delivery-order-dialog-icon" aria-hidden="true"><i class="fa-solid fa-file-circle-check"></i></span>
+                <div>
+                    <h2 id="prescription-confirmation-title">Receta registrada</h2>
+                    <p>La receta fue emitida por el profesional y quedó disponible para su dispensación si está vigente.</p>
+                </div>
+                <form method="dialog"><button class="delivery-order-dialog-close" type="submit" aria-label="Cerrar ventana"><i class="fa-solid fa-xmark"></i></button></form>
+            </header>
+            <div class="notice notice-success prescription-confirmation-body" role="status"><i class="fa-solid fa-circle-check" aria-hidden="true"></i><span>La receta quedó guardada. Aquí puedes revisar la previsualización antes de imprimirla.</span></div>
+            @if (is_string($confirmedPrescriptionPreviewUrl))
+                <div class="prescription-preview-frame-wrap">
+                    <iframe title="Previsualización de la receta registrada" data-prescription-preview-frame src="{{ $confirmedPrescriptionPreviewUrl }}" referrerpolicy="no-referrer"></iframe>
+                </div>
+            @endif
+            <footer class="delivery-order-dialog-footer prescription-confirmation-actions">
+                <button class="btn btn-outline" type="button" data-window-close>Cerrar ventana</button>
+                @if (is_string($confirmedPrescriptionPrintUrl))
+                    <button class="btn btn-primary" type="button" data-print-prescription-url="{{ $confirmedPrescriptionPrintUrl }}"><i class="fa-solid fa-print"></i> Imprimir receta</button>
+                @endif
+            </footer>
+        </dialog>
     @endif
 
     @if ($screen === 'create')
@@ -92,11 +121,31 @@
             @if ($activePatientCount === 0 || $professionals->isEmpty())
                 <div class="notice notice-warning"><i class="fa-solid fa-circle-exclamation"></i><span>Para registrar una receta necesitas pacientes y profesionales de salud activos.</span></div>
             @else
-                <form action="{{ route('recipes.store') }}" method="post" class="stack-form">
+                <form action="{{ $selectedPatientStoreUrl ?: route('recipes.create') }}" method="post" class="stack-form" data-prescription-form data-fallback-action="{{ route('recipes.create') }}" data-treatment-options-url="{{ route('treatments.patient-options') }}">
                     @csrf
+                    @isset($consultationContext)
+                        <div class="notice notice-info" role="status">Esta receta se vinculará al episodio {{ $consultationContext->numero_ingreso ?: 'ING-'.$consultationContext->ingreso_id }} y a su consulta médica.</div>
+                    @endisset
                     <div class="form-grid">
-                        <x-patient-search id="receta-paciente" :selected-patient="$selectedPatient" selected-rut-only required />
-                        <div class="form-group"><label for="receta-profesional">Profesional emisor *</label><select class="form-control" id="receta-profesional" name="profesional_rut" required><option value="">Selecciona profesional</option>@foreach ($professionals as $professional)<option value="{{ $professional->rut }}">{{ $professional->nombre_completo }} · {{ $professional->tipo_profesional }}</option>@endforeach</select></div>
+                        @isset($consultationContext)
+                            <div class="form-group"><label>Paciente del episodio</label><input class="form-control" value="{{ $consultationContext->paciente_nombre }} · RUT {{ $consultationContext->paciente_rut }}" disabled><input type="hidden" name="paciente_rut" value="{{ $consultationContext->paciente_rut }}"></div>
+                            @if ($consultationContext->profesional_rut)
+                                <div class="form-group"><label>Profesional emisor</label><input class="form-control" value="{{ $consultationContext->profesional_nombre }}" disabled><input type="hidden" name="profesional_rut" value="{{ $consultationContext->profesional_rut }}"></div>
+                            @else
+                                <div class="form-group">
+                                    <label for="receta-profesional">Profesional emisor *</label>
+                                    <select class="form-control" id="receta-profesional" name="profesional_rut" required>
+                                        <option value="">Selecciona profesional</option>
+                                        @foreach ($professionals as $professional)
+                                            <option value="{{ $professional->rut }}" @selected(old('profesional_rut', $selectedProfessionalRut) === $professional->rut)>{{ $professional->nombre_completo }} · {{ $professional->tipo_profesional }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                            @endif
+                        @else
+                            <x-patient-search id="receta-paciente" :selected-patient="$selectedPatient" :prescription-store-url="$selectedPatientStoreUrl" selected-rut-only required />
+                            <div class="form-group"><label for="receta-profesional">Profesional emisor *</label><select class="form-control" id="receta-profesional" name="profesional_rut" required><option value="">Selecciona profesional</option>@foreach ($professionals as $professional)<option value="{{ $professional->rut }}" @selected(old('profesional_rut', $selectedProfessionalRut) === $professional->rut)>{{ $professional->nombre_completo }} · {{ $professional->tipo_profesional }}</option>@endforeach</select></div>
+                        @endisset
                         <div class="form-group"><label for="numero-receta">Número de receta *</label><input class="form-control" id="numero-receta" name="numero_receta" required maxlength="100"></div>
                         <div class="form-group"><label for="tipo-receta">Tipo *</label><select class="form-control" id="tipo-receta" name="tipo_receta" required><option value="ESTANDAR">Estándar</option><option value="RETENIDA">Retenida</option></select></div>
                         <div class="form-group"><label for="fecha-emision">Fecha de emisión *</label><input class="form-control" id="fecha-emision" name="fecha_emision" type="date" max="{{ now()->toDateString() }}" value="{{ old('fecha_emision', now()->toDateString()) }}" required></div>
@@ -108,52 +157,28 @@
                             <span class="prescription-treatment-icon" aria-hidden="true"><i class="fa-solid fa-notes-medical"></i></span>
                             <div class="prescription-treatment-copy">
                                 <div class="prescription-treatment-title-row">
-                                    <h3 id="prescription-treatment-title">Tratamiento clínico vinculado</h3>
-                                    <span class="prescription-treatment-badge">Integrado · Sin salir de receta</span>
+                                    <h3 id="prescription-treatment-title">Plan de tratamiento asociado</h3>
+                                    <span class="prescription-treatment-badge">Opcional</span>
                                 </div>
-                                <p>Hereda el paciente y el periodo de vigencia de la receta. La cantidad prescrita de cada medicamento será el máximo dispensable por mes calendario.</p>
+                                <p>La receta conserva sus propias fechas y cantidades. Una receta puede emitirse sin plan; al asociar uno, puedes cargar sus medicamentos como sugerencias editables.</p>
                             </div>
-                            <label class="prescription-treatment-toggle" for="indicar-tratamiento">
-                                <input
-                                    id="indicar-tratamiento"
-                                    name="indicar_tratamiento"
-                                    type="checkbox"
-                                    value="1"
-                                    data-prescription-treatment-toggle
-                                    aria-controls="prescription-treatment-fields"
-                                    @checked(old('indicar_tratamiento'))
-                                >
-                                Indicar tratamiento al paciente
-                            </label>
                         </header>
-                        <div
-                            class="prescription-treatment-fields"
-                            id="prescription-treatment-fields"
-                            data-prescription-treatment-fields
-                            @unless (old('indicar_tratamiento')) hidden @endunless
-                        >
-                            <p class="prescription-treatment-patient" role="status" aria-live="polite" data-prescription-treatment-patient>
-                                @if (old('paciente_rut'))
-                                    Tratamiento vinculado al paciente {{ old('paciente_rut') }}.
-                                @else
-                                    Selecciona un paciente en la receta para vincular el tratamiento.
-                                @endif
-                            </p>
-                            <div class="form-group form-span">
-                                <label for="tratamiento-descripcion">Tratamiento / indicación *</label>
-                                <textarea
+                        <div class="prescription-treatment-fields">
+                            <div class="form-group">
+                                <label for="prescription-treatment-plan">Seleccionar plan de tratamiento</label>
+                                <select
                                     class="form-control"
-                                    id="tratamiento-descripcion"
-                                    name="tratamiento[descripcion]"
-                                    rows="2"
-                                    maxlength="2000"
-                                    placeholder="Describe el esquema terapéutico, objetivo clínico, cuidados o preparación unidosis asociada..."
-                                    data-treatment-required
-                                    @required(old('indicar_tratamiento'))
-                                    @disabled(! old('indicar_tratamiento'))
-                                >{{ old('tratamiento.descripcion') }}</textarea>
-                                @error('tratamiento.descripcion')<small class="field-error">{{ $message }}</small>@enderror
+                                    id="prescription-treatment-plan"
+                                    name="tratamiento_id"
+                                    data-prescription-treatment-select
+                                    data-selected-value="{{ old('tratamiento_id', '') }}"
+                                >
+                                    <option value="">Sin plan asociado</option>
+                                </select>
                             </div>
+                            <button class="btn btn-outline btn-small prescription-treatment-load-button" type="button" data-load-treatment-medicines disabled><i class="fa-solid fa-pills" aria-hidden="true"></i><span>Cargar medicamentos del plan</span></button>
+                            <p class="prescription-treatment-patient" role="status" aria-live="polite" data-prescription-treatment-status>Selecciona un paciente para consultar sus planes activos.</p>
+                            @error('tratamiento_id')<small class="field-error prescription-treatment-error">{{ $message }}</small>@enderror
                         </div>
                     </section>
                     <div class="detail-heading"><h3>Medicamentos prescritos</h3><button class="btn btn-outline btn-small" type="button" data-add-row="prescription-details"><i class="fa-solid fa-plus"></i> Agregar medicamento</button></div>

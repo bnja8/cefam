@@ -13,7 +13,7 @@
                     <a class="btn btn-outline" href="#stock-por-ubicacion"><i class="fa-solid fa-sliders" aria-hidden="true"></i> Configurar mínimos y máximos</a>
                 @endif
                 @if ($canManageCatalog)
-                    <a class="btn btn-outline" href="{{ route('products.edit', $product->producto_id) }}"><i class="fa-solid fa-pen" aria-hidden="true"></i> Editar producto</a>
+                    <a class="btn btn-outline" href="{{ $editUrl }}"><i class="fa-solid fa-pen" aria-hidden="true"></i> Editar producto</a>
                 @endif
             </x-page-header>
 
@@ -144,7 +144,7 @@
                                     <td data-label="Cantidad"><strong>{{ \App\Support\Formatting\NumberFormat::format($lot['cantidad']) }}</strong></td>
                                     <td data-label="Acción">
                                         @if ($product->activo && $lot['ubicacion_id'] && $lot['cantidad'] > 0 && ! in_array($lot['estado_disponibilidad'], ['PRODUCTO_INACTIVO', 'BLOQUEADO'], true) && $lot['condicion_vencimiento'] !== 'VENCIDO')
-                                            <a class="btn btn-outline btn-small" href="{{ route('inventory.transfer.form', ['lote_id' => $lot['lote_id'], 'ubicacion_id' => $lot['ubicacion_id']]) }}">Traspasar</a>
+                                            <a class="btn btn-outline btn-small" href="{{ route('inventory.transfer.form') }}">Traspasar</a>
                                         @else
                                             <span aria-label="Sin acciones disponibles">—</span>
                                         @endif
@@ -215,7 +215,7 @@
                                     </td>
                                     @if ($canManageStockLimits)
                                         <td data-label="Configurar">
-                                            <form action="{{ route('products.stock-limits.update', $product->producto_id) }}" method="post" class="product-stock-limit-form">
+                                            <form action="{{ $stockLimitsUrl }}" method="post" class="product-stock-limit-form">
                                                 @csrf
                                                 @method('PUT')
                                                 <input type="hidden" name="ubicacion_id" value="{{ $stock->ubicacion_id }}">

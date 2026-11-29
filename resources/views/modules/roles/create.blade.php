@@ -1,13 +1,13 @@
 @extends('layouts.app')
 @section('content')
     <x-page-header title="Registrar rol" description="Define el nombre, la descripción y los permisos iniciales del rol.">
-        <x-slot:actions><a class="btn btn-outline" href="{{ route('permissions.index') }}">Volver a Roles y permisos</a></x-slot:actions>
+        <x-slot:actions><a class="btn btn-outline" href="{{ $permissionsIndexUrl }}">Volver a Roles y permisos</a></x-slot:actions>
     </x-page-header>
 
     <section class="card">
         <div class="card-body">
             @php($selectedPermissions = (array) old('permissions', []))
-            <form action="{{ route('roles.store') }}" method="post" data-permission-form data-permission-mode="create" data-role-name="">
+            <form action="{{ $roleStoreUrl }}" method="post" data-permission-form data-permission-mode="create" data-role-name="">
                 @csrf
                 <div class="form-grid">
                     <div class="form-group">
@@ -33,7 +33,7 @@
                         <strong>Asigna solo los permisos necesarios</strong>
                         <p>Las casillas de acción permiten operaciones, no solo consultas. Revisa cada módulo antes de registrar el rol.</p>
                     </div>
-                </div>
+                </section>
 
                 <section class="permission-review" data-permission-review aria-live="polite">
                     <div class="permission-pending-changes">
@@ -53,7 +53,7 @@
 
                 <div class="form-actions">
                     <button class="btn btn-primary permission-submit-button" type="submit"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Registrar rol</button>
-                    <a class="btn btn-outline" href="{{ route('permissions.index') }}">Cancelar</a>
+                    <a class="btn btn-outline" href="{{ $permissionsIndexUrl }}">Cancelar</a>
                 </div>
             </form>
         </div>

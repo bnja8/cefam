@@ -9,7 +9,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        if (! Schema::hasTable('profesionales_salud')) {
+        if (! Schema::hasTable('profesionales_salud') && ! Schema::hasTable('personal_salud')) {
             Schema::create('profesionales_salud', function (Blueprint $table): void {
                 $table->string('rut', 12);
                 $table->string('nombre', 50)->nullable();

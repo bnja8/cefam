@@ -2,25 +2,39 @@
 
 namespace App\Services\Inventory;
 
+use App\Services\Sedes\SedeContext;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 class InventoryStockQueryService
 {
-    public function products(?string $term = null, ?string $globalTerm = null): LengthAwarePaginator
-    {
-        return $this->productStockQuery($term, $globalTerm)->paginate(25);
+    public function __construct(private readonly SedeContext $sedeContext) {}
+
+    public function products(
+        ?string $term = null,
+        ?string $globalTerm = null,
+        ?int $categoryId = null,
+        ?string $psychotropic = null
+    ): LengthAwarePaginator {
+        return $this->productStockQuery($term, $globalTerm, $categoryId, $psychotropic)->paginate(25);
     }
 
     // Resume cuántos productos tienen existencias disponibles.
 
     public function productSummary(): object
     {
-        return DB::table('productos')
+        $query = DB::table('productos')
             ->leftJoin('lotes', 'lotes.producto_id', '=', 'productos.producto_id')
             ->leftJoin('inventario', 'inventario.lote_id', '=', 'lotes.lote_id')
+            ->leftJoin('ubicaciones as summary_locations', 'summary_locations.ubicacion_id', '=', 'inventario.ubicacion_id')
+            ->whereColumn('summary_locations.sede_id', 'productos.sede_id');
+        $this->sedeContext->scope($query, 'productos.sede_id');
+        $this->sedeContext->scope($query, 'summary_locations.sede_id');
+
+        return $query
             ->selectRaw(
                 "COUNT(DISTINCT CASE WHEN productos.activo = 1 AND lotes.estado = 'ACTIVO' AND lotes.fecha_vencimiento >= ? AND inventario.cantidad > 0 THEN productos.producto_id END) as productos_con_existencia",
                 [today()->toDateString()]
@@ -32,13 +46,24 @@ class InventoryStockQueryService
 
     public function locations(): Collection
     {
-        return DB::table('ubicaciones')->orderBy('nombre')->get(['ubicacion_id', 'nombre']);
+        return $this->sedeContext->scope(DB::table('ubicaciones'))->orderBy('nombre')->get(['ubicacion_id', 'nombre']);
+    }
+
+    public function categories(): Collection
+    {
+        return $this->sedeContext->scope(DB::table('categorias_producto'))
+            ->orderBy('nombre')
+            ->get(['categoria_id', 'nombre']);
     }
 
     // Obtiene detalle de un producto con existencias y sus lotes paginados.
 
-    private function productStockQuery(?string $term, ?string $globalTerm = null): Builder
-    {
+    private function productStockQuery(
+        ?string $term,
+        ?string $globalTerm = null,
+        ?int $categoryId = null,
+        ?string $psychotropic = null
+    ): Builder {
         $applySearchTerm = function (Builder $query, string $term): Builder {
             $searchTerm = '%'.trim($term).'%';
 
@@ -53,6 +78,7 @@ class InventoryStockQueryService
                             ->leftJoin('inventario as search_inventory', 'search_inventory.lote_id', '=', 'search_lots.lote_id')
                             ->leftJoin('ubicaciones as search_locations', 'search_locations.ubicacion_id', '=', 'search_inventory.ubicacion_id')
                             ->whereColumn('search_lots.producto_id', 'productos.producto_id')
+                            ->whereColumn('search_locations.sede_id', 'productos.sede_id')
                             ->where(function ($lotSearch) use ($searchTerm) {
                                 $lotSearch->where('search_lots.numero_lote', 'like', $searchTerm)
                                     ->orWhere('search_locations.nombre', 'like', $searchTerm);
@@ -68,24 +94,49 @@ class InventoryStockQueryService
             });
         };
 
-        return DB::table('productos')
+        $query = DB::table('productos')
             ->join('categorias_producto', 'categorias_producto.categoria_id', '=', 'productos.categoria_id')
             ->leftJoin('unidades_medida as base_units', 'base_units.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
             ->leftJoin('lotes', 'lotes.producto_id', '=', 'productos.producto_id')
-            ->leftJoin('inventario', 'inventario.lote_id', '=', 'lotes.lote_id')
-            ->leftJoin('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id')
+            ->leftJoin('inventario', function (JoinClause $join): void {
+                $join->on('inventario.lote_id', '=', 'lotes.lote_id')
+                    ->whereExists(function (Builder $query): void {
+                        $query->selectRaw('1')
+                            ->from('ubicaciones as inventory_site_locations')
+                            ->whereColumn('inventory_site_locations.ubicacion_id', 'inventario.ubicacion_id')
+                            ->whereColumn('inventory_site_locations.sede_id', 'productos.sede_id');
+                    });
+            })
+            ->leftJoin('ubicaciones', function (JoinClause $join): void {
+                $join->on('ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id')
+                    ->on('ubicaciones.sede_id', '=', 'productos.sede_id');
+            });
+        $this->sedeContext->scope($query, 'productos.sede_id');
+        $this->sedeContext->scope($query, 'ubicaciones.sede_id');
+
+        return $query
             ->when($term !== null && trim($term) !== '', fn ($query) => $applySearchTerm($query, $term))
             ->when($globalTerm !== null && trim($globalTerm) !== '', fn ($query) => $applySearchTerm($query, $globalTerm))
+            ->when($categoryId !== null, fn ($query) => $query->where('productos.categoria_id', $categoryId))
+            ->when($psychotropic === 'si', fn ($query) => $query->where('productos.tipo_control_legal', 'PSICOTROPICO'))
+            // "No" includes products without a legal-control type and those controlled as something other than a psychotropic.
+            ->when($psychotropic === 'no', fn ($query) => $query->where(function ($query): void {
+                $query->whereNull('productos.tipo_control_legal')
+                    ->orWhere('productos.tipo_control_legal', '!=', 'PSICOTROPICO');
+            }))
             ->select([
                 'productos.producto_id',
+                'productos.public_id',
                 'productos.numero_serie as codigo_producto',
                 'productos.nombre as producto',
                 'productos.activo',
+                'productos.es_controlado',
+                'productos.tipo_control_legal',
                 'categorias_producto.nombre as categoria',
                 'base_units.codigo as unidad_base_codigo',
             ])
-            ->selectSub($this->upcomingLotSubquery('numero_lote'), 'proximo_lote')
-            ->selectSub($this->upcomingLotSubquery('fecha_vencimiento'), 'proximo_vencimiento')
+            ->selectSub($this->nearestExpiringLotSubquery('numero_lote'), 'proximo_lote')
+            ->selectSub($this->nearestExpiringLotSubquery('fecha_vencimiento'), 'proximo_vencimiento')
             ->selectRaw('COALESCE(SUM(inventario.cantidad), 0) as cantidad_total')
             ->selectRaw(
                 "COALESCE(SUM(CASE WHEN productos.activo = 1 AND lotes.estado = 'ACTIVO' AND lotes.fecha_vencimiento >= ? THEN inventario.cantidad ELSE 0 END), 0) as cantidad_disponible",
@@ -108,24 +159,26 @@ class InventoryStockQueryService
                 [today()->toDateString()]
             )
             ->selectRaw('COUNT(DISTINCT lotes.lote_id) as cantidad_lotes')
-            ->groupBy('productos.producto_id', 'productos.numero_serie', 'productos.nombre', 'productos.activo', 'categorias_producto.nombre', 'base_units.codigo')
-            ->orderBy('productos.nombre');
+            ->groupBy('productos.producto_id', 'productos.public_id', 'productos.numero_serie', 'productos.nombre', 'productos.activo', 'productos.es_controlado', 'productos.tipo_control_legal', 'categorias_producto.nombre', 'base_units.codigo')
+            ->orderByDesc('productos.producto_id');
     }
 
-    // Encuentra el lote activo con existencias que vence primero en los próximos 30 días.
+    // Encuentra el lote activo con existencias cuyo vencimiento futuro sea más cercano.
 
-    private function upcomingLotSubquery(string $column): Builder
+    private function nearestExpiringLotSubquery(string $column): Builder
     {
         $today = today()->toDateString();
 
         return DB::table('lotes as upcoming_lots')
             ->whereColumn('upcoming_lots.producto_id', 'productos.producto_id')
             ->where('upcoming_lots.estado', 'ACTIVO')
-            ->whereBetween('upcoming_lots.fecha_vencimiento', [$today, today()->addDays(30)->toDateString()])
+            ->where('upcoming_lots.fecha_vencimiento', '>=', $today)
             ->whereExists(function (Builder $query) {
                 $query->selectRaw('1')
                     ->from('inventario as upcoming_inventory')
+                    ->join('ubicaciones as upcoming_locations', 'upcoming_locations.ubicacion_id', '=', 'upcoming_inventory.ubicacion_id')
                     ->whereColumn('upcoming_inventory.lote_id', 'upcoming_lots.lote_id')
+                    ->whereColumn('upcoming_locations.sede_id', 'productos.sede_id')
                     ->where('upcoming_inventory.cantidad', '>', 0);
             })
             ->orderBy('upcoming_lots.fecha_vencimiento')

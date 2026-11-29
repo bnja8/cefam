@@ -6,6 +6,7 @@ namespace Database\Seeders;
 
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class DemoDataSeeder extends Seeder
 {
@@ -13,8 +14,12 @@ class DemoDataSeeder extends Seeder
     public function run(): void
     {
         $userRut = DB::table('usuarios')->where('rut', '12345674')->value('rut');
+        $sedeId = DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
         if (! $userRut) {
             throw new \RuntimeException('Ejecuta primero php artisan db:seed para crear los datos base.');
+        }
+        if (! $sedeId) {
+            throw new \RuntimeException('Ejecuta primero php artisan db:seed para crear la sede base.');
         }
 
         $patients = [];
@@ -29,6 +34,7 @@ class DemoDataSeeder extends Seeder
             DB::table('pacientes')->updateOrInsert(
                 ['rut' => $rut],
                 [
+                    'public_id' => $this->publicIdFor('pacientes', ['rut' => $rut]),
                     'nombre' => $name,
                     'apellidoPaterno' => $lastName,
                     'apellidoMaterno' => $secondLastName,
@@ -41,8 +47,8 @@ class DemoDataSeeder extends Seeder
         }
 
         $categoryIds = [
-            'medicine' => DB::table('categorias_producto')->where('nombre', 'Medicamentos')->value('categoria_id'),
-            'supplies' => DB::table('categorias_producto')->where('nombre', 'Insumos clínicos')->value('categoria_id'),
+            'medicine' => DB::table('categorias_producto')->where('sede_id', $sedeId)->where('nombre', 'Medicamentos')->value('categoria_id'),
+            'supplies' => DB::table('categorias_producto')->where('sede_id', $sedeId)->where('nombre', 'Insumos clínicos')->value('categoria_id'),
         ];
         foreach ($categoryIds as $categoryId) {
             if (! $categoryId) {
@@ -64,8 +70,10 @@ class DemoDataSeeder extends Seeder
             ['DEMO-MED-004', 'Producto de demostración inactivo', 'medicine', false],
         ] as [$code, $name, $category, $active]) {
             DB::table('productos')->updateOrInsert(
-                ['numero_serie' => $code],
+                ['sede_id' => $sedeId, 'numero_serie' => $code],
                 [
+                    'sede_id' => $sedeId,
+                    'public_id' => $this->publicIdFor('productos', ['numero_serie' => $code]),
                     'nombre' => $name,
                     'descripcion' => 'Registro de demostración para pruebas de búsqueda y filtros.',
                     'categoria_id' => $categoryIds[$category],
@@ -74,7 +82,7 @@ class DemoDataSeeder extends Seeder
                     'activo' => $active,
                 ]
             );
-            $products[$code] = DB::table('productos')->where('numero_serie', $code)->value('producto_id');
+            $products[$code] = DB::table('productos')->where('sede_id', $sedeId)->where('numero_serie', $code)->value('producto_id');
             DB::table('productos')->where('producto_id', $products[$code])->whereNull('unidad_base_inventario_id')
                 ->update(['unidad_base_inventario_id' => $baseUnitId]);
             DB::table('presentaciones_producto')->insertOrIgnore([
@@ -87,7 +95,7 @@ class DemoDataSeeder extends Seeder
 
         $locations = [];
         foreach (['BODEGA', 'VITRINA', 'CARRO_PARO', 'CARRO_UNIDOSIS'] as $type) {
-            $locations[$type] = DB::table('ubicaciones')->where('tipo', $type)->value('ubicacion_id');
+            $locations[$type] = DB::table('ubicaciones')->where('sede_id', $sedeId)->where('tipo', $type)->value('ubicacion_id');
             if (! $locations[$type]) {
                 throw new \RuntimeException('Ejecuta primero php artisan db:seed para crear las ubicaciones base.');
             }
@@ -107,6 +115,7 @@ class DemoDataSeeder extends Seeder
             DB::table('lotes')->updateOrInsert(
                 ['producto_id' => $productId, 'numero_lote' => $lotNumber],
                 [
+                    'public_id' => $this->publicIdFor('lotes', ['producto_id' => $productId, 'numero_lote' => $lotNumber]),
                     'fecha_vencimiento' => now()->addDays($daysToExpiry)->toDateString(),
                     'fecha_recepcion' => now()->subDays(12),
                     'estado' => $state,
@@ -130,7 +139,7 @@ class DemoDataSeeder extends Seeder
             }
         }
 
-        $professionalId = DB::table('personal_salud')->where('rut', '123456785')->value('rut');
+        $professionalId = DB::table('personal_salud')->where('sede_id', $sedeId)->where('rut', '123456785')->value('rut');
         if ($professionalId) {
             foreach ([
                 ['DEMO-REC-001', 'elena', 'DEMO-MED-001', 'VIGENTE', 90],
@@ -142,8 +151,10 @@ class DemoDataSeeder extends Seeder
                 }
                 $expiresAt = now()->addDays($daysUntilExpiry)->toDateString();
                 DB::table('recetas')->updateOrInsert(
-                    ['numero_receta' => $number],
+                    ['sede_id' => $sedeId, 'numero_receta' => $number],
                     [
+                        'sede_id' => $sedeId,
+                        'public_id' => $this->publicIdFor('recetas', ['numero_receta' => $number]),
                         'paciente_rut' => $patients[$patientKey],
                         'profesional_rut' => $professionalId,
                         'fecha_emision' => $issuedAt,
@@ -153,7 +164,7 @@ class DemoDataSeeder extends Seeder
                         'observacion' => 'Receta de demostración.',
                     ]
                 );
-                $prescriptionId = DB::table('recetas')->where('numero_receta', $number)->value('receta_id');
+                $prescriptionId = DB::table('recetas')->where('sede_id', $sedeId)->where('numero_receta', $number)->value('receta_id');
                 DB::table('receta_detalle')->updateOrInsert(
                     ['receta_id' => $prescriptionId, 'producto_id' => $products[$productCode]],
                     [
@@ -174,6 +185,10 @@ class DemoDataSeeder extends Seeder
             DB::table('personas_autorizadas')->updateOrInsert(
                 ['paciente_rut' => $patients[$patientKey], 'rut' => $rut],
                 [
+                    'public_id' => $this->publicIdFor('personas_autorizadas', [
+                        'paciente_rut' => $patients[$patientKey],
+                        'rut' => $rut,
+                    ]),
                     'nombre' => $name,
                     'apellidoPaterno' => $lastName,
                     'apellidoMaterno' => $secondLastName,
@@ -190,13 +205,15 @@ class DemoDataSeeder extends Seeder
             ['DEMO-Programa Inactivo', false],
         ] as [$name, $active]) {
             DB::table('programas_salud')->updateOrInsert(
-                ['nombre' => $name],
+                ['sede_id' => $sedeId, 'nombre' => $name],
                 [
+                    'sede_id' => $sedeId,
+                    'public_id' => $this->publicIdFor('programas_salud', ['nombre' => $name]),
                     'descripcion' => 'Programa de demostración para pruebas.',
                     'activo' => $active,
                 ]
             );
-            $programs[$name] = DB::table('programas_salud')->where('nombre', $name)->value('programa_id');
+            $programs[$name] = DB::table('programas_salud')->where('sede_id', $sedeId)->where('nombre', $name)->value('programa_id');
         }
 
         foreach ([
@@ -231,8 +248,16 @@ class DemoDataSeeder extends Seeder
         ] as [$state, $daysAgo, $productCode, $quantity]) {
             $requestedAt = $monthStart->copy()->subDays($daysAgo)->setTime(10, 0);
             DB::table('solicitudes_reposicion')->updateOrInsert(
-                ['usuario_rut' => $userRut, 'estado' => $state, 'fecha_solicitud' => $requestedAt],
-                ['usuario_rut' => $userRut]
+                ['sede_id' => $sedeId, 'usuario_rut' => $userRut, 'estado' => $state, 'fecha_solicitud' => $requestedAt],
+                [
+                    'sede_id' => $sedeId,
+                    'public_id' => $this->publicIdFor('solicitudes_reposicion', [
+                        'usuario_rut' => $userRut,
+                        'estado' => $state,
+                        'fecha_solicitud' => $requestedAt,
+                    ]),
+                    'usuario_rut' => $userRut,
+                ]
             );
             $requestId = DB::table('solicitudes_reposicion')
                 ->where('usuario_rut', $userRut)
@@ -252,15 +277,17 @@ class DemoDataSeeder extends Seeder
         ] as [$shipmentCode, $origin, $requestState, $productCode, $lotNumber, $quantity, $daysAgo]) {
             $receivedAt = $monthStart->copy()->subDays($daysAgo)->setTime(14, 30);
             DB::table('remesas')->updateOrInsert(
-                ['codigo_remesa' => $shipmentCode],
+                ['sede_id' => $sedeId, 'codigo_remesa' => $shipmentCode],
                 [
+                    'sede_id' => $sedeId,
+                    'public_id' => $this->publicIdFor('remesas', ['codigo_remesa' => $shipmentCode]),
                     'origen' => $origin,
                     'fecha_recepcion' => $receivedAt,
                     'solicitud_id' => $requestState ? $requestIds[$requestState] : null,
                     'usuario_rut' => $userRut,
                 ]
             );
-            $shipmentId = DB::table('remesas')->where('codigo_remesa', $shipmentCode)->value('remesa_id');
+            $shipmentId = DB::table('remesas')->where('sede_id', $sedeId)->where('codigo_remesa', $shipmentCode)->value('remesa_id');
             DB::table('remesa_detalle')->updateOrInsert(
                 [
                     'remesa_id' => $shipmentId,
@@ -291,6 +318,7 @@ class DemoDataSeeder extends Seeder
                 ],
                 [
                     'tipo_movimiento' => $movementType,
+                    'sede_id' => $sedeId,
                     'cantidad' => $quantity,
                     'fecha_hora' => $movementAt,
                     'usuario_rut' => $userRut,
@@ -320,5 +348,10 @@ class DemoDataSeeder extends Seeder
         };
 
         return $digits.$verifier;
+    }
+
+    private function publicIdFor(string $table, array $identity): string
+    {
+        return (string) (DB::table($table)->where($identity)->value('public_id') ?: Str::uuid());
     }
 }

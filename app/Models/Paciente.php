@@ -4,11 +4,13 @@
 namespace App\Models;
 
 use App\Support\People\PersonName;
+use App\Support\Records\HasPublicId;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 class Paciente extends Model
 {
+    use HasPublicId;
     protected $table = 'pacientes';
 
     protected $primaryKey = 'rut';

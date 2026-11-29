@@ -20,6 +20,6 @@ class ResolveInventoryAdjustmentRequest extends InventoryRequest
 
     protected function auditRecordId(): int|string|null
     {
-        return $this->route('adjustmentId');
+        return $this->route('adjustmentPublicId');
     }
 }

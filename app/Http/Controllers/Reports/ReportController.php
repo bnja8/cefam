@@ -8,6 +8,7 @@ use App\Rules\FourDigitDate;
 use App\Services\Audit\AuditLogger;
 use App\Services\Reports\ReportCsvValueSanitizer;
 use App\Services\Reports\ReportQueryService;
+use App\Services\Sedes\SedeContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -30,6 +31,12 @@ class ReportController extends Controller
             'desde' => ['nullable', 'bail', new FourDigitDate()],
             'hasta' => ['nullable', 'bail', new FourDigitDate(), 'after_or_equal:desde'],
         ]) : [];
+        $deliverySites = $screen === 'deliveries'
+            ? app(SedeContext::class)->scope(DB::table('sedes'), 'sedes.sede_id')
+                ->where('sedes.activa', true)
+                ->orderBy('sedes.nombre')
+                ->get(['sedes.sede_id', 'sedes.nombre'])
+            : collect();
         $stockFilters = $screen === 'stock' ? $request->validate([
             'buscar_categoria' => ['nullable', 'string', 'max:100'],
             'estado_producto' => ['nullable', Rule::in(['activo', 'inactivo', 'todos'])],
@@ -48,6 +55,11 @@ class ReportController extends Controller
         ]) : [];
         $deliveryFilters = $screen === 'deliveries' ? $request->validate([
             'buscar_entrega' => ['nullable', 'string', 'max:100'],
+            'sede_id' => ['nullable', 'integer', Rule::in($deliverySites->pluck('sede_id')->all())],
+        ]) : [];
+        $controlledFilters = $screen === 'controlled' ? $request->validate([
+            'buscar_producto' => ['nullable', 'string', 'max:100'],
+            'buscar_lote' => ['nullable', 'string', 'max:100'],
         ]) : [];
         $kardexFilters = $screen === 'kardex' ? $request->validate([
             'buscar_kardex' => ['nullable', 'string', 'max:100'],
@@ -59,12 +71,12 @@ class ReportController extends Controller
             ? $queries->deliveries($filters + $deliveryFilters)->paginate(15)->withQueryString()
             : null;
         $controlledMovements = $screen === 'controlled'
-            ? $queries->controlledMovements($filters)->paginate(15)->withQueryString()
+            ? $queries->controlledMovements($filters + $controlledFilters)->paginate(15)->withQueryString()
             : null;
         $kardexEntries = $screen === 'kardex'
             ? $queries->kardex($filters + $kardexFilters)->paginate(15)->withQueryString()
             : null;
-        $stockByCategory = $screen === 'stock' ? DB::table('categorias_producto')
+        $stockByCategory = $screen === 'stock' ? app(SedeContext::class)->scope(DB::table('categorias_producto'), 'categorias_producto.sede_id')
             ->leftJoin('productos', function ($join) use ($stockFilters) {
                 $join->on('productos.categoria_id', '=', 'categorias_producto.categoria_id')
                     ->when(($stockFilters['estado_producto'] ?? 'activo') !== 'todos', fn ($query) => $query
@@ -113,6 +125,8 @@ class ReportController extends Controller
             'controlledMovements' => $controlledMovements,
             'kardexEntries' => $kardexEntries,
             'deliveryFilters' => $deliveryFilters,
+            'deliverySites' => $deliverySites,
+            'controlledFilters' => $controlledFilters,
         ];
 
         return $request->expectsJson()
@@ -123,12 +137,19 @@ class ReportController extends Controller
     public function export(Request $request, AuditLogger $audit, ReportQueryService $queries): StreamedResponse
     {
         $this->authorizeReportAccess($audit, 'reports.export');
+        $availableSiteIds = app(SedeContext::class)->scope(DB::table('sedes'), 'sedes.sede_id')
+            ->where('sedes.activa', true)
+            ->pluck('sedes.sede_id')
+            ->all();
         $data = $request->validate([
             'tipo' => ['nullable', 'in:movimientos,entregas,existencias,vencimientos,controlados,kardex'],
             'desde' => ['nullable', 'bail', new FourDigitDate()],
             'hasta' => ['nullable', 'bail', new FourDigitDate(), 'after_or_equal:desde'],
             'buscar_entrega' => ['nullable', 'string', 'max:100'],
             'buscar_kardex' => ['nullable', 'string', 'max:100'],
+            'buscar_producto' => ['nullable', 'string', 'max:100'],
+            'buscar_lote' => ['nullable', 'string', 'max:100'],
+            'sede_id' => ['nullable', 'integer', Rule::in($availableSiteIds)],
         ]);
         $type = $data['tipo'] ?? 'movimientos';
         if ($type === 'controlados') {
@@ -183,7 +204,7 @@ class ReportController extends Controller
                 'filename' => 'reporte-existencias.csv',
                 'entity' => 'inventario',
                 'headers' => ['Producto', 'Código', 'Categoría', 'Lote', 'Vencimiento', 'Estado del lote', 'Ubicación', 'Cantidad en unidad base', 'Unidad base', 'Stock mínimo'],
-                'query' => fn () => $queries->inventory(),
+                'query' => fn () => $queries->inventory($filters),
                 'row' => fn ($row) => [
                     $row->producto,
                     $row->codigo_producto,
@@ -201,7 +222,7 @@ class ReportController extends Controller
                 'filename' => 'reporte-vencimientos.csv',
                 'entity' => 'lotes',
                 'headers' => ['Estado', 'Producto', 'Código', 'Lote', 'Vencimiento', 'Ubicación', 'Cantidad en unidad base', 'Unidad base'],
-                'query' => fn () => $queries->expiring(),
+                'query' => fn () => $queries->expiring($filters),
                 'row' => fn ($row) => [
                     $row->fecha_vencimiento < now()->toDateString() ? 'VENCIDO' : 'POR VENCER',
                     $row->producto,

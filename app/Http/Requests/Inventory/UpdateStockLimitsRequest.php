@@ -12,7 +12,14 @@ class UpdateStockLimitsRequest extends InventoryRequest
 
     protected function getRedirectUrl(): string
     {
-        $url = route('products.stock', $this->route('productId'));
+        $publicId = (string) $this->route('productPublicId');
+        $url = app(\App\Services\Records\RecordAccessService::class)->signedRoute(
+            'products.stock',
+            'productos',
+            $publicId,
+            ['productPublicId' => $publicId],
+            $this
+        );
         $locationId = filter_var($this->input('ubicacion_id'), FILTER_VALIDATE_INT);
 
         return $locationId === false

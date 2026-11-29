@@ -22,7 +22,7 @@
         </div>
 
         <div class="card-body">
-            <form action="{{ route('alerts.map') }}" method="get" class="form-grid alert-search-form">
+            <form action="{{ route('alerts.map') }}" method="get" class="form-grid alert-search-form" data-live-search>
                 <div class="form-group">
                     <label for="buscar-alerta">Producto o número de lote</label>
                     <input class="form-control" id="buscar-alerta" name="buscar_alerta" value="{{ $alertFilters['buscar_alerta'] ?? '' }}" placeholder="Nombre del producto o lote">
@@ -125,9 +125,13 @@
                             <span><i class="fa-regular fa-calendar" aria-hidden="true"></i> Detectada: {{ \Illuminate\Support\Carbon::parse($detectedAt)->format('d/m/Y - H:i') }}</span>
                             <span><i class="fa-solid fa-user" aria-hidden="true"></i> Responsable: {{ $alert->responsable ?? 'Sin asignar' }}</span>
                         </div>
-                        <a class="btn btn-outline btn-small alert-enter-link" href="{{ route('alerts.show', $alert->alerta_id) }}">
-                            <span>Ingresar</span><i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
-                        </a>
+                        @if (is_string($alert->show_url))
+                            <a class="btn btn-outline btn-small alert-enter-link" href="{{ $alert->show_url }}">
+                                <span>Ingresar</span><i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
+                            </a>
+                        @else
+                            <span class="person-card-unavailable">Detalle no disponible</span>
+                        @endif
                     </article>
                 @empty
                     <p class="alert-empty-state">No hay alertas activas que coincidan con los filtros seleccionados.</p>
@@ -143,7 +147,70 @@
                 <h2 class="card-title"><i class="fa-solid fa-clock-rotate-left"></i> Historial de Alertas</h2>
                 <p>Registro de responsables, cambios, seguimientos y fecha de cada acción.</p>
             </div>
+            <a class="btn btn-primary" href="{{ route('alerts.history.export', $historyFilters) }}">
+                <i class="fa-solid fa-file-csv" aria-hidden="true"></i> Imprimir CSV
+            </a>
         </div>
+        <div class="card-body">
+        <form action="{{ route('alerts.history') }}" method="get" class="form-grid alert-search-form alert-history-filters" data-live-search>
+            <div class="form-group">
+                <label for="fecha-historial-alertas">Fecha</label>
+                <input class="form-control" id="fecha-historial-alertas" name="fecha" type="date" value="{{ $historyFilters['fecha'] ?? '' }}">
+            </div>
+            <div class="form-group">
+                <label for="producto-historial-alertas">Producto</label>
+                <select class="form-control" id="producto-historial-alertas" name="producto_id">
+                    <option value="">Todos los productos</option>
+                    @foreach ($products as $product)
+                        <option value="{{ $product->producto_id }}" @selected((string) ($historyFilters['producto_id'] ?? '') === (string) $product->producto_id)>{{ $product->nombre }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="lote-historial-alertas">Lote</label>
+                <select class="form-control" id="lote-historial-alertas" name="lote_id">
+                    <option value="">Todos los lotes</option>
+                    @foreach ($lots as $lot)
+                        <option value="{{ $lot->lote_id }}" @selected((string) ($historyFilters['lote_id'] ?? '') === (string) $lot->lote_id)>{{ $lot->producto ? $lot->producto.' · ' : '' }}{{ $lot->numero_lote }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="realizada-por-historial-alertas">Realizada por</label>
+                <select class="form-control" id="realizada-por-historial-alertas" name="realizada_por">
+                    <option value="">Todos los usuarios</option>
+                    @foreach ($actors as $actor)
+                        <option value="{{ $actor->rut }}" @selected(($historyFilters['realizada_por'] ?? '') === $actor->rut)>{{ $actor->nombre ?: $actor->rut }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="buscar-historial-alertas">Buscar en el historial</label>
+                <input class="form-control" id="buscar-historial-alertas" name="buscar_historial" value="{{ $historyFilters['buscar_historial'] ?? '' }}" placeholder="Producto, lote, n.º de alerta, usuario o detalle">
+            </div>
+            <div class="form-group">
+                <label for="tipo-alerta-historial">Tipo de alerta</label>
+                <select class="form-control" id="tipo-alerta-historial" name="tipo_alerta">
+                    <option value="">Todos los tipos de alerta</option>
+                    @foreach ($historyAlertTypes as $value => $label)
+                        <option value="{{ $value }}" @selected(($historyFilters['tipo_alerta'] ?? '') === $value)>{{ $label }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="tipo-evento-historial">Tipo de acción</label>
+                <select class="form-control" id="tipo-evento-historial" name="tipo_evento">
+                    <option value="">Todas las acciones</option>
+                    @foreach ($historyEventTypes as $value => $label)
+                        <option value="{{ $value }}" @selected(($historyFilters['tipo_evento'] ?? '') === $value)>{{ $label }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="form-actions">
+                <button class="btn btn-primary" type="submit"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Buscar</button>
+                <a class="btn btn-outline" href="{{ route('alerts.history') }}">Limpiar</a>
+            </div>
+        </form>
         <div class="table-responsive">
             <table class="data-table">
                 <thead>
@@ -172,8 +239,13 @@
                                 <small class="table-subtitle">{{ $historyDate->format('H:i') }}</small>
                             </td>
                             <td>
-                                <a class="text-link" href="{{ route('alerts.show', $history->alerta_id) }}">{{ $history->producto ?? 'Alerta sin producto' }}</a>
+                                @if (is_string($history->show_url))
+                                    <a class="text-link" href="{{ $history->show_url }}">{{ $history->producto ?? 'Alerta sin producto' }}</a>
+                                @else
+                                    <span>{{ $history->producto ?? 'Alerta sin producto' }}</span>
+                                @endif
                                 <small class="table-subtitle">Alerta #{{ $history->alerta_id }}</small>
+                                <small class="table-subtitle">Tipo: {{ $historyAlertTypes[$history->tipo_alerta] ?? str_replace('_', ' ', $history->tipo_alerta) }}</small>
                             </td>
                             <td><span class="alert-history-event">{{ $eventLabel }}</span></td>
                             <td>{{ $actorName }}</td>
@@ -192,12 +264,13 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="7" class="empty-state">Todavía no hay acciones registradas en el historial.</td></tr>
+                        <tr><td colspan="7" class="empty-state">No hay acciones que coincidan con los filtros seleccionados.</td></tr>
                     @endforelse
                 </tbody>
             </table>
         </div>
         <x-record-pagination :paginator="$alertHistory" />
+        </div>
     </section>
     @endif
 @endsection

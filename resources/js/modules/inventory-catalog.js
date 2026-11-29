@@ -4,6 +4,8 @@ export const initializeInventoryCatalog = () => {
     const inventoryRows = document.querySelector('#inventory-product-rows');
     const inventoryStatus = document.querySelector('[data-inventory-status]');
     const inventorySearch = document.querySelector('#inventory-search');
+    const categoryFilter = document.querySelector('#inventory-category-filter');
+    const psychotropicFilter = document.querySelector('#inventory-psychotropic-filter');
     const inventoryCount = document.querySelector('[data-inventory-count]');
     const pagination = document.querySelector('[data-inventory-pagination]');
     const pageLabel = document.querySelector('[data-inventory-page-label]');
@@ -26,6 +28,12 @@ export const initializeInventoryCatalog = () => {
         description.className = 'table-subtitle';
         description.textContent = `${product.cantidad_lotes} ${product.cantidad_lotes === 1 ? 'lote' : 'lotes'} · Unidad base: ${product.unidad_base || 'sin definir'} · Ver lotes y ubicaciones`;
         nameCell.append(link, description);
+
+        const psychotropicCell = document.createElement('td');
+        const psychotropicBadge = document.createElement('span');
+        psychotropicBadge.className = `badge ${product.es_psicotropico ? 'badge-warning' : 'badge-info'}`;
+        psychotropicBadge.textContent = product.es_psicotropico ? 'Sí' : 'No';
+        psychotropicCell.append(psychotropicBadge);
 
         const totalCell = document.createElement('td');
         const total = document.createElement('strong');
@@ -70,7 +78,7 @@ export const initializeInventoryCatalog = () => {
         lotsLink.href = `${product.url}#lotes-producto`;
         lotsLink.textContent = 'Ver lotes';
         actionCell.append(lotsLink);
-        row.append(nameCell, totalCell, availableCell, expiredCell, blockedCell, upcomingLotCell, lotsCell, stateCell, actionCell);
+        row.append(nameCell, psychotropicCell, totalCell, availableCell, expiredCell, blockedCell, upcomingLotCell, lotsCell, stateCell, actionCell);
         return row;
     };
     const loadInventoryPage = async (page = 1) => {
@@ -81,7 +89,11 @@ export const initializeInventoryCatalog = () => {
         try {
             const url = new URL(inventoryTable.dataset.inventoryApi, window.location.origin);
             const term = inventorySearch?.value.trim() ?? '';
+            const categoryId = categoryFilter?.value ?? '';
+            const psychotropic = psychotropicFilter?.value ?? '';
             if (term) url.searchParams.set('buscar', term);
+            if (categoryId) url.searchParams.set('categoria_id', categoryId);
+            if (psychotropic) url.searchParams.set('psicotropico', psychotropic);
             url.searchParams.set('page', String(page));
             const response = await fetch(url, {
                 headers: { Accept: 'application/json' },
@@ -94,7 +106,7 @@ export const initializeInventoryCatalog = () => {
             if (result.data.length === 0) {
                 const empty = document.createElement('tr');
                 const cell = document.createElement('td');
-                cell.colSpan = 9;
+                cell.colSpan = 10;
                 cell.className = 'empty-state';
                 cell.textContent = 'No se encontraron medicamentos o insumos.';
                 empty.append(cell);
@@ -126,6 +138,8 @@ export const initializeInventoryCatalog = () => {
         timer = window.setTimeout(() /* Ejecuta la acción al finalizar la espera. */ => loadInventoryPage(1), 250);
     };
     inventorySearch?.addEventListener('input', scheduleSearch);
+    categoryFilter?.addEventListener('change', scheduleSearch);
+    psychotropicFilter?.addEventListener('change', scheduleSearch);
     previousButton?.addEventListener('click', ()  => {
         loadInventoryPage(Number(pagination.dataset.currentPage) - 1);
     });

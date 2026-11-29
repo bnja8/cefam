@@ -15,7 +15,7 @@ const updateSectionResults = (form, input, html) => {
     const parser = new DOMParser();
     const nextDocument = parser.parseFromString(html, 'text/html');
     const currentSection = form.closest('section');
-    if (!currentSection) return;
+    if (!currentSection) return false;
 
     let nextSection = null;
     if (currentSection.id) {
@@ -26,7 +26,12 @@ const updateSectionResults = (form, input, html) => {
         nextSection = [...nextDocument.querySelectorAll('section')]
             .find((section) => section.querySelector(`form[action="${formAction}"]`) || section.querySelector('form'));
     }
-    if (!nextSection) return;
+    if (!nextSection) return false;
+
+    const resultSelector = '.searchable-cards, .table-responsive, .record-pagination';
+    if (!currentSection.querySelector(resultSelector) || !nextSection.querySelector(resultSelector)) {
+        return false;
+    }
 
     replaceMatchingNodes(currentSection, nextSection, '.searchable-cards');
     replaceMatchingNodes(currentSection, nextSection, '.table-responsive');
@@ -41,6 +46,7 @@ const updateSectionResults = (form, input, html) => {
     }
 
     input.focus({ preventScroll: true });
+    return true;
 };
 
 export const initializeLiveRecordSearch = () => {
@@ -53,7 +59,7 @@ export const initializeLiveRecordSearch = () => {
         if (!(input instanceof HTMLInputElement) || !input.matches(searchInputSelector)) return;
 
         const form = input.form;
-        if (!form || form.method.toLowerCase() !== 'get') return;
+        if (!form?.hasAttribute('data-live-search') || form.method.toLowerCase() !== 'get') return;
 
         const previousTimer = timers.get(form);
         if (previousTimer !== undefined) window.clearTimeout(previousTimer);
@@ -75,21 +81,18 @@ export const initializeLiveRecordSearch = () => {
                 if (!response.ok) throw new Error(`Búsqueda no disponible (${response.status})`);
 
                 const html = await response.text();
-                updateSectionResults(form, input, html);
+                if (!input.isConnected || input.value.trim() !== url.searchParams.get(input.name)?.trim()) return;
+                if (!updateSectionResults(form, input, html)) {
+                    window.location.assign(url.toString());
+                    return;
+                }
                 window.history.replaceState({}, '', `${url.pathname}${url.search}${window.location.hash}`);
             } catch (error) {
-                if (error.name !== 'AbortError') console.error('No se pudo actualizar la búsqueda.', error);
+                if (error.name === 'AbortError') return;
+                console.error('No se pudo actualizar la búsqueda.', error);
+                window.location.assign(url.toString());
             }
         }, SEARCH_DELAY));
-    });
-
-    document.addEventListener('submit', (event) => {
-        const form = event.target;
-        if (!(form instanceof HTMLFormElement) || !form.querySelector(searchInputSelector)) return;
-
-        event.preventDefault();
-        const input = form.querySelector(searchInputSelector);
-        if (input) input.dispatchEvent(new Event('input', { bubbles: true }));
     });
 
     document.addEventListener('click', (event) => {
@@ -98,7 +101,7 @@ export const initializeLiveRecordSearch = () => {
 
         event.preventDefault();
         const section = link.closest('section');
-        const form = section?.querySelector('form[method="get"]');
+        const form = section?.querySelector('form[data-live-search][method="get"]');
         if (!form) {
             window.location.assign(link.href);
             return;
@@ -112,8 +115,14 @@ export const initializeLiveRecordSearch = () => {
             return response.text();
         }).then((html) => {
             const input = form.querySelector(searchInputSelector);
-            if (input) updateSectionResults(form, input, html);
+            if (!input || !updateSectionResults(form, input, html)) {
+                window.location.assign(url.toString());
+                return;
+            }
             window.history.replaceState({}, '', `${url.pathname}${url.search}${window.location.hash}`);
-        }).catch((error) => console.error('No se pudo cargar la página solicitada.', error));
+        }).catch((error) => {
+            console.error('No se pudo cargar la página solicitada.', error);
+            window.location.assign(url.toString());
+        });
     });
 };

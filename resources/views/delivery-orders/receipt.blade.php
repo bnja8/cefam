@@ -18,13 +18,22 @@
         <section class="delivery-order-print-summary">
             <div><span>N° ORDEN ENTREGA</span><strong>{{ $order->numero_orden }}</strong></div>
             <div><span>{{ $order->es_sos ? 'TIPO DE DISPENSACIÓN' : 'FOLIO RECETA COTEJADA' }}</span><strong>{{ $order->es_sos ? 'TRATAMIENTO SOS' : ($order->numero_receta ?: 'Sin folio') }}</strong></div>
+            <div><span>SEDE DE DISPENSACIÓN</span><strong>{{ $order->sede_nombre ?: 'Sede registrada' }}</strong></div>
             <div><span>FECHA Y HORA DESPACHO</span><strong>{{ \Illuminate\Support\Carbon::parse($order->fecha_hora)->format('d/m/Y H:i') }}</strong></div>
         </section>
         <section class="delivery-order-print-patient">
             <div><span>PACIENTE TITULAR</span><strong>{{ $order->paciente }} ({{ $order->rut }})</strong></div>
             <div>
                 <span>PERSONA QUE RETIRA</span>
-                <strong>{{ $order->es_sos ? 'SOS' : ($order->persona_autorizada ? $order->persona_autorizada.($order->persona_autorizada_rut ? ' ('.$order->persona_autorizada_rut.')' : '') : 'Titular: '.$order->paciente.' (RUT '.$order->rut.')') }}</strong>
+                <strong>
+                    @if ($order->es_sos)
+                        SOS
+                    @elseif ($order->persona_autorizada)
+                        {{ $order->persona_autorizada }}{{ $order->persona_autorizada_rut ? ' ('.$order->persona_autorizada_rut.')' : '' }}
+                    @else
+                        Paciente
+                    @endif
+                </strong>
             </div>
         </section>
         <table class="delivery-order-print-items">

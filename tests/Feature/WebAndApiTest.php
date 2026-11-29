@@ -23,6 +23,23 @@ class WebAndApiTest extends TestCase
         $this->get('/pacientes')->assertRedirect('/login');
     }
 
+    public function test_not_found_page_hides_status_code_for_guests_and_authenticated_users(): void
+    {
+        $this->get('/ruta-inexistente')
+            ->assertNotFound()
+            ->assertSee('Página no encontrada')
+            ->assertDontSee('404');
+
+        config(['app.administrator_initial_password' => 'test-only-admin-secret-2026']);
+        $this->seed();
+        $this->actingAs(Usuario::query()->findOrFail('12345674'));
+
+        $this->get('/otra-ruta-inexistente')
+            ->assertNotFound()
+            ->assertSee('Página no encontrada')
+            ->assertDontSee('404');
+    }
+
     public function test_browser_login_renders_dashboard_and_logout_returns_to_login(): void
     {
         $password = 'test-only-admin-secret-2026';

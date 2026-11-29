@@ -8,8 +8,9 @@ return new class extends Migration
 {
     public function up(): void
     {
-        if (Schema::hasColumn('profesionales_salud', 'registro_profesional')) {
-            Schema::table('profesionales_salud', function (Blueprint $table) {
+        $staffTable = Schema::hasTable('personal_salud') ? 'personal_salud' : 'profesionales_salud';
+        if (Schema::hasTable($staffTable) && Schema::hasColumn($staffTable, 'registro_profesional')) {
+            Schema::table($staffTable, function (Blueprint $table) {
                 $table->dropColumn('registro_profesional');
             });
         }
@@ -17,8 +18,9 @@ return new class extends Migration
 
     public function down(): void
     {
-        if (! Schema::hasColumn('profesionales_salud', 'registro_profesional')) {
-            Schema::table('profesionales_salud', function (Blueprint $table) {
+        $staffTable = Schema::hasTable('personal_salud') ? 'personal_salud' : 'profesionales_salud';
+        if (Schema::hasTable($staffTable) && ! Schema::hasColumn($staffTable, 'registro_profesional')) {
+            Schema::table($staffTable, function (Blueprint $table) {
                 $table->string('registro_profesional', 50)->nullable();
             });
         }

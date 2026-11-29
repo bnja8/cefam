@@ -6,6 +6,7 @@ namespace App\Http\Controllers\AuthorizedPeople;
 use App\Http\Controllers\Controller;
 use App\Models\Usuario;
 use App\Services\Audit\AuditLogger;
+use App\Services\Records\RecordAccessService;
 use App\Support\People\PersonName;
 use App\Support\People\Rut;
 use Illuminate\Http\RedirectResponse;
@@ -13,12 +14,13 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class AuthorizedPersonController extends Controller
 {
-    public function index(Request $request): View|JsonResponse
+    public function index(Request $request, RecordAccessService $recordAccess): View|JsonResponse
     {
         $user = Auth::user();
         abort_unless($user instanceof Usuario, 401);
@@ -78,11 +80,10 @@ class AuthorizedPersonController extends Controller
                         });
                 });
             })
-            ->orderBy('personas_autorizadas.apellidoPaterno')
-            ->orderBy('personas_autorizadas.apellidoMaterno')
-            ->orderBy('personas_autorizadas.nombre')
+            ->orderByDesc('personas_autorizadas.persona_autorizada_id')
             ->paginate(15, [
                 'personas_autorizadas.persona_autorizada_id',
+                'personas_autorizadas.public_id',
                 'personas_autorizadas.rut',
                 'personas_autorizadas.vinculo',
                 'personas_autorizadas.activo',
@@ -96,6 +97,27 @@ class AuthorizedPersonController extends Controller
             ? DB::table('pacientes')->where('rut', $filters['paciente_rut'])
                 ->first(['rut', PersonName::expression('pacientes', 'nombre_completo')])
             : null;
+
+        $routePrefix = $request->routeIs('api.v1.*') ? 'api.v1.' : '';
+        $authorizedPeople->getCollection()->each(function ($person) use ($recordAccess, $request, $routePrefix, $user): void {
+            if (! $user->hasPermission('authorized-people.manage')
+                || ! is_string($person->public_id)
+                || $person->public_id === '') {
+                return;
+            }
+            $person->edit_url = $recordAccess->signedRoute(
+                $routePrefix.'authorized-people.edit', 'personas_autorizadas', $person->public_id,
+                ['authorizedPersonPublicId' => $person->public_id], $request
+            );
+            $person->update_url = $recordAccess->signedRoute(
+                $routePrefix.'authorized-people.update', 'personas_autorizadas', $person->public_id,
+                ['authorizedPersonPublicId' => $person->public_id], $request
+            );
+            $person->toggle_url = $recordAccess->signedRoute(
+                $routePrefix.'authorized-people.toggle', 'personas_autorizadas', $person->public_id,
+                ['authorizedPersonPublicId' => $person->public_id], $request
+            );
+        });
 
         if ($request->expectsJson()) {
             return response()->json([
@@ -129,7 +151,7 @@ class AuthorizedPersonController extends Controller
     }
 
     // Valida y guarda un nuevo registro.
-    public function store(Request $request, AuditLogger $audit): RedirectResponse|JsonResponse
+    public function store(Request $request, AuditLogger $audit, RecordAccessService $recordAccess): RedirectResponse|JsonResponse
     {
         $user = Auth::user();
         if (! $user instanceof Usuario || ! $user->hasPermission('authorized-people.manage')) {
@@ -140,6 +162,11 @@ class AuthorizedPersonController extends Controller
         $request->merge(['rut' => Rut::limpiarRut((string) $request->input('rut', ''))]);
         $data = $request->validate([
             'paciente_rut' => ['required', 'string', 'max:12', 'exists:pacientes,rut,activo,1'],
+            'return_patient_public_id' => [
+                'nullable', 'string',
+                Rule::exists('pacientes', 'public_id')->where(fn ($query) => $query
+                    ->where('rut', $request->input('paciente_rut'))),
+            ],
             'rut' => [
                 'required',
                 'string',
@@ -154,27 +181,72 @@ class AuthorizedPersonController extends Controller
             'vinculo' => ['required', 'string', 'max:100'],
         ]);
 
-        $authorizedPersonId = DB::table('personas_autorizadas')->insertGetId($data + ['activo' => true]);
+        $returnPatientPublicId = $data['return_patient_public_id'] ?? null;
+        unset($data['return_patient_public_id']);
+
+        $authorizedPersonPublicId = (string) Str::uuid();
+        $authorizedPersonId = DB::table('personas_autorizadas')->insertGetId($data + [
+            'public_id' => $authorizedPersonPublicId,
+            'activo' => true,
+        ]);
         $audit->record('CREACION', 'personas_autorizadas', $authorizedPersonId, 'EXITOSO', [
             'rut' => $data['rut'],
             'paciente_rut' => $data['paciente_rut'],
         ]);
 
         if ($request->expectsJson()) {
+            $routeName = $request->routeIs('api.v1.*')
+                ? 'api.v1.authorized-people.edit'
+                : 'authorized-people.edit';
             return response()->json([
                 'message' => 'Persona autorizada registrada.',
-                'data' => ['persona_autorizada_id' => $authorizedPersonId] + $data,
+                'data' => [
+                    'public_id' => $authorizedPersonPublicId,
+                    'edit_url' => $recordAccess->signedRoute(
+                        $routeName,
+                        'personas_autorizadas',
+                        $authorizedPersonPublicId,
+                        ['authorizedPersonPublicId' => $authorizedPersonPublicId],
+                        $request
+                    ),
+                ] + $data,
             ], 201);
+        }
+
+        if (is_string($returnPatientPublicId) && $returnPatientPublicId !== '') {
+            $fichaPublicId = DB::table('fichas_pacientes')->where('paciente_rut', $data['paciente_rut'])->value('public_id');
+            abort_unless(is_string($fichaPublicId) && $fichaPublicId !== '', 404);
+
+            return redirect()->to($recordAccess->signedRoute(
+                'patients.file',
+                'fichas',
+                $fichaPublicId,
+                ['fichaPublicId' => $fichaPublicId],
+                $request
+            ))->with('status', 'Persona autorizada asociada al paciente.');
         }
 
         return redirect()->route('authorized-people.index')->with('status', 'Persona autorizada registrada.');
     }
 
-    public function edit(int $authorizedPersonId, AuditLogger $audit, Request $request): View|JsonResponse
+    public function edit(
+        string $authorizedPersonPublicId,
+        AuditLogger $audit,
+        Request $request,
+        RecordAccessService $recordAccess
+    ): View|JsonResponse
     {
-        $this->authorizePermission('authorized-people.manage', $audit, 'personas_autorizadas', $authorizedPersonId);
-        $authorizedPerson = DB::table('personas_autorizadas')->where('persona_autorizada_id', $authorizedPersonId)->first();
+        $authorizedPerson = DB::table('personas_autorizadas')->where('public_id', $authorizedPersonPublicId)->first();
         abort_unless($authorizedPerson, 404);
+        $authorizedPersonId = (int) $authorizedPerson->persona_autorizada_id;
+        $this->authorizePermission('authorized-people.manage', $audit, 'personas_autorizadas', $authorizedPersonId);
+        $updateRoute = $request->routeIs('api.v1.*')
+            ? 'api.v1.authorized-people.update'
+            : 'authorized-people.update';
+        $authorizedPerson->update_url = $recordAccess->signedRoute(
+            $updateRoute, 'personas_autorizadas', $authorizedPersonPublicId,
+            ['authorizedPersonPublicId' => $authorizedPersonPublicId], $request
+        );
 
         $selectedPatient = DB::table('pacientes')
             ->where('rut', old('paciente_rut', $authorizedPerson->paciente_rut))
@@ -197,11 +269,12 @@ class AuthorizedPersonController extends Controller
     }
 
     // Valida y actualiza el registro existente.
-    public function update(Request $request, int $authorizedPersonId, AuditLogger $audit): RedirectResponse|JsonResponse
+    public function update(Request $request, string $authorizedPersonPublicId, AuditLogger $audit): RedirectResponse|JsonResponse
     {
-        $this->authorizePermission('authorized-people.manage', $audit, 'personas_autorizadas', $authorizedPersonId);
-        $authorizedPerson = DB::table('personas_autorizadas')->where('persona_autorizada_id', $authorizedPersonId)->first();
+        $authorizedPerson = DB::table('personas_autorizadas')->where('public_id', $authorizedPersonPublicId)->first();
         abort_unless($authorizedPerson, 404);
+        $authorizedPersonId = (int) $authorizedPerson->persona_autorizada_id;
+        $this->authorizePermission('authorized-people.manage', $audit, 'personas_autorizadas', $authorizedPersonId);
         $request->merge(['rut' => Rut::limpiarRut((string) $request->input('rut', ''))]);
         $data = $request->validate([
             'paciente_rut' => ['required', 'string', 'max:12', 'exists:pacientes,rut,activo,1'],
@@ -233,11 +306,12 @@ class AuthorizedPersonController extends Controller
         return redirect()->route('authorized-people.index')->with('status', 'Datos de la persona autorizada actualizados.');
     }
 
-    public function toggle(int $authorizedPersonId, AuditLogger $audit, Request $request): RedirectResponse|JsonResponse
+    public function toggle(string $authorizedPersonPublicId, AuditLogger $audit, Request $request): RedirectResponse|JsonResponse
     {
-        $this->authorizePermission('authorized-people.manage', $audit, 'personas_autorizadas', $authorizedPersonId);
-        $authorizedPerson = DB::table('personas_autorizadas')->where('persona_autorizada_id', $authorizedPersonId)->first();
+        $authorizedPerson = DB::table('personas_autorizadas')->where('public_id', $authorizedPersonPublicId)->first();
         abort_unless($authorizedPerson, 404);
+        $authorizedPersonId = (int) $authorizedPerson->persona_autorizada_id;
+        $this->authorizePermission('authorized-people.manage', $audit, 'personas_autorizadas', $authorizedPersonId);
 
         $active = ! $authorizedPerson->activo;
         DB::table('personas_autorizadas')->where('persona_autorizada_id', $authorizedPersonId)->update(['activo' => $active]);

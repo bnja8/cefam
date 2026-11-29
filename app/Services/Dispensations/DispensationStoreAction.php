@@ -4,9 +4,11 @@ namespace App\Services\Dispensations;
 
 use App\Services\Audit\AuditLogger;
 use App\Services\Patients\PatientFileService;
+use App\Services\Sedes\SedeContext;
 use App\Support\People\PersonName;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class DispensationStoreAction
@@ -23,16 +25,18 @@ class DispensationStoreAction
     {
         $audit = $this->audit;
         $patientFiles = $this->patientFiles;
+        $sedeId = app(SedeContext::class)->writeSedeId();
 
         $hasControlledProduct = DB::table('productos')
             ->whereIn('producto_id', collect($data['detalles'])->pluck('producto_id'))
+            ->where('sede_id', $sedeId)
             ->where('es_controlado', true)
             ->exists();
         $authorizerRut = $hasControlledProduct
             ? $this->authorization->authorizeControlledDispensation($data)
             : null;
 
-        $delivery = DB::transaction(function () use ($data, $audit, $authorizerRut, $patientFiles, $hasControlledProduct) {
+        $delivery = DB::transaction(function () use ($data, $audit, $authorizerRut, $patientFiles, $hasControlledProduct, $sedeId) {
             $isSos = filter_var($data['tratamiento_sos'] ?? false, FILTER_VALIDATE_BOOLEAN);
             $patient = DB::table('pacientes')->where('rut', $data['paciente_rut'])
                 ->where('activo', true)->lockForUpdate()->first();
@@ -50,15 +54,12 @@ class DispensationStoreAction
             if (! $isSos && ! $recipe) {
                 throw ValidationException::withMessages(['receta_id' => 'La receta está vencida, no corresponde al paciente o no está vigente.']);
             }
-            $treatment = $recipe ? DB::table('tratamientos')
-                ->where('receta_id', $recipe->receta_id)
-                ->lockForUpdate()
-                ->first() : null;
-            $monthlyLimitApplies = ! $isSos && $treatment
-                && (bool) $treatment->activo
-                && $treatment->fecha_inicio <= $today
-                && ($treatment->fecha_termino === null || $treatment->fecha_termino >= $today);
-
+            if ($recipe && (int) $recipe->sede_id !== $sedeId) {
+                $recipeSiteName = DB::table('sedes')->where('sede_id', $recipe->sede_id)->value('nombre') ?: 'otra sede';
+                throw ValidationException::withMessages([
+                    'receta_id' => 'Paciente consta con receta vigente pero en la sede '.$recipeSiteName.'.',
+                ]);
+            }
             if (! empty($data['nueva_persona_autorizada'])) {
                 $newAuthorizedPerson = $data['nueva_persona_autorizada'];
                 $duplicate = DB::table('personas_autorizadas')
@@ -73,6 +74,7 @@ class DispensationStoreAction
                 }
 
                 $authorizedPersonId = DB::table('personas_autorizadas')->insertGetId([
+                    'public_id' => (string) Str::uuid(),
                     ...$newAuthorizedPerson,
                     'paciente_rut' => $patient->rut,
                     'activo' => true,
@@ -113,7 +115,11 @@ class DispensationStoreAction
                     'duracion_dias',
                     'es_sos',
                     'frecuencia',
+                    'horario',
                     'indicaciones',
+                    'producto_nombre_snapshot',
+                    'producto_concentracion_snapshot',
+                    'producto_forma_snapshot',
                     'productos.es_controlado',
                 ])
                 ->keyBy('producto_id') : collect();
@@ -125,28 +131,28 @@ class DispensationStoreAction
                 ->selectRaw('SUM(entrega_detalle.cantidad) as cantidad')
                 ->groupBy('entrega_detalle.producto_id')
                 ->pluck('cantidad', 'producto_id') : collect();
-            $monthStart = now()->startOfMonth()->startOfDay();
-            $nextMonthStart = $monthStart->copy()->addMonthNoOverflow();
-            $alreadyDispensedThisMonth = $recipe && $monthlyLimitApplies
-                ? DB::table('entrega_detalle')
-                    ->join('entregas', 'entregas.entrega_id', '=', 'entrega_detalle.entrega_id')
-                    ->where('entregas.receta_id', $recipe->receta_id)
-                    ->where('entregas.estado', 'CONFIRMADA')
-                    ->where('entregas.fecha_hora', '>=', $monthStart)
-                    ->where('entregas.fecha_hora', '<', $nextMonthStart)
-                    ->select('entrega_detalle.producto_id')
-                    ->selectRaw('SUM(entrega_detalle.cantidad) as cantidad')
-                    ->groupBy('entrega_detalle.producto_id')
-                    ->pluck('cantidad', 'producto_id')
-                : collect();
-
+            if ($recipe) {
+                $alreadyPrepared = DB::table('preparacion_unidosis_detalle')
+                    ->join('preparaciones_unidosis', 'preparaciones_unidosis.preparacion_id', '=', 'preparacion_unidosis_detalle.preparacion_id')
+                    ->join('receta_detalle', 'receta_detalle.receta_detalle_id', '=', 'preparacion_unidosis_detalle.receta_detalle_id')
+                    ->where('preparaciones_unidosis.receta_id', $recipe->receta_id)
+                    ->where('preparaciones_unidosis.estado', '<>', 'ANULADA')
+                    ->select('receta_detalle.producto_id')
+                    ->selectRaw('SUM(preparacion_unidosis_detalle.cantidad) as cantidad')
+                    ->groupBy('receta_detalle.producto_id')
+                    ->pluck('cantidad', 'producto_id');
+                foreach ($alreadyPrepared as $productId => $quantity) {
+                    $alreadyDispensed->put(
+                        $productId,
+                        (float) ($alreadyDispensed->get($productId) ?? 0) + (float) $quantity
+                    );
+                }
+            }
             if (! $isSos) {
                 $this->prescriptionValidator->validate(
                     $data,
                     $prescribedDetails,
-                    $alreadyDispensed,
-                    $alreadyDispensedThisMonth,
-                    (bool) $monthlyLimitApplies
+                    $alreadyDispensed
                 );
             }
             $requiresControlledAuthorization = $hasControlledProduct;
@@ -156,9 +162,10 @@ class DispensationStoreAction
                 ]);
             }
 
-            $locationIds = DB::table('ubicaciones')->where('tipo', 'VITRINA')->pluck('ubicacion_id')->all();
+            $locationIds = DB::table('ubicaciones')->where('sede_id', $sedeId)->where('tipo', 'VITRINA')->pluck('ubicacion_id')->all();
 
             $deliveryId = DB::table('entregas')->insertGetId([
+                'public_id' => (string) Str::uuid(),
                 'paciente_rut' => $patient->rut,
                 'ficha_id' => $fichaId,
                 'persona_autorizada_id' => $data['persona_autorizada_id'] ?? null,
@@ -166,6 +173,7 @@ class DispensationStoreAction
                 'persona_autorizada_nombre_snapshot' => $authorizedPerson ? PersonName::format($authorizedPerson) : null,
                 'persona_autorizada_rut_snapshot' => $authorizedPerson->rut ?? null,
                 'receta_id' => $recipe?->receta_id,
+                'sede_id' => $sedeId,
                 'es_sos' => $isSos,
                 'usuario_rut' => Auth::id(),
                 'estado' => 'CONFIRMADA',
@@ -184,8 +192,6 @@ class DispensationStoreAction
                     $recipe,
                     $prescribedDetails,
                     $alreadyDispensed,
-                    $alreadyDispensedThisMonth,
-                    (bool) $monthlyLimitApplies,
                     $locationIds,
                     $authorizerRut,
                     (string) Auth::id(),
@@ -199,6 +205,7 @@ class DispensationStoreAction
                 ]);
             }
             $orderId = DB::table('ordenes_entrega')->insertGetId([
+                'public_id' => (string) Str::uuid(),
                 'entrega_id' => $deliveryId,
                 'numero_orden' => 'ORD-'.now()->format('Ymd').'-'.str_pad((string) $deliveryId, 8, '0', STR_PAD_LEFT),
                 'plantilla' => 'COMPROBANTE_FARMACIA_V1',
@@ -225,7 +232,7 @@ class DispensationStoreAction
                     ->where('receta_detalle.receta_id', $recipe->receta_id)
                     ->whereRaw('receta_detalle.cantidad_indicada > COALESCE(dispensado.cantidad_dispensada, 0) + 0.00001')
                     ->exists();
-                if (! $monthlyLimitApplies && ! $hasUndispensedPrescriptionItems) {
+                if (! $hasUndispensedPrescriptionItems) {
                     DB::table('recetas')->where('receta_id', $recipe->receta_id)->update(['estado' => 'UTILIZADA']);
                 }
             }

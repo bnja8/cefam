@@ -132,7 +132,8 @@ return new class extends Migration
             return;
         }
 
-        foreach (['formas_farmaceuticas', 'unidades_medida', 'principios_activos'] as $table) {
+        // MyISAM silently ignores foreign keys, so convert the product table before adding its relations.
+        foreach (['productos', 'formas_farmaceuticas', 'unidades_medida', 'principios_activos'] as $table) {
             DB::statement("ALTER TABLE `{$table}` ENGINE=InnoDB");
         }
     }

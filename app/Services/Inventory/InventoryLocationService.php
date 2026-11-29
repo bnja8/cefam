@@ -3,26 +3,28 @@
 namespace App\Services\Inventory;
 
 use App\Services\Audit\AuditLogger;
+use App\Services\Sedes\SedeContext;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class InventoryLocationService
 {
-    public function __construct(private readonly AuditLogger $audit)
+    public function __construct(private readonly AuditLogger $audit, private readonly SedeContext $sedeContext)
     {
     }
 
     public function paginate(): LengthAwarePaginator
     {
-        return DB::table('ubicaciones')->orderBy('nombre')->paginate(25);
+        return $this->sedeContext->scope(DB::table('ubicaciones'))->orderBy('nombre')->paginate(25);
     }
 
     // Obtiene una ubicación y determina si su tipo está bloqueado por historial.
     public function formData(int $locationId): array
     {
-        $location = DB::table('ubicaciones')->where('ubicacion_id', $locationId)->first();
+        $location = $this->sedeContext->scope(DB::table('ubicaciones'))->where('ubicacion_id', $locationId)->first();
         if (! $location) {
             throw new ModelNotFoundException('No se encontró la ubicación solicitada.');
         }
@@ -37,8 +39,9 @@ class InventoryLocationService
     public function create(array $data): int
     {
         return DB::transaction(function () use ($data): int {
-            $locationId = DB::table('ubicaciones')->insertGetId($data);
-            $this->syncCart((int) $locationId, $data['nombre'], $data['tipo']);
+            $sedeId = $this->sedeContext->writeSedeId();
+            $locationId = DB::table('ubicaciones')->insertGetId($data + ['sede_id' => $sedeId, 'public_id' => (string) Str::uuid()]);
+            $this->syncCart((int) $locationId, $sedeId, $data['nombre'], $data['tipo']);
             $this->audit->record('CREACION', 'ubicaciones', $locationId, 'EXITOSO', $data);
 
             return (int) $locationId;
@@ -49,7 +52,7 @@ class InventoryLocationService
     public function update(int $locationId, array $data): void
     {
         DB::transaction(function () use ($data, $locationId): void {
-            $location = DB::table('ubicaciones')
+            $location = $this->sedeContext->scope(DB::table('ubicaciones'))
                 ->where('ubicacion_id', $locationId)
                 ->lockForUpdate()
                 ->first();
@@ -63,8 +66,8 @@ class InventoryLocationService
                 ]);
             }
 
-            DB::table('ubicaciones')->where('ubicacion_id', $locationId)->update($data);
-            $this->syncCart($locationId, $data['nombre'], $data['tipo']);
+            $this->sedeContext->scope(DB::table('ubicaciones'))->where('ubicacion_id', $locationId)->update($data);
+            $this->syncCart($locationId, (int) $location->sede_id, $data['nombre'], $data['tipo']);
             $this->audit->record('ACTUALIZACION', 'ubicaciones', $locationId, 'EXITOSO', [
                 'nombre' => $data['nombre'],
                 'tipo' => $data['tipo'],
@@ -74,7 +77,7 @@ class InventoryLocationService
     }
 
     // Sincroniza las ubicaciones de carro con su registro operativo.
-    private function syncCart(int $locationId, string $name, string $locationType): void
+    private function syncCart(int $locationId, int $sedeId, string $name, string $locationType): void
     {
         $cart = DB::table('carros')
             ->where('ubicacion_id', $locationId)
@@ -97,6 +100,7 @@ class InventoryLocationService
         }
 
         $duplicateCart = DB::table('carros')
+            ->where('sede_id', $sedeId)
             ->where('nombre', $name)
             ->when($cart, fn ($query) => $query->where('carro_id', '<>', $cart->carro_id))
             ->exists();
@@ -116,6 +120,7 @@ class InventoryLocationService
         }
 
         DB::table('carros')->insert([
+            'sede_id' => $sedeId,
             'ubicacion_id' => $locationId,
             'tipo_carro' => $cartType,
             'nombre' => $name,

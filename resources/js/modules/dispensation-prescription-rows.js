@@ -92,9 +92,7 @@ export const createDispensationPrescriptionRows = ({
         const pending = Number(detail.cantidad_pendiente);
         const deliveryHelp = row.querySelector('[data-delivery-quantity-help]');
         if (deliveryHelp) {
-            deliveryHelp.textContent = detail.es_tratamiento_prolongado
-                ? `Límite mensual: ${detail.cantidad_indicada} ${detail.unidad_base_codigo || 'unidades'}. Disponible este mes: ${pending} ${detail.unidad_base_codigo || 'unidades'}.`
-                : `Puede ser parcial; saldo pendiente: ${pending} ${detail.unidad_base_codigo || 'unidades'}.`;
+            deliveryHelp.textContent = `Puede ser parcial; saldo pendiente de la receta: ${pending} ${detail.unidad_base_codigo || 'unidades'}.`;
         }
         const previousProductId = deliveryQuantity?.dataset.prescriptionProduct || '';
         if (deliveryQuantity) {
@@ -169,6 +167,7 @@ export const createDispensationPrescriptionRows = ({
         option.dataset.stock = detail.stock_disponible === null || detail.stock_disponible === undefined
             ? ''
             : String(detail.stock_disponible);
+        if (typeof detail.fefo_url === 'string') option.dataset.fefoUrl = detail.fefo_url;
         if (detail.unidad_base_codigo) option.dataset.unit = detail.unidad_base_codigo;
         if (detail.via_administracion) option.dataset.route = detail.via_administracion;
 

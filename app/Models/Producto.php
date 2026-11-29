@@ -3,6 +3,7 @@
 
 namespace App\Models;
 
+use App\Support\Records\HasPublicId;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -11,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Producto extends Model
 {
+    use HasPublicId;
     protected $table = 'productos';
 
     protected $primaryKey = 'producto_id';
@@ -63,6 +65,11 @@ class Producto extends Model
     public function unidadBaseInventario(): BelongsTo
     {
         return $this->belongsTo(UnidadMedida::class, 'unidad_base_inventario_id', 'unidad_medida_id');
+    }
+
+    public function sede(): BelongsTo
+    {
+        return $this->belongsTo(Sede::class, 'sede_id', 'sede_id');
     }
 
     public function presentaciones(): HasMany

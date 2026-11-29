@@ -11,6 +11,21 @@ class Rut
         return strtoupper((string) preg_replace('/[\s.-]+/u', '', trim($rut)));
     }
 
+    public static function formatearRut(string $rut): string
+    {
+        $cleanRut = self::limpiarRut($rut);
+        if (! preg_match('/^\d{1,8}[0-9K]?$/', $cleanRut)) {
+            return trim($rut);
+        }
+
+        $hasVerifier = strlen($cleanRut) > 8
+            || (strlen($cleanRut) === 8 && self::validarRut($cleanRut));
+        $body = $hasVerifier ? substr($cleanRut, 0, -1) : $cleanRut;
+        $formattedBody = preg_replace('/\B(?=(\d{3})+(?!\d))/', '.', $body);
+
+        return $hasVerifier ? $formattedBody.'-'.substr($cleanRut, -1) : $formattedBody;
+    }
+
     // Valida el RUT mediante su dígito verificador.
     public static function validarRut(string $rut): bool
     {

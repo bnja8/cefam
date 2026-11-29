@@ -8,19 +8,22 @@ use App\Rules\FourDigitDate;
 use App\Services\Audit\AuditLogger;
 use App\Services\Programs\HealthProgramEnrollmentService;
 use App\Services\Programs\HealthProgramQueryService;
+use App\Services\Records\RecordAccessService;
+use App\Services\Sedes\SedeContext;
 use App\Support\People\PersonName;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class HealthProgramController extends Controller
 {
-    public function index(Request $request, HealthProgramQueryService $queries): View|JsonResponse
+    public function index(Request $request, HealthProgramQueryService $queries, RecordAccessService $recordAccess): View|JsonResponse
     {
         $user = Auth::user();
         abort_unless($user instanceof Usuario, 401);
@@ -30,8 +33,18 @@ class HealthProgramController extends Controller
             abort_unless($user->hasPermission('programs.manage'), 403);
 
             $program = $screen === 'edit'
-                ? DB::table('programas_salud')->where('programa_id', $request->route('programId'))->first() ?? abort(404)
+                ? app(SedeContext::class)->scope(DB::table('programas_salud'))->where('public_id', $request->route('programPublicId'))->first() ?? abort(404)
                 : null;
+            if ($program) {
+                $updateRoute = $request->routeIs('api.v1.*') ? 'api.v1.programs.update' : 'programs.update';
+                $program->update_url = $recordAccess->signedRoute(
+                    $updateRoute,
+                    'programas',
+                    $program->public_id,
+                    ['programPublicId' => $program->public_id],
+                    $request
+                );
+            }
             if ($request->expectsJson()) {
                 return response()->json(['data' => $program]);
             }
@@ -44,8 +57,8 @@ class HealthProgramController extends Controller
         }
 
         if ($screen === 'enroll') {
-            $programs = DB::table('programas_salud')->where('activo', true)->orderBy('nombre')->get(['programa_id', 'nombre', 'activo']);
-            $products = DB::table('productos')->where('activo', true)->orderBy('nombre')->get(['producto_id', 'nombre']);
+            $programs = app(SedeContext::class)->scope(DB::table('programas_salud'))->where('activo', true)->orderBy('nombre')->get(['programa_id', 'nombre', 'activo']);
+            $products = app(SedeContext::class)->scope(DB::table('productos'))->where('activo', true)->orderBy('nombre')->get(['producto_id', 'nombre']);
             if ($request->expectsJson()) {
                 return response()->json([
                     'data' => [],
@@ -94,12 +107,33 @@ class HealthProgramController extends Controller
             'hasta_afiliacion' => ['nullable', 'bail', new FourDigitDate(), 'after_or_equal:desde_afiliacion'],
         ]) : [];
         $allPrograms = $screen === 'affiliations'
-            ? DB::table('programas_salud')->orderBy('nombre')->get(['programa_id', 'nombre'])
+            ? app(SedeContext::class)->scope(DB::table('programas_salud'))->orderBy('nombre')->get(['programa_id', 'nombre'])
             : collect();
         $today = now()->toDateString();
         $programs = collect();
         if ($screen === 'programs') {
             $programs = $queries->programs($programFilters);
+            $routePrefix = $request->routeIs('api.v1.*') ? 'api.v1.' : '';
+            $programs->getCollection()->each(function ($program) use ($request, $recordAccess, $routePrefix, $user): void {
+                if (! $user->hasPermission('programs.manage')) {
+                    return;
+                }
+                if (! is_string($program->public_id) || $program->public_id === '') {
+                    return;
+                }
+                $program->edit_url = $recordAccess->signedRoute(
+                    $routePrefix.'programs.edit', 'programas', $program->public_id,
+                    ['programPublicId' => $program->public_id], $request
+                );
+                $program->update_url = $recordAccess->signedRoute(
+                    $routePrefix.'programs.update', 'programas', $program->public_id,
+                    ['programPublicId' => $program->public_id], $request
+                );
+                $program->toggle_url = $recordAccess->signedRoute(
+                    $routePrefix.'programs.toggle', 'programas', $program->public_id,
+                    ['programPublicId' => $program->public_id], $request
+                );
+            });
         }
 
         $enrollments = collect();
@@ -130,17 +164,17 @@ class HealthProgramController extends Controller
             'enrollmentFilters' => $enrollmentFilters,
             'canEnroll' => $user->hasPermission('programs.enroll'),
             'canCreateProgram' => $user->hasPermission('programs.manage'),
-            'activeProgramCount' => $screen === 'programs' ? DB::table('programas_salud')->where('activo', true)->count() : 0,
+            'activeProgramCount' => $screen === 'programs' ? app(SedeContext::class)->scope(DB::table('programas_salud'))->where('activo', true)->count() : 0,
             'activeEnrollmentCount' => $screen === 'programs' ? $queries->activeEnrollmentCount($today) : 0,
             'allPrograms' => $allPrograms,
             'activePatientCount' => 0,
             'selectedPatient' => null,
-            'products' => $screen === 'programs' ? DB::table('productos')->where('activo', true)->orderBy('nombre')->get(['producto_id', 'nombre']) : collect(),
+            'products' => $screen === 'programs' ? app(SedeContext::class)->scope(DB::table('productos'))->where('activo', true)->orderBy('nombre')->get(['producto_id', 'nombre']) : collect(),
         ]);
     }
 
     // Valida y guarda un nuevo registro.
-    public function store(Request $request, AuditLogger $audit): RedirectResponse|JsonResponse
+    public function store(Request $request, AuditLogger $audit, RecordAccessService $recordAccess): RedirectResponse|JsonResponse
     {
         $user = Auth::user();
         if (! $user instanceof Usuario || ! $user->hasPermission('programs.manage')) {
@@ -148,55 +182,74 @@ class HealthProgramController extends Controller
             abort(403);
         }
 
+        $sedeId = app(SedeContext::class)->writeSedeId();
+
         $data = $request->validate([
-            'nombre' => ['required', 'string', 'max:100', Rule::unique('programas_salud', 'nombre')],
+            'nombre' => ['required', 'string', 'max:100', Rule::unique('programas_salud', 'nombre')->where('sede_id', $sedeId)],
             'descripcion' => ['nullable', 'string', 'max:255'],
         ]);
 
-        $programId = DB::table('programas_salud')->insertGetId($data + ['activo' => true]);
+        $programId = DB::table('programas_salud')->insertGetId($data + [
+            'sede_id' => $sedeId,
+            'public_id' => (string) Str::uuid(),
+            'activo' => true,
+        ]);
         $audit->record('CREACION', 'programas_salud', $programId, 'EXITOSO', ['nombre' => $data['nombre']]);
+        $publicId = (string) DB::table('programas_salud')->where('programa_id', $programId)->value('public_id');
 
         if ($request->expectsJson()) {
+            $editRoute = $request->routeIs('api.v1.*') ? 'api.v1.programs.edit' : 'programs.edit';
             return response()->json([
                 'message' => 'Programa de salud creado.',
-                'data' => ['programa_id' => $programId] + $data + ['activo' => true, 'pacientes_activos' => 0],
+                'data' => [
+                    'programa_id' => $programId,
+                    'public_id' => $publicId,
+                    'edit_url' => $recordAccess->signedRoute(
+                        $editRoute,
+                        'programas',
+                        $publicId,
+                        ['programPublicId' => $publicId],
+                        $request
+                    ),
+                ] + $data + ['activo' => true, 'pacientes_activos' => 0],
             ], 201);
         }
 
         return redirect()->route('programs.index')->with('status', 'Programa de salud creado.');
     }
 
-    public function show(int $programId, Request $request, AuditLogger $audit): JsonResponse
+    public function show(string $programPublicId, Request $request, AuditLogger $audit): JsonResponse
     {
         $user = Auth::user();
         if (! $user instanceof Usuario || ! $user->hasPermission('programs.manage')) {
-            $audit->record('ACCESO_DENEGADO', 'programas_salud', $programId, 'RECHAZADO');
+            $audit->record('ACCESO_DENEGADO', 'programas_salud', null, 'RECHAZADO');
             abort(403);
         }
 
-        $program = DB::table('programas_salud')
-            ->where('programa_id', $programId)
+        $program = app(SedeContext::class)->scope(DB::table('programas_salud'))
+            ->where('public_id', $programPublicId)
             ->first();
         abort_unless($program, 404);
 
         return response()->json(['data' => $program]);
     }
 
-    public function update(Request $request, int $programId, AuditLogger $audit): RedirectResponse|JsonResponse
+    public function update(Request $request, string $programPublicId, AuditLogger $audit): RedirectResponse|JsonResponse
     {
         $user = Auth::user();
         if (! $user instanceof Usuario || ! $user->hasPermission('programs.manage')) {
-            $audit->record('ACCESO_DENEGADO', 'programas_salud', $programId, 'RECHAZADO');
+            $audit->record('ACCESO_DENEGADO', 'programas_salud', null, 'RECHAZADO');
             abort(403);
         }
 
-        $program = DB::table('programas_salud')->where('programa_id', $programId)->first();
+        $program = app(SedeContext::class)->scope(DB::table('programas_salud'))->where('public_id', $programPublicId)->first();
         abort_unless($program, 404);
+        $programId = (int) $program->programa_id;
         $data = $request->validate([
-            'nombre' => ['required', 'string', 'max:100', Rule::unique('programas_salud', 'nombre')->ignore($programId, 'programa_id')],
+            'nombre' => ['required', 'string', 'max:100', Rule::unique('programas_salud', 'nombre')->where('sede_id', $program->sede_id)->ignore($programId, 'programa_id')],
             'descripcion' => ['nullable', 'string', 'max:255'],
         ]);
-        DB::table('programas_salud')->where('programa_id', $programId)->update($data);
+        app(SedeContext::class)->scope(DB::table('programas_salud'))->where('programa_id', $programId)->update($data);
         $audit->record('ACTUALIZACION', 'programas_salud', $programId, 'EXITOSO', ['nombre' => $data['nombre']]);
 
         if ($request->expectsJson()) {
@@ -206,18 +259,19 @@ class HealthProgramController extends Controller
         return redirect()->route('programs.index')->with('status', 'Programa de salud actualizado.');
     }
 
-    public function toggle(int $programId, AuditLogger $audit, Request $request): RedirectResponse|JsonResponse
+    public function toggle(string $programPublicId, AuditLogger $audit, Request $request): RedirectResponse|JsonResponse
     {
         $user = Auth::user();
         if (! $user instanceof Usuario || ! $user->hasPermission('programs.manage')) {
-            $audit->record('ACCESO_DENEGADO', 'programas_salud', $programId, 'RECHAZADO');
+            $audit->record('ACCESO_DENEGADO', 'programas_salud', null, 'RECHAZADO');
             abort(403);
         }
 
-        $program = DB::table('programas_salud')->where('programa_id', $programId)->first();
+        $program = app(SedeContext::class)->scope(DB::table('programas_salud'))->where('public_id', $programPublicId)->first();
         abort_unless($program, 404);
+        $programId = (int) $program->programa_id;
         $active = ! $program->activo;
-        DB::table('programas_salud')->where('programa_id', $programId)->update(['activo' => $active]);
+        app(SedeContext::class)->scope(DB::table('programas_salud'))->where('programa_id', $programId)->update(['activo' => $active]);
         $audit->record('CAMBIO_ESTADO', 'programas_salud', $programId, 'EXITOSO', ['activo' => $active]);
 
         if ($request->expectsJson()) {

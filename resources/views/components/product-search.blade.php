@@ -4,12 +4,12 @@
     'fieldKey' => null,
     'product' => null,
     'barcodeUrl' => null,
-    'fefoUrl' => null,
     'searchUrl' => null,
     'searchLabel' => 'Producto *',
     'searchPlaceholder' => 'Buscar medicamento por nombre',
     'searchHelp' => 'Escribe para buscar y seleccionar un producto.',
     'showAvailability' => true,
+    'showScannerStatus' => false,
     'showResultDetails' => true,
     'required' => true,
     'fieldClass' => '',
@@ -53,7 +53,6 @@
             @if ($prescription) data-prescription-product @endif
             data-distinct-products
             @if ($barcodeUrl) data-barcode-url="{{ $barcodeUrl }}" @endif
-            @if ($fefoUrl) data-fefo-url="{{ $fefoUrl }}" @endif
             aria-hidden="true"
             tabindex="-1"
             hidden
@@ -85,7 +84,7 @@
             @endif
         </small>
     @endif
-    @if ($showAvailability || $prescription)
+    @if ($showAvailability || $prescription || $showScannerStatus)
         <small class="scanner-fefo" data-product-status role="status" aria-live="polite" hidden></small>
     @endif
 </div>

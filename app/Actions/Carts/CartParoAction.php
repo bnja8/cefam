@@ -5,6 +5,7 @@ namespace App\Actions\Carts;
 use App\Models\Usuario;
 use App\Services\Audit\AuditLogger;
 use App\Services\Alerts\StockAlertService;
+use App\Services\Sedes\SedeContext;
 use App\Support\Inventory\InventoryQuantitySnapshot;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -24,7 +25,7 @@ class CartParoAction
         }
 
         DB::transaction(function () use ($preparationId, $audit) {
-            $preparation = DB::table('preparaciones_unidosis')
+            $preparation = app(SedeContext::class)->scope(DB::table('preparaciones_unidosis'))
                 ->where('preparacion_id', $preparationId)
                 ->lockForUpdate()
                 ->first();
@@ -33,7 +34,7 @@ class CartParoAction
                 throw ValidationException::withMessages(['preparation' => 'Solo se pueden confirmar preparaciones pendientes.']);
             }
 
-            DB::table('preparaciones_unidosis')->where('preparacion_id', $preparationId)->update([
+            app(SedeContext::class)->scope(DB::table('preparaciones_unidosis'))->where('preparacion_id', $preparationId)->update([
                 'estado' => 'CONFIRMADA',
                 'usuario_confirma_rut' => Auth::id(),
                 'fecha_confirmacion' => now(),
@@ -54,9 +55,11 @@ class CartParoAction
             'observacion' => ['required', 'string', 'max:1000'],
         ]);
 
-        DB::transaction(function () use ($data, $audit, $alerts) {
+        $sedeId = app(SedeContext::class)->writeSedeId();
+        DB::transaction(function () use ($data, $audit, $alerts, $sedeId) {
             $cart = DB::table('carros')->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'carros.ubicacion_id')
                 ->where('carros.tipo_carro', 'PARO')
+                ->where('carros.sede_id', $sedeId)
                 ->first(['carros.carro_id', 'ubicaciones.ubicacion_id']);
             if (! $cart) {
                 throw ValidationException::withMessages(['lote_id' => 'No hay un Carro de Paro configurado.']);
@@ -65,6 +68,7 @@ class CartParoAction
             $lot = DB::table('inventario')
                 ->join('lotes', 'lotes.lote_id', '=', 'inventario.lote_id')
                 ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
+                ->where('productos.sede_id', $sedeId)
                 ->where('inventario.lote_id', $data['lote_id'])
                 ->where('inventario.ubicacion_id', $cart->ubicacion_id)
                 ->where('productos.es_controlado', false)
@@ -82,6 +86,7 @@ class CartParoAction
                 'lote_id' => $lot->lote_id,
                 'ubicacion_id' => $lot->ubicacion_id,
                 'tipo_movimiento' => 'SALIDA',
+                'sede_id' => $sedeId,
                 'cantidad' => $data['cantidad'],
                 ...InventoryQuantitySnapshot::forBaseQuantity((int) $lot->producto_id, (float) $data['cantidad']),
                 'usuario_rut' => Auth::id(),

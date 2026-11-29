@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Modules;
 
 use App\Http\Controllers\Controller;
 use App\Models\Usuario;
+use App\Services\Sedes\SedeContext;
 use App\Support\Authorization\PermissionCatalog;
 use Illuminate\Support\Collection;
 use Illuminate\Http\RedirectResponse;
@@ -12,10 +13,16 @@ use Illuminate\Support\Facades\Auth;
 
 class ModuleHubController extends Controller
 {
+    private const SITE_CONTEXT_REQUIRED_ROUTES = [
+        'locations.create',
+    ];
+
+    public function __construct(private readonly SedeContext $sedeContext) {}
+
     private const ACTIVE_ROUTE_PATTERNS = [
         'pacientes' => ['patients.*'],
         'personal' => ['professionals.*'],
-        'recetas' => ['recipes.*'],
+        'recetas' => ['recipes.*', 'treatments.*'],
         'programas' => ['programs.*'],
         'personas-autorizadas' => ['authorized-people.*'],
         'remesas' => ['supplies.*'],
@@ -25,6 +32,7 @@ class ModuleHubController extends Controller
         'reportes' => ['reports.*'],
         'libro-digital' => ['controlled-ledger.*'],
         'administracion' => ['modules.show', 'users.*', 'roles.*', 'permissions.*'],
+        'sedes' => ['sedes.*', 'facilities.*'],
         'alertas' => ['alerts.*'],
     ];
 
@@ -35,7 +43,10 @@ class ModuleHubController extends Controller
             'icon' => 'fa-hospital-user',
             'cards' => [
                 ['title' => 'Consultar pacientes', 'description' => 'Busca fichas y revisa programas activos.', 'icon' => 'fa-magnifying-glass', 'route' => 'patients.index', 'tone' => 'blue'],
-                ['title' => 'Registrar paciente', 'description' => 'Incorpora una nueva ficha al sistema.', 'icon' => 'fa-user-plus', 'route' => 'patients.create', 'tone' => 'green', 'roles' => ['Administrador']],
+                ['title' => 'Cola de evaluación inicial', 'description' => 'Registra la evaluación inicial y prioriza los episodios ingresados.', 'icon' => 'fa-clipboard-check', 'route' => 'patients.queue.index', 'tone' => 'green'],
+                ['title' => 'Cola de atención médica', 'description' => 'Gestiona episodios evaluados, asignados e iniciados.', 'icon' => 'fa-user-doctor', 'route' => 'patients.consultations.queue', 'tone' => 'violet'],
+                ['title' => 'Seguimientos y controles', 'description' => 'Revisa controles vencidos y registra nuevos episodios vinculados.', 'icon' => 'fa-calendar-check', 'route' => 'patients.followups.index', 'tone' => 'teal'],
+                ['title' => 'Ingreso', 'description' => 'Registra una atención con los datos del paciente cargados desde su ficha.', 'icon' => 'fa-clipboard-check', 'route' => 'patients.intakes.start', 'tone' => 'green'],
             ],
         ],
         'personal' => [
@@ -49,10 +60,11 @@ class ModuleHubController extends Controller
             ],
         ],
         'recetas' => [
-            'title' => 'Recetas médicas',
-            'description' => 'Registra y consulta prescripciones vigentes y retenidas.',
+            'title' => 'Prescripciones y tratamientos',
+            'description' => 'Gestiona planes terapéuticos y recetas médicas.',
             'icon' => 'fa-file-prescription',
             'cards' => [
+                ['title' => 'Planes de tratamiento', 'description' => 'Consulta los planes farmacológicos y no farmacológicos.', 'icon' => 'fa-notes-medical', 'route' => 'treatments.index', 'tone' => 'blue'],
                 ['title' => 'Consultar recetas', 'description' => 'Revisa las prescripciones registradas.', 'icon' => 'fa-list-check', 'route' => 'recipes.index', 'tone' => 'blue'],
                 ['title' => 'Registrar receta', 'description' => 'Ingresa una receta con sus medicamentos.', 'icon' => 'fa-file-circle-plus', 'route' => 'recipes.create', 'tone' => 'green'],
             ],
@@ -84,8 +96,6 @@ class ModuleHubController extends Controller
             'cards' => [
                 ['title' => 'Consultar remesas', 'description' => 'Revisa las remesas recibidas.', 'icon' => 'fa-list-check', 'route' => 'supplies.index', 'tone' => 'blue'],
                 ['title' => 'Consultar solicitudes', 'description' => 'Revisa el estado de las solicitudes de reposición.', 'icon' => 'fa-clipboard-list', 'route' => 'supplies.requests.index', 'tone' => 'violet'],
-                ['title' => 'Solicitar reposición', 'description' => 'Genera una solicitud de productos.', 'icon' => 'fa-file-circle-plus', 'route' => 'supplies.requests.create', 'tone' => 'green', 'roles' => ['Administrador', 'Químico Farmacéutico', 'Técnico Farmacéutico']],
-                ['title' => 'Registrar recepción', 'description' => 'Ingresa la remesa recibida y sus lotes.', 'icon' => 'fa-box-open', 'route' => 'supplies.receive.form', 'tone' => 'amber', 'roles' => ['Administrador', 'Químico Farmacéutico', 'Técnico Farmacéutico']],
             ],
         ],
         'inventario' => [
@@ -97,21 +107,18 @@ class ModuleHubController extends Controller
                 ['title' => 'Medicamentos e insumos', 'description' => 'Revisa los productos y sus datos de catálogo.', 'icon' => 'fa-capsules', 'route' => 'inventory.catalog', 'tone' => 'violet', 'roles' => ['Administrador']],
                 ['title' => 'Consultar categorías', 'description' => 'Revisa las categorías disponibles en el catálogo.', 'icon' => 'fa-list', 'route' => 'categories.index', 'tone' => 'blue', 'roles' => ['Administrador', 'Químico Farmacéutico']],
                 ['title' => 'Consultar ubicaciones', 'description' => 'Revisa y administra bodegas, vitrinas y carros.', 'icon' => 'fa-location-dot', 'route' => 'locations.index', 'tone' => 'blue', 'roles' => ['Administrador', 'Químico Farmacéutico']],
-                ['title' => 'Nueva categoría', 'description' => 'Agrega una categoría para organizar los productos.', 'icon' => 'fa-tags', 'route' => 'categories.create', 'tone' => 'green', 'roles' => ['Administrador', 'Químico Farmacéutico']],
-                ['title' => 'Agregar producto al catálogo', 'description' => 'Registra un producto nuevo en el catálogo.', 'icon' => 'fa-capsules', 'route' => 'products.create', 'tone' => 'violet', 'roles' => ['Administrador']],
-                ['title' => 'Traspasar existencias', 'description' => 'Mueve stock entre ubicaciones.', 'icon' => 'fa-right-left', 'route' => 'inventory.transfer.form', 'tone' => 'amber', 'roles' => ['Administrador', 'Químico Farmacéutico']],
+                ['title' => 'Traspasar existencias', 'description' => 'Mueve stock entre ubicaciones y consulta su historial.', 'icon' => 'fa-right-left', 'route' => 'inventory.transfers.index', 'tone' => 'amber', 'roles' => ['Administrador', 'Químico Farmacéutico']],
                 ['title' => 'Solicitudes de ajuste', 'description' => 'Solicita correcciones o mermas y revisa sus autorizaciones.', 'icon' => 'fa-scale-balanced', 'route' => 'inventory.adjustments.index', 'tone' => 'red', 'roles' => ['Administrador', 'Químico Farmacéutico', 'Técnico Farmacéutico']],
             ],
         ],
         'carros' => [
             'title' => 'Carro de Paro y Unidosis',
-            'description' => 'Consulta existencias y gestiona tratamientos, salidas y preparaciones.',
+            'description' => 'Consulta existencias y gestiona salidas y preparaciones.',
             'icon' => 'fa-truck-medical',
             'cards' => [
                 ['title' => 'Consultar existencias', 'description' => 'Revisa lotes disponibles en los carros.', 'icon' => 'fa-boxes-stacked', 'route' => 'carts.index', 'tone' => 'blue'],
                 ['title' => 'Consultar uso del Carro de Paro', 'description' => 'Revisa el historial de salidas de emergencia.', 'icon' => 'fa-clock-rotate-left', 'route' => 'carts.usage.index', 'tone' => 'blue'],
                 ['title' => 'Registrar uso de Carro de Paro', 'description' => 'Registra una salida de emergencia trazable.', 'icon' => 'fa-kit-medical', 'route' => 'carts.paro.create', 'tone' => 'red'],
-                ['title' => 'Registrar tratamiento', 'description' => 'Crea un tratamiento para preparación Unidosis.', 'icon' => 'fa-notes-medical', 'route' => 'carts.treatments.create', 'tone' => 'green'],
                 ['title' => 'Preparar Unidosis', 'description' => 'Prepara medicamentos y dosis para un tratamiento.', 'icon' => 'fa-pills', 'route' => 'carts.unidosis.create', 'tone' => 'violet'],
                 ['title' => 'Consultar preparaciones', 'description' => 'Revisa las preparaciones y sus rótulos.', 'icon' => 'fa-clipboard-check', 'route' => 'carts.unidosis.index', 'tone' => 'blue'],
             ],
@@ -169,6 +176,15 @@ class ModuleHubController extends Controller
                 ['title' => 'Historial de Alertas', 'description' => 'Consulta responsables, acciones y fechas.', 'icon' => 'fa-clock-rotate-left', 'route' => 'alerts.history', 'roles' => ['Administrador', 'Químico Farmacéutico']],
             ],
         ],
+        'sedes' => [
+            'title' => 'Sedes e infraestructura',
+            'description' => 'Administra sedes, edificios y boxes de atención.',
+            'icon' => 'fa-hospital',
+            'cards' => [
+                ['title' => 'Consultar sedes', 'description' => 'Registra sedes con región, ciudad y dirección.', 'icon' => 'fa-map-location-dot', 'route' => 'sedes.index', 'tone' => 'blue'],
+                ['title' => 'Edificios y boxes', 'description' => 'Administra los edificios y boxes de tu sede.', 'icon' => 'fa-building', 'route' => 'facilities.mine', 'tone' => 'violet'],
+            ],
+        ],
     ];
 
     public function show(string $module): RedirectResponse
@@ -184,8 +200,29 @@ class ModuleHubController extends Controller
         return redirect()->to($card['url']);
     }
 
+    public function defaultLandingUrlFor(Usuario $user): string
+    {
+        $navigation = $this->navigationFor($user);
+        $moduleItems = collect($navigation['groups'])->flatMap(static function (array $group): Collection {
+            return collect($group['items'] ?? [])->concat(
+                collect($group['subsections'] ?? [])->flatMap(
+                    static fn (array $section): array => $section['items'] ?? []
+                )
+            );
+        });
+        $firstItem = collect($navigation['principal_items'])->concat($moduleItems)->first();
+
+        return is_string($firstItem['url'] ?? null)
+            ? $firstItem['url']
+            : route('profile.show');
+    }
+
     public function navigationFor(Usuario $user): array
     {
+        if ($user->isGerencia() && ! app(\App\Services\Sedes\SedeContext::class)->isAuditingSite($user)) {
+            return $this->institutionalNavigation($user);
+        }
+
         $grantedPermissions = $user->effectivePermissions();
         $modules = collect(self::MODULES)
             ->map(function (array $module, string $slug) use ($user, $grantedPermissions): array {
@@ -228,6 +265,19 @@ class ModuleHubController extends Controller
         if ($cartStockItems !== []) {
             $cartStockItems[0]['title'] = 'Consultar existencias de Carro de Paro y Unidosis';
         }
+        $inventoryAdjustmentItems = $items('inventario', ['inventory.adjustments.index']);
+        if ($inventoryAdjustmentItems !== []) {
+            $inventoryAdjustmentItems[0]['title'] = 'Ajuste de existencias';
+        }
+        $replenishmentItems = $items('remesas', ['supplies.requests.index']);
+        if ($replenishmentItems !== []) {
+            $replenishmentItems[0]['title'] = 'Reposición';
+        }
+        $isSiteScopedAdministrator = $user->isSiteAdmin()
+            || ($user->isGerencia() && $this->sedeContext->isAuditingSite($user));
+        $administrationTitle = $isSiteScopedAdministrator
+            ? 'Administración de sede'
+            : $modules['administracion']['title'];
 
         $groups = [
             $group('dispensaciones', $modules['dispensaciones']['title'], $items('dispensaciones', [
@@ -237,6 +287,7 @@ class ModuleHubController extends Controller
             $group('recetas', $modules['recetas']['title'], $items('recetas', [
                 'recipes.index',
                 'recipes.create',
+                'treatments.index',
             ]), self::ACTIVE_ROUTE_PATTERNS['recetas']),
             $group('carro-paro', 'Carro de Paro', $items('carros', [
                 'carts.usage.index',
@@ -247,10 +298,15 @@ class ModuleHubController extends Controller
                 'carts.unidosis.index',
             ]), ['carts.unidosis.*']),
             $group('pacientes', $modules['pacientes']['title'], array_merge(
-                $items('pacientes', ['patients.index', 'patients.create']),
-                $items('carros', ['carts.treatments.create']),
+                $items('pacientes', [
+                    'patients.index',
+                    'patients.queue.index',
+                    'patients.consultations.queue',
+                    'patients.followups.index',
+                    'patients.intakes.start',
+                ]),
                 $items('programas', ['programs.affiliations.index'])
-            ), ['patients.*', 'authorized-people.*', 'carts.treatments.*'], $authorizedPeopleItems === [] ? [] : [[
+            ), ['patients.*', 'authorized-people.*'], $authorizedPeopleItems === [] ? [] : [[
                 'key' => 'personas-autorizadas',
                 'title' => 'Personas autorizadas',
                 'items' => $authorizedPeopleItems,
@@ -267,17 +323,13 @@ class ModuleHubController extends Controller
                     'inventory.catalog',
                     'categories.index',
                     'locations.index',
-                    'categories.create',
-                    'products.create',
-                    'inventory.transfer.form',
+                    'inventory.transfers.index',
                 ])
             ), ['inventory.index', 'inventory.catalog', 'inventory.transfer.*', 'categories.*', 'locations.*', 'products.*', 'carts.index']),
             $group('remesas', 'Abastecimiento y Ajustes Farmacéuticos', array_merge(
-                $items('inventario', ['inventory.adjustments.index']),
+                $inventoryAdjustmentItems,
+                $replenishmentItems,
                 $items('remesas', [
-                    'supplies.requests.index',
-                    'supplies.requests.create',
-                    'supplies.receive.form',
                     'supplies.index',
                 ])
             ), ['supplies.*', 'inventory.adjustments.*', 'inventory.adjust.form']),
@@ -290,11 +342,15 @@ class ModuleHubController extends Controller
                 'professionals.index',
                 'professionals.create',
             ]), self::ACTIVE_ROUTE_PATTERNS['personal']),
-            $group('administracion', $modules['administracion']['title'], $items('administracion', [
+            $group('administracion', $administrationTitle, $items('administracion', [
                 'users.index',
                 'users.create',
                 'permissions.index',
             ]), self::ACTIVE_ROUTE_PATTERNS['administracion']),
+            $group('sedes', $modules['sedes']['title'], $items('sedes', [
+                'sedes.index',
+                'facilities.mine',
+            ]), self::ACTIVE_ROUTE_PATTERNS['sedes']),
             $group('reportes', $modules['reportes']['title'], $items('reportes', [
                 'reports.deliveries',
                 'reports.stock',
@@ -314,15 +370,90 @@ class ModuleHubController extends Controller
         ];
     }
 
+    private function institutionalNavigation(Usuario $user): array
+    {
+        $item = static function (string $title, string $description, string $icon, string $route): array {
+            return [
+                'title' => $title,
+                'description' => $description,
+                'icon' => $icon,
+                'route' => $route,
+                'url' => route($route),
+            ];
+        };
+        $groups = [
+            [
+                'key' => 'red-establecimientos',
+                'title' => 'Red de establecimientos',
+                'items' => $user->hasPermission('sites.view')
+                    ? [$item('Consultar sedes', 'Estado de establecimientos, edificios y boxes.', 'fa-hospital', 'sedes.index')]
+                    : [],
+                'subsections' => [],
+                'active_routes' => ['sedes.*', 'facilities.*'],
+            ],
+            [
+                'key' => 'usuarios-personal',
+                'title' => 'Usuarios y personal',
+                'items' => array_values(array_filter([
+                    $user->hasPermission('users.view')
+                        ? $item('Usuarios y asignaciones', 'Consulta usuarios, roles y sedes asignadas.', 'fa-users', 'users.index')
+                        : null,
+                    $user->hasPermission('users.security.manage')
+                        ? $item('Seguridad de cuentas', 'Administra cuentas bloqueadas y restablece contraseñas.', 'fa-user-lock', 'institutional-account-security.index')
+                        : null,
+                    $user->hasPermission('personal.view')
+                        ? $item('Personal por sede', 'Consulta personal y su establecimiento.', 'fa-user-doctor', 'professionals.index')
+                        : null,
+                ])),
+                'subsections' => [],
+                'active_routes' => ['users.*', 'institutional-account-security.*', 'professionals.*'],
+            ],
+            [
+                'key' => 'inventario-institucional',
+                'title' => 'Inventario institucional',
+                'items' => $user->hasPermission('inventory.view_consolidated')
+                    ? [$item('Existencias consolidadas', 'Consulta unidades base por producto y sede.', 'fa-boxes-stacked', 'inventory.institutional')]
+                    : [],
+                'subsections' => [],
+                'active_routes' => ['inventory.institutional'],
+            ],
+            [
+                'key' => 'informes-indicadores',
+                'title' => 'Informes e indicadores',
+                'items' => $user->hasPermission('reports.view')
+                    ? [
+                        $item('Dispensaciones', 'Entregas registradas en la red.', 'fa-prescription-bottle-medical', 'reports.deliveries'),
+                        $item('Inventario', 'Existencias y movimientos.', 'fa-chart-pie', 'reports.stock'),
+                        $item('Movimientos de inventario', 'Trazabilidad de movimientos.', 'fa-clock-rotate-left', 'reports.movements'),
+                        $item('Medicamentos controlados', 'Informes de movimientos controlados.', 'fa-shield-halved', 'reports.controlled'),
+                    ]
+                    : [],
+                'subsections' => [],
+                'active_routes' => ['reports.*'],
+            ],
+        ];
+
+        return [
+            'principal_items' => [],
+            'groups' => collect($groups)->filter(static fn (array $group): bool => $group['items'] !== [])->values()->all(),
+        ];
+    }
+
     private function visibleCards(
         array $configuration,
         ?Usuario $user,
         array $grantedPermissions
     ): Collection
     {
+        $hasActiveSede = $user instanceof Usuario && $this->sedeContext->currentSedeId($user) !== null;
+
         return collect($configuration['cards'])
-            ->filter(function (array $card) use ($user, $grantedPermissions): bool {
+            ->filter(function (array $card) use ($user, $grantedPermissions, $hasActiveSede): bool {
                 if (! $user instanceof Usuario) {
+                    return false;
+                }
+
+                if (in_array($card['route'], self::SITE_CONTEXT_REQUIRED_ROUTES, true) && ! $hasActiveSede) {
                     return false;
                 }
 

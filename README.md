@@ -60,6 +60,13 @@ Este seeder migra la cuenta anterior `11.111.111-1` al nuevo RUT, actualiza sus 
 
 ## Funcionalidad y reglas del sistema
 
+### Operación multi-sede
+
+- `admin_sistema` administra todas las sedes, crea nuevas sedes e infraestructura y puede cambiar la sede activa desde la barra superior. `admin_sede` opera solamente en la sede asignada y no puede consultar roles ni permisos del sistema.
+- Cada sede tiene su propio catálogo de productos, categorías, personal de salud, programas, ubicaciones, existencias, solicitudes y operaciones. Los edificios pertenecen a una sede; los nombres de boxes deben ser únicos dentro de cada edificio, por lo que dos edificios pueden tener un «Box 1».
+- El formulario de sede requiere nombre, región, ciudad y calle. La ciudad se filtra según la región seleccionada.
+- Las fichas de pacientes y su historial clínico permanecen disponibles entre sedes. Cada receta guarda automáticamente la sede donde se emitió y muestra esa sede en su comprobante. Una receta vigente puede consultarse desde otra sede, pero la dispensación se bloquea e informa en qué sede fue registrada.
+
 Las pantallas activas se renderizan desde las plantillas Blade en `resources/views`. Los controladores y servicios Laravel comparten la lógica de negocio entre las rutas web y los endpoints JSON autenticados bajo `/api/v1`.
 
 - JavaScript organizado en módulos por responsabilidad bajo `resources/js/modules`; `resources/js/app.js` conserva únicamente las importaciones y la inicialización.
@@ -70,6 +77,7 @@ Las pantallas activas se renderizan desde las plantillas Blade en `resources/vie
 - Registro y búsqueda de pacientes.
 - Consulta de personal de salud con búsqueda y filtro por tipo profesional; Administrador y Químico Farmacéutico pueden registrar profesionales, mientras Técnico Farmacéutico solo puede consultarlos.
 - Inventario resumido por ID de producto (nunca agrupado solo por nombre), con stock disponible total y desglose de bodega/vitrina. Al abrir el producto se muestra una fila por lote y ubicación, con fecha de vencimiento y recepción, estado, alerta de mínimo y traspaso FEFO; la acción «Ver lotes» carga el detalle y lo lleva a la vista. El stock registrado de lotes vencidos o inactivos se conserva para trazabilidad, pero no se cuenta como disponible ni puede dispensarse.
+- Los resúmenes, el detalle de lotes, la API y la selección FEFO solo cuentan existencias de ubicaciones pertenecientes a la sede del producto; un registro inconsistente de otra sede no se mezcla en sus saldos.
 - API activa: endpoints autenticados JSON de sesión, panel y los módulos de inventario, remesas, pacientes, personal, terceros, programas y afiliaciones, usuarios, recetas, dispensaciones, carros, libro controlado, órdenes de entrega, alertas, reportes, búsqueda y notificaciones.
 - Arquitectura de ejecución: Laravel autentica las sesiones, ejecuta las reglas del dominio y renderiza las vistas Blade; los recursos estáticos se compilan con Vite. La API permanece como interfaz complementaria, no como requisito para servir la aplicación web.
 - Recepciones posteriores del mismo producto, lote y ubicación se suman al stock existente, validando que la fecha de vencimiento del lote coincida, conservando el stock mínimo configurado y registrando cada recepción por separado para trazabilidad.
@@ -80,11 +88,14 @@ Las pantallas activas se renderizan desde las plantillas Blade en `resources/vie
 - La receta limita las cantidades acumuladas por producto entre todas sus entregas; pasa a `UTILIZADA` solo cuando se completan todas sus líneas. Las preparaciones unidosis requieren paciente y tratamiento activos y vigentes en la fecha indicada; la confirmación QF es una transición atómica de `PREPARANDO` a `CONFIRMADA`.
 - Preparación unidosis con búsqueda de medicamentos disponibles en el carro, horario `HH:mm` validado también en servidor y sin columna de dosis; programas de salud editables y activables/desactivables.
 - Los formularios de alta de personas buscan por RUT y completan datos existentes; los duplicados del mismo módulo se bloquean en pantalla y se validan también en servidor. La impresión de etiquetas abre el diálogo para guardar como PDF sin navegar a la ruta de la etiqueta.
+- Administrador de sede puede operar en la cola y atender consultas dentro de su sede; administrador de sistema opera en la sede activa. Si un administrador atiende sin ficha profesional, la consulta conserva al usuario responsable y no inventa una atribución profesional.
 - Consulta autenticada de código de barras para identificar el producto y mostrar el lote vigente de vitrina más próximo a vencer; el descuento y la asignación final FEFO se validan al confirmar la dispensación.
 - Orden de entrega imprimible con lotes dispensados, preparada para imprimir o guardar como PDF desde el navegador.
 - Registro y consulta de recetas con detalle de medicamentos, profesional emisor, vigencia y tipo; al registrar, se puede indicar opcionalmente un tratamiento para el mismo paciente y guardar ambas operaciones en una única transacción.
+- Las recetas nuevas y las existentes pasan por validación farmacéutica independiente antes de dispensarse. Un QF distinto del autor puede validar, observar o rechazar; el prescriptor responde las observaciones y la receta vuelve a revisión. Las recetas no validadas no aparecen entre las opciones de dispensación ni pueden confirmarse.
+- Las recetas emitidas desde una consulta clínica quedan vinculadas al episodio y a la consulta; su estado de validación farmacéutica se muestra por separado del estado de vigencia de la receta.
 - Programas y afiliaciones de pacientes activos con cuotas de productos; no se permiten afiliaciones activas con períodos superpuestos para el mismo programa. La vigencia de una cuota debe coincidir temporalmente con la afiliación.
-- Solicitudes de reposición automáticas cuando el stock vigente alcanza el mínimo, por el déficit para recuperarlo y sin duplicar solicitudes pendientes o solicitadas; también se permiten solicitudes manuales. Recepción de remesas con ingreso de lotes a bodega: una remesa asociada solo puede cerrar una solicitud abierta y sus cantidades totales por producto deben coincidir con lo solicitado; los lotes distintos del mismo producto se conservan por separado.
+- Solicitudes de reposición automáticas cuando el stock vigente alcanza el mínimo, por el déficit para recuperarlo y sin duplicar solicitudes abiertas; también se permiten solicitudes manuales. Recepción de remesas con ingreso de lotes a bodega: se permiten recepciones parciales vinculadas a la solicitud, se acumulan cantidades aceptadas por producto y solo se cierra al completar lo solicitado; los excesos se rechazan y quedan trazados los productos/lotes, cantidades rechazadas y motivos de diferencia.
 - Carro de Paro con salidas trazables; Carro Unidosis con preparación FEFO, rótulos imprimibles y confirmación QF.
 - Reportes filtrables con descargas CSV independientes de entregas y movimientos, además de exportaciones de existencias actuales y lotes próximos a vencer; impresión del navegador a PDF.
 - Respaldo MySQL automático diario a las 02:00, en almacenamiento privado, con retención configurable (30 días por defecto).
@@ -107,9 +118,9 @@ El respaldo requiere el cliente MySQL (`mysqldump`); se puede configurar su ruta
 
 ## Organización Laravel
 
-- `bootstrap/app.php`: registra las rutas web en `routes/web.php` y `routes/api.php` junto con los archivos JSON por módulo bajo `routes/api/`. Laravel agrega el prefijo `/api`; cada archivo conserva el prefijo `/v1` y sus middleware de sesión/autenticación.
+- `bootstrap/app.php`: registra las rutas web en `routes/web.php` y los archivos JSON modulares dentro de `routes/` (por ejemplo, `routes/Auth/auth.php`). Laravel agrega el prefijo `/api`; cada archivo conserva el prefijo `/v1` y sus middleware de sesión/autenticación.
 - `routes/web.php`: rutas de navegación, formularios y operaciones HTML de la aplicación.
-- `routes/api.php`: endpoints JSON versionados para sesión y panel; `routes/api/` contiene endpoints por módulo.
+- `routes/Alerts/`, `routes/Auth/`, `routes/Inventory/` y las demás carpetas de módulo: endpoints JSON versionados para cada área.
 - `routes/console.php`: programación de respaldos y tareas de consola.
 - `app/Http/Controllers/`: coordinación HTTP por módulo.
 - `app/Http/Requests/`: validación de entradas separada de los controladores.
@@ -123,7 +134,20 @@ La aplicación web y su API se ejecutan desde el mismo proyecto Laravel; no hace
 
 ## Despliegue
 
-Despliega Laravel detrás de Apache o Nginx apuntando el document root a `public/`; no expongas directamente la base de datos. En producción establece `APP_ENV=production`, `APP_DEBUG=false`, `SESSION_SECURE_COOKIE=true` y `TRUSTED_PROXIES` con las direcciones privadas exactas de los proxies. La aplicación rechaza iniciar en producción si faltan estos controles. Compila los recursos con `npm run build` antes del despliegue.
+Despliega Laravel detrás de Apache o Nginx apuntando el document root a `public/`; no expongas directamente la base de datos. En producción establece `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL` con el dominio HTTPS real, `SESSION_SECURE_COOKIE=true` y `TRUSTED_PROXIES` con las direcciones privadas de los proxies. La aplicación rechaza iniciar en producción si faltan estos controles. El middleware confía en las cabeceras de protocolo, puerto y cliente de AWS ELB, por lo que el proxy debe eliminarlas o sobrescribirlas y solo se deben confiar IPs o rangos privados controlados.
+
+Antes de habilitar tráfico, instala las dependencias de producción, compila Vite y aplica las migraciones:
+
+```bash
+composer install --no-dev --prefer-dist --optimize-autoloader
+npm ci
+npm run build
+php artisan migrate --force
+php artisan config:cache
+php artisan view:cache
+```
+
+Mantén `APP_KEY` estable y, si ejecutas más de una instancia, igual en todas. Las sesiones y la caché por archivos del ejemplo sirven para una instancia; en un despliegue distribuido configura almacenes compartidos para sesiones y caché. El programador debe ejecutar `php artisan schedule:run` cada minuto; las tareas están protegidas con `onOneServer`, que requiere una caché compartida para evitar ejecuciones duplicadas. Conserva también los respaldos en almacenamiento persistente y compartido si se generan desde varias instancias.
 
 ## Pruebas
 

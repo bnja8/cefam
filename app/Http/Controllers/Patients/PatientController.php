@@ -4,9 +4,10 @@
 namespace App\Http\Controllers\Patients;
 
 use App\Http\Controllers\Controller;
-use App\Rules\FourDigitDate;
+use App\Rules\PatientBirthDate;
 use App\Services\Audit\AuditLogger;
 use App\Services\Patients\PatientFileService;
+use App\Services\Records\RecordAccessService;
 use App\Support\People\PersonName;
 use App\Support\People\ChileanMobilePhone;
 use App\Support\People\Rut;
@@ -14,12 +15,31 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class PatientController extends Controller
 {
-    public function search(Request $request): JsonResponse
+    private const SEX_OPTIONS = [
+        'FEMENINO' => 'Femenino',
+        'MASCULINO' => 'Masculino',
+        'INTERSEXUAL' => 'Intersexual',
+        'NO_INFORMADO' => 'No informado',
+    ];
+
+    private const INSURANCE_OPTIONS = [
+        'FONASA' => 'FONASA',
+        'ISAPRE' => 'ISAPRE',
+        'DIPRECA' => 'DIPRECA',
+        'CAPREDENA' => 'CAPREDENA',
+        'PARTICULAR' => 'Particular',
+        'OTRA' => 'Otra',
+        'SIN_PREVISION' => 'Sin previsión',
+        'NO_INFORMADA' => 'No informada',
+    ];
+
+    public function search(Request $request, RecordAccessService $recordAccess): JsonResponse
     {
         $request->merge(['q' => trim((string) $request->query('q', ''))]);
         $filters = $request->validate([
@@ -46,12 +66,63 @@ class PatientController extends Controller
             ->orderBy('apellidoMaterno')
             ->orderBy('nombre')
             ->limit(10)
-            ->get(['rut', PersonName::expression('pacientes', 'nombre_completo')]);
+            ->get(['rut', 'public_id', PersonName::expression('pacientes', 'nombre_completo')])
+            ->each(function ($patient) use ($request, $recordAccess): void {
+                $user = $request->user();
+                if (! is_string($patient->public_id) || $patient->public_id === '') {
+                    return;
+                }
+
+                if ($user?->hasPermission('dispensations.view') && $user?->hasPermission('dispensations.create')) {
+                    $patient->dispensation_options_url = $recordAccess->signedRoute(
+                        'dispensations.patient-options',
+                        'pacientes',
+                        $patient->public_id,
+                        ['patientPublicId' => $patient->public_id],
+                        $request
+                    );
+                    $patient->dispensation_store_url = $recordAccess->signedRoute(
+                        'dispensations.store',
+                        'pacientes',
+                        $patient->public_id,
+                        ['patientPublicId' => $patient->public_id],
+                        $request
+                    );
+                }
+                if ($user?->hasPermission('patients.intakes.register')) {
+                    $patient->intake_url = $recordAccess->signedRoute(
+                        'patients.intakes.create',
+                        'pacientes',
+                        $patient->public_id,
+                        ['patientPublicId' => $patient->public_id],
+                        $request
+                    );
+                    $patient->intake_prefill_url = $recordAccess->signedRoute(
+                        'patients.intakes.prefill',
+                        'pacientes',
+                        $patient->public_id,
+                        ['patientPublicId' => $patient->public_id],
+                        $request
+                    );
+                }
+                if ($user?->hasPermission('recipes.view') && $user?->hasPermission('recipes.create')) {
+                    $patient->prescription_store_url = $recordAccess->signedRoute(
+                        'recipes.store',
+                        'pacientes',
+                        $patient->public_id,
+                        ['patientPublicId' => $patient->public_id],
+                        $request
+                    );
+                }
+            });
 
         return response()->json($patients);
     }
 
-    public function index(Request $request): View|JsonResponse
+    public function index(
+        Request $request,
+        RecordAccessService $recordAccess
+    ): View|JsonResponse
     {
         $screen = $request->boolean('mostrar_formulario') ? 'create' : $request->route('screen', 'list');
         if ($screen === 'create') {
@@ -65,6 +136,9 @@ class PatientController extends Controller
                 'screen' => 'create',
                 'patients' => null,
                 'activePrograms' => collect(),
+                ...$this->demographicOptions(),
+                'canViewQueue' => false,
+                'canViewMedicalQueue' => false,
             ]);
         }
 
@@ -87,13 +161,15 @@ class PatientController extends Controller
                 $query->whereNull('paciente_programa.fecha_termino')
                     ->orWhereDate('paciente_programa.fecha_termino', '>=', $today);
             });
-        $activePrograms = DB::table('programas_salud')
+        $activePrograms = app(\App\Services\Sedes\SedeContext::class)->scope(DB::table('programas_salud'))
             ->where('activo', true)
             ->orderBy('nombre')
             ->get(['programa_id', 'nombre']);
 
         $patients = DB::table('pacientes')
+            ->leftJoin('fichas_pacientes', 'fichas_pacientes.paciente_rut', '=', 'pacientes.rut')
             ->select('pacientes.*', PersonName::expression('pacientes', 'nombre_completo'))
+            ->addSelect('fichas_pacientes.public_id as ficha_public_id')
             ->when(($filters['estado'] ?? 'todos') === 'activo',  fn ($query) => $query->where('pacientes.activo', true))
             ->when(($filters['estado'] ?? 'todos') === 'inactivo',  fn ($query) => $query->where('pacientes.activo', false))
             ->when(($filters['programa_estado'] ?? 'todos') === 'con_programa' || ($filters['programa_id'] ?? null),  function ($query) use ($activeProgramEnrollment, $filters) {
@@ -109,9 +185,8 @@ class PatientController extends Controller
                         ->orWhere( fn ($nameQuery) => PersonName::whereMatches($nameQuery, 'pacientes', $search));
                 });
             })
-            ->orderBy('apellidoPaterno')
-            ->orderBy('apellidoMaterno')
-            ->orderBy('nombre')
+            ->orderByDesc('fichas_pacientes.ficha_id')
+            ->orderByDesc('pacientes.rut')
             ->paginate(12)
             ->withQueryString();
 
@@ -148,6 +223,36 @@ class PatientController extends Controller
             return $patient;
         });
 
+        $patients->getCollection()->each(function ($patient) use ($request, $recordAccess): void {
+            $patient->file_url = is_string($patient->ficha_public_id) && $patient->ficha_public_id !== ''
+                ? $recordAccess->signedRoute(
+                    'patients.file', 'fichas', $patient->ficha_public_id,
+                    ['fichaPublicId' => $patient->ficha_public_id], $request
+                )
+                : null;
+            if ($request->expectsJson() && auth()->user()?->hasPermission('patients.edit')) {
+                $patient->edit_url = $recordAccess->signedRoute(
+                    'api.v1.patients.edit', 'pacientes', $patient->public_id,
+                    ['patientPublicId' => $patient->public_id], $request
+                );
+                $patient->update_url = $recordAccess->signedRoute(
+                    'api.v1.patients.update', 'pacientes', $patient->public_id,
+                    ['patientPublicId' => $patient->public_id], $request
+                );
+            }
+            if (auth()->user()?->hasPermission('patients.intakes.register')
+                && is_string($patient->public_id)
+                && $patient->public_id !== '') {
+                $patient->intake_url = $recordAccess->signedRoute(
+                    'patients.intakes.create',
+                    'pacientes',
+                    $patient->public_id,
+                    ['patientPublicId' => $patient->public_id],
+                    $request
+                );
+            }
+        });
+
         if ($request->expectsJson()) {
             return response()->json([
                 'data' => $patients->items(),
@@ -161,11 +266,22 @@ class PatientController extends Controller
             ]);
         }
 
-        return view('patients.index', compact('patients', 'activePrograms', 'screen'));
+        return view('patients.index', [
+            'patients' => $patients,
+            'activePrograms' => $activePrograms,
+            'screen' => $screen,
+            'canViewQueue' => auth()->user()?->hasPermission('patients.assessments.evaluate') ?? false,
+            'canViewMedicalQueue' => auth()->user()?->hasPermission('patients.consultations.attend') ?? false,
+        ]);
     }
 
     // Valida y guarda un nuevo registro.
-    public function store(Request $request, AuditLogger $audit, PatientFileService $patientFiles): RedirectResponse|JsonResponse
+    public function store(
+        Request $request,
+        AuditLogger $audit,
+        PatientFileService $patientFiles,
+        RecordAccessService $recordAccess
+    ): RedirectResponse|JsonResponse
     {
         $this->authorizePermission('patients.create', $audit, 'pacientes');
         $request->merge([
@@ -184,41 +300,95 @@ class PatientController extends Controller
             'nombre' => ['required', 'string', 'max:50'],
             'apellidoPaterno' => ['required', 'string', 'max:50'],
             'apellidoMaterno' => ['required', 'string', 'max:50'],
-            'fecha_nacimiento' => ['required', 'bail', new FourDigitDate(), 'before_or_equal:today'],
+            'fecha_nacimiento' => ['required', 'bail', new PatientBirthDate()],
             'telefono' => ['nullable', 'string', 'regex:/^\+56 9 \d{8}$/'],
+            'direccion' => ['nullable', 'string', 'max:180'],
+            'comuna' => ['nullable', 'string', 'max:100'],
+            'sexo_registral' => ['nullable', Rule::in(array_keys(self::SEX_OPTIONS))],
+            'prevision' => ['nullable', Rule::in(array_keys(self::INSURANCE_OPTIONS))],
         ]);
 
         DB::transaction(function () use ($data, $audit, $patientFiles) {
-            DB::table('pacientes')->insert($data + ['activo' => true]);
+            DB::table('pacientes')->insert($data + [
+                'public_id' => (string) Str::uuid(),
+                'activo' => true,
+            ]);
             $patientFiles->ensureForPatient($data['rut']);
             $audit->record('CREACION', 'pacientes', $data['rut'], 'EXITOSO', ['rut' => $data['rut']]);
         });
 
         if ($request->expectsJson()) {
+            $patient = DB::table('pacientes')->where('rut', $data['rut'])->first(['public_id']);
+            $fichaPublicId = DB::table('fichas_pacientes')
+                ->where('paciente_rut', $data['rut'])
+                ->value('public_id');
+            $data['public_id'] = $patient?->public_id;
+            $data['file_url'] = $recordAccess->signedRoute(
+                'patients.file',
+                'fichas',
+                (string) $fichaPublicId,
+                ['fichaPublicId' => $fichaPublicId],
+                $request
+            );
+
             return response()->json(['message' => 'Paciente registrado correctamente.', 'data' => $data], 201);
         }
 
-        return redirect()->route('patients.index')->with('status', 'Paciente registrado correctamente.');
+        $patient = DB::table('pacientes')->where('rut', $data['rut'])->first(['public_id']);
+        $fichaPublicId = DB::table('fichas_pacientes')->where('paciente_rut', $data['rut'])->value('public_id');
+        abort_unless($patient && is_string($patient->public_id) && $patient->public_id !== '', 404);
+        abort_unless(is_string($fichaPublicId) && $fichaPublicId !== '', 404);
+
+        return redirect()->to($recordAccess->signedRoute(
+            'patients.file',
+            'fichas',
+            $fichaPublicId,
+            ['fichaPublicId' => $fichaPublicId],
+            $request
+        ))->with('status', 'Paciente registrado. Desde su ficha puedes ingresar la primera atención al historial.');
     }
 
-    public function edit(string $patientRut, AuditLogger $audit, Request $request): View|JsonResponse
+    public function edit(
+        string $patientPublicId,
+        AuditLogger $audit,
+        Request $request,
+        RecordAccessService $recordAccess
+    ): View|JsonResponse
     {
-        $this->authorizePermission('patients.edit', $audit, 'pacientes', $patientRut);
-        $patient = DB::table('pacientes')->where('rut', $patientRut)->first();
+        $this->authorizePermission('patients.edit', $audit, 'pacientes');
+        $patient = DB::table('pacientes')->where('public_id', $patientPublicId)->first();
         abort_unless($patient, 404);
+        $patient->ficha_public_id = DB::table('fichas_pacientes')
+            ->where('paciente_rut', $patient->rut)
+            ->value('public_id');
 
         if ($request->expectsJson()) {
+            $updateRoute = $request->routeIs('api.v1.*') ? 'api.v1.patients.update' : 'patients.update';
+            $patient->update_url = $recordAccess->signedRoute(
+                $updateRoute,
+                'pacientes',
+                $patient->public_id,
+                ['patientPublicId' => $patient->public_id],
+                $request
+            );
+
             return response()->json(['data' => $patient]);
         }
 
-        return view('patients.edit', compact('patient'));
+        return view('patients.edit', ['patient' => $patient, ...$this->demographicOptions()]);
     }
 
     // Valida y actualiza el registro existente.
-    public function update(Request $request, string $patientRut, AuditLogger $audit): RedirectResponse|JsonResponse
+    public function update(
+        Request $request,
+        string $patientPublicId,
+        AuditLogger $audit,
+        RecordAccessService $recordAccess
+    ): RedirectResponse|JsonResponse
     {
-        $this->authorizePermission('patients.edit', $audit, 'pacientes', $patientRut);
-        abort_unless(DB::table('pacientes')->where('rut', $patientRut)->exists(), 404);
+        $this->authorizePermission('patients.edit', $audit, 'pacientes');
+        $patient = DB::table('pacientes')->where('public_id', $patientPublicId)->first();
+        abort_unless($patient, 404);
         $request->merge([
             'rut' => Rut::limpiarRut((string) $request->input('rut', '')),
             'telefono' => ChileanMobilePhone::normalize($request->input('telefono')),
@@ -227,23 +397,48 @@ class PatientController extends Controller
             'rut' => [
                 'required', 'string', 'max:9', 'regex:/^\d{7,8}[0-9K]$/',
                 fn ($attribute, $value, $fail) => Rut::validarRut($value) ?: $fail('El RUT ingresado no es válido.'),
-                Rule::unique('pacientes', 'rut')->ignore($patientRut, 'rut'),
-                fn ($attribute, $value, $fail) => $value === $patientRut ?: $fail('El RUT no se puede modificar porque identifica al paciente.'),
+                Rule::unique('pacientes', 'rut')->ignore($patient->rut, 'rut'),
+                fn ($attribute, $value, $fail) => $value === $patient->rut ?: $fail('El RUT no se puede modificar porque identifica al paciente.'),
             ],
             'nombre' => ['required', 'string', 'max:50'],
             'apellidoPaterno' => ['required', 'string', 'max:50'],
             'apellidoMaterno' => ['required', 'string', 'max:50'],
-            'fecha_nacimiento' => ['nullable', 'bail', new FourDigitDate(), 'before_or_equal:today'],
+            'fecha_nacimiento' => ['nullable', 'bail', new PatientBirthDate()],
             'telefono' => ['nullable', 'string', 'regex:/^\+56 9 \d{8}$/'],
+            'direccion' => ['nullable', 'string', 'max:180'],
+            'comuna' => ['nullable', 'string', 'max:100'],
+            'sexo_registral' => ['nullable', Rule::in(array_keys(self::SEX_OPTIONS))],
+            'prevision' => ['nullable', Rule::in(array_keys(self::INSURANCE_OPTIONS))],
         ]);
         $data['activo'] = $request->boolean('activo');
-        DB::table('pacientes')->where('rut', $patientRut)->update($data);
-        $audit->record('ACTUALIZACION', 'pacientes', $patientRut, 'EXITOSO', ['rut' => $data['rut'], 'activo' => $data['activo']]);
+        DB::table('pacientes')->where('rut', $patient->rut)->update($data);
+        $audit->record('ACTUALIZACION', 'pacientes', null, 'EXITOSO', ['public_id' => $patientPublicId, 'activo' => $data['activo']]);
 
         if ($request->expectsJson()) {
             return response()->json(['message' => 'Datos del paciente actualizados.', 'data' => $data]);
         }
 
-        return redirect()->route('patients.file', $patientRut)->with('status', 'Datos del paciente actualizados.');
+        $fichaPublicId = DB::table('fichas_pacientes')->where('paciente_rut', $patient->rut)->value('public_id');
+        abort_unless(is_string($fichaPublicId) && $fichaPublicId !== '', 404);
+
+        return redirect()->to($recordAccess->signedRoute(
+            'patients.file',
+            'fichas',
+            $fichaPublicId,
+            ['fichaPublicId' => $fichaPublicId],
+            $request
+        ))->with('status', 'Datos del paciente actualizados.');
+    }
+
+    private function demographicOptions(): array
+    {
+        return [
+            'sexOptions' => self::SEX_OPTIONS,
+            'insuranceOptions' => self::INSURANCE_OPTIONS,
+            'communeSuggestions' => DB::table('ciudades')->orderBy('nombre')->distinct()->pluck('nombre')
+                ->merge(DB::table('pacientes')->whereNotNull('comuna')->where('comuna', '<>', '')->distinct()->pluck('comuna'))
+                ->map(static fn ($name): string => trim((string) $name))
+                ->filter()->unique()->sort(SORT_NATURAL | SORT_FLAG_CASE)->values(),
+        ];
     }
 }

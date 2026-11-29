@@ -17,15 +17,26 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
+        $defaultSedeId = DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
+        if (! $defaultSedeId) {
+            throw new \RuntimeException('La migración multi-sede debe crear Sede Principal antes de ejecutar los seeders.');
+        }
+
         foreach ([
-            ['Administrador', 'Gestión global del sistema'],
-            ['Técnico Farmacéutico', 'Operación de farmacia e inventario'],
-            ['Químico Farmacéutico', 'Supervisión y validación farmacéutica'],
-        ] as [$name, $description]) {
+            ['gerencia', 'Gerencia', 'Supervisa la red asistencial y consulta información institucional'],
+            ['admin_sede', 'Administrador', 'Administra usuarios, edificios, boxes y operaciones de su sede'],
+            ['tecnico-farmaceutico', 'Técnico Farmacéutico', 'Operación de farmacia e inventario'],
+            ['quimico-farmaceutico', 'Químico Farmacéutico', 'Supervisa tratamientos farmacológicos e inventario'],
+            ['personal-administrativo', 'Personal Administrativo', 'Registro de datos personales e ingresos de pacientes'],
+            ['tens', 'TENS', 'Registro de ingresos y observaciones de pacientes'],
+            ['enfermeria', 'Enfermería', 'Evaluación inicial y antecedentes de pacientes'],
+            ['profesional-de-salud', 'Profesional de Salud', 'Evaluación inicial y antecedentes de pacientes'],
+        ] as [$slug, $name, $description]) {
             DB::table('roles')->insertOrIgnore([
+                'public_id' => (string) Str::uuid(),
                 'nombre' => $name,
                 'descripcion' => $description,
-                'slug' => Str::slug($name),
+                'slug' => $slug,
                 'permissions_initialized' => false,
             ]);
         }
@@ -39,7 +50,12 @@ class DatabaseSeeder extends Seeder
             'Insumos clínicos',
             'Carro de Paro',
         ] as $category) {
-            DB::table('categorias_producto')->insertOrIgnore(['nombre' => $category, 'descripcion' => $category]);
+            DB::table('categorias_producto')->insertOrIgnore([
+                'sede_id' => $defaultSedeId,
+                'public_id' => (string) Str::uuid(),
+                'nombre' => $category,
+                'descripcion' => $category,
+            ]);
         }
 
         foreach ([
@@ -48,14 +64,20 @@ class DatabaseSeeder extends Seeder
             ['Carro de Paro', 'CARRO_PARO'],
             ['Carro Unidosis', 'CARRO_UNIDOSIS'],
         ] as [$name, $type]) {
-            DB::table('ubicaciones')->insertOrIgnore(['nombre' => $name, 'tipo' => $type]);
+            DB::table('ubicaciones')->insertOrIgnore([
+                'sede_id' => $defaultSedeId,
+                'public_id' => (string) Str::uuid(),
+                'nombre' => $name,
+                'tipo' => $type,
+            ]);
         }
         foreach ([
             ['Carro de Paro', 'CARRO_PARO', 'PARO'],
             ['Carro Unidosis', 'CARRO_UNIDOSIS', 'UNIDOSIS'],
         ] as [$name, $locationType, $cartType]) {
-            $locationId = DB::table('ubicaciones')->where('tipo', $locationType)->value('ubicacion_id');
+            $locationId = DB::table('ubicaciones')->where('sede_id', $defaultSedeId)->where('tipo', $locationType)->value('ubicacion_id');
             DB::table('carros')->insertOrIgnore([
+                'sede_id' => $defaultSedeId,
                 'ubicacion_id' => $locationId,
                 'tipo_carro' => $cartType,
                 'nombre' => $name,
@@ -63,10 +85,19 @@ class DatabaseSeeder extends Seeder
         }
 
         foreach (['Salud Cardiovascular (PSCV)', 'Programa Respiratorio (ERA)', 'PACAM'] as $program) {
-            DB::table('programas_salud')->insertOrIgnore(['nombre' => $program, 'descripcion' => $program, 'activo' => true]);
+            DB::table('programas_salud')->insertOrIgnore([
+                'sede_id' => $defaultSedeId,
+                'public_id' => (string) Str::uuid(),
+                'nombre' => $program,
+                'descripcion' => $program,
+                'activo' => true,
+            ]);
         }
 
         DB::table('personal_salud')->insertOrIgnore([
+            'sede_id' => $defaultSedeId,
+            'creado_at' => now(),
+            'public_id' => (string) Str::uuid(),
             'rut' => Rut::limpiarRut('12.345.678-5'),
             'nombre' => 'Camila',
             'apellidoPaterno' => 'Fuentes',
@@ -82,11 +113,14 @@ class DatabaseSeeder extends Seeder
         $patientFiles = app(PatientFileService::class);
         foreach ($samplePatients as $patient) {
             $patient['rut'] = Rut::limpiarRut($patient['rut']);
-            DB::table('pacientes')->insertOrIgnore($patient + ['activo' => true]);
+            DB::table('pacientes')->insertOrIgnore($patient + [
+                'public_id' => (string) Str::uuid(),
+                'activo' => true,
+            ]);
             $patientFiles->ensureForPatient($patient['rut']);
         }
 
-        $categoryId = DB::table('categorias_producto')->where('nombre', 'Medicamentos')->value('categoria_id');
+        $categoryId = DB::table('categorias_producto')->where('sede_id', $defaultSedeId)->where('nombre', 'Medicamentos')->value('categoria_id');
         $baseUnitId = DB::table('unidades_medida')->where('codigo', 'unidad')->value('unidad_medida_id');
         if (! $baseUnitId) {
             throw new \RuntimeException('Ejecuta primero las migraciones farmacéuticas para crear las unidades de medida.');
@@ -99,6 +133,8 @@ class DatabaseSeeder extends Seeder
         ];
         foreach ($products as [$code, $name, $controlled]) {
             DB::table('productos')->insertOrIgnore([
+                'sede_id' => $defaultSedeId,
+                'public_id' => (string) Str::uuid(),
                 'numero_serie' => $code,
                 'nombre' => $name,
                 'descripcion' => $name,
@@ -110,7 +146,7 @@ class DatabaseSeeder extends Seeder
                 'es_controlado' => $controlled,
                 'activo' => true,
             ]);
-            $productId = DB::table('productos')->where('numero_serie', $code)->value('producto_id');
+            $productId = DB::table('productos')->where('sede_id', $defaultSedeId)->where('numero_serie', $code)->value('producto_id');
             DB::table('productos')->where('producto_id', $productId)->whereNull('unidad_base_inventario_id')
                 ->update(['unidad_base_inventario_id' => $baseUnitId]);
             DB::table('presentaciones_producto')->insertOrIgnore([
@@ -122,8 +158,8 @@ class DatabaseSeeder extends Seeder
         }
 
         $locationIds = [
-            'BODEGA' => DB::table('ubicaciones')->where('tipo', 'BODEGA')->value('ubicacion_id'),
-            'VITRINA' => DB::table('ubicaciones')->where('tipo', 'VITRINA')->value('ubicacion_id'),
+            'BODEGA' => DB::table('ubicaciones')->where('sede_id', $defaultSedeId)->where('tipo', 'BODEGA')->value('ubicacion_id'),
+            'VITRINA' => DB::table('ubicaciones')->where('sede_id', $defaultSedeId)->where('tipo', 'VITRINA')->value('ubicacion_id'),
         ];
         foreach ([
             ['MED-001', 'L250821', 1200, 180, 10],
@@ -131,8 +167,9 @@ class DatabaseSeeder extends Seeder
             ['MED-003', 'L260102', 2500, 300, 20],
             ['MED-004', 'L260115', 1800, 250, 20],
         ] as [$code, $lotNumber, $warehouseStock, $displayStock, $minimum]) {
-            $productId = DB::table('productos')->where('numero_serie', $code)->value('producto_id');
+            $productId = DB::table('productos')->where('sede_id', $defaultSedeId)->where('numero_serie', $code)->value('producto_id');
             DB::table('lotes')->insertOrIgnore([
+                'public_id' => (string) Str::uuid(),
                 'producto_id' => $productId,
                 'numero_lote' => $lotNumber,
                 'fecha_vencimiento' => now()->addMonths(18)->toDateString(),

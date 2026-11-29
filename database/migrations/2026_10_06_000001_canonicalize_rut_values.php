@@ -19,8 +19,14 @@ return new class extends Migration
     // Aplica esta migración al esquema de la base de datos.
     public function up(): void
     {
+        $tables = self::TABLES;
+        if (Schema::hasTable('personal_salud')) {
+            $tables['personal_salud'] = 'rut';
+        }
+        $tables = array_filter($tables, static fn (string $table): bool => Schema::hasTable($table));
+
         $changes = [];
-        foreach (self::TABLES as $table => $primaryKey) {
+        foreach ($tables as $table => $primaryKey) {
             $seen = [];
             $columns = array_values(array_unique([$primaryKey, 'rut']));
             if ($table === 'personas_autorizadas') {
@@ -44,12 +50,12 @@ return new class extends Migration
             }
         }
 
-        DB::transaction(/* Agrupa los cambios de datos en una transacción. */ function () use ($changes) {
+        DB::transaction(/* Agrupa los cambios de datos en una transacción. */ function () use ($changes, $tables) {
             foreach ($changes as [$table, $primaryKey, $id, $canonicalRut]) {
                 DB::table($table)->where($primaryKey, $id)->update(['rut' => $canonicalRut]);
             }
 
-            foreach (array_keys(self::TABLES) as $table) {
+            foreach (array_keys($tables) as $table) {
                 $uniqueColumns = $table === 'personas_autorizadas'
                     ? ['paciente_rut', 'rut']
                     : ['rut'];

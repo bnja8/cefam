@@ -11,3 +11,4 @@
 .metric-icon.teal { color: #14b8a6; background: #f0fdfa; }
 .metric-icon.red { color: #ef4444; background: #fef2f2; }
 .dashboard-grid { display: grid; grid-template-columns: minmax(0,2fr) minmax(300px,1fr); gap: 18px; align-items: start; }
+.dashboard-grid--full { grid-template-columns: minmax(0,1fr); }

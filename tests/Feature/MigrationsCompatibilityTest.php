@@ -80,10 +80,15 @@ class MigrationsCompatibilityTest extends TestCase
 
         $this->assertTrue(Schema::hasView('vw_stock_producto_ubicacion'));
         $this->assertFalse(Schema::hasTable('profesionales_salud'));
+        $this->assertFalse(Schema::hasTable('receta_validaciones'));
+        $this->assertFalse(Schema::hasColumn('recetas', 'validacion_estado'));
+        $this->assertFalse(Schema::hasColumn('recetas', 'creado_por_rut'));
+        $this->assertDatabaseMissing('permissions', ['slug' => 'recipes.validation.manage']);
         $this->assertTrue(Schema::hasColumn('personal_salud', 'usuario_rut'));
         $this->assertTrue(Schema::hasTable('permissions'));
         $this->assertTrue(Schema::hasColumn('solicitudes_ajuste_inventario', 'grupo_ajuste_id'));
-        $this->assertDatabaseMissing('roles', ['nombre' => 'Administrador']);
+        $this->assertDatabaseHas('roles', ['slug' => 'admin_sede', 'nombre' => 'Administrador']);
+        $this->assertDatabaseHas('roles', ['slug' => 'gerencia', 'nombre' => 'Gerencia']);
         $this->assertDatabaseMissing('categorias_producto', ['nombre' => 'Medicamentos']);
         $this->assertDatabaseCount('formas_farmaceuticas', 0);
         $this->assertDatabaseCount('unidades_medida', 0);

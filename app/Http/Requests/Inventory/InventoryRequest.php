@@ -34,6 +34,9 @@ abstract class InventoryRequest extends FormRequest
     // Identifica el registro asociado al intento rechazado.
     protected function auditRecordId(): int|string|null
     {
-        return $this->route('productId');
+        return $this->route('productPublicId')
+            ?? $this->route('categoryPublicId')
+            ?? $this->route('locationPublicId')
+            ?? $this->route('adjustmentPublicId');
     }
 }

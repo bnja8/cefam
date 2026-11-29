@@ -12,11 +12,26 @@ return new class extends Migration
         if (Schema::hasTable('profesionales_salud') && ! Schema::hasTable('personal_salud')) {
             Schema::rename('profesionales_salud', 'personal_salud');
         } elseif (Schema::hasTable('profesionales_salud') && Schema::hasTable('personal_salud')) {
+            $staffColumns = ['rut', 'nombre', 'apellidoPaterno', 'apellidoMaterno', 'tipo_profesional'];
+            foreach (['activo', 'public_id', 'especialidad', 'usuario_rut'] as $optionalColumn) {
+                if (Schema::hasColumn('profesionales_salud', $optionalColumn)
+                    && Schema::hasColumn('personal_salud', $optionalColumn)) {
+                    $staffColumns[] = $optionalColumn;
+                }
+            }
+
             $legacyStaff = DB::table('profesionales_salud')
                 ->orderBy('rut')
-                ->get(['rut', 'nombre', 'apellidoPaterno', 'apellidoMaterno', 'tipo_profesional', 'activo']);
+                ->get($staffColumns);
             foreach ($legacyStaff as $staff) {
-                DB::table('personal_salud')->insertOrIgnore((array) $staff);
+                $staffData = [];
+                foreach ($staffColumns as $column) {
+                    $staffData[$column] = $staff->{$column};
+                }
+                if (Schema::hasColumn('personal_salud', 'public_id') && empty($staffData['public_id'])) {
+                    $staffData['public_id'] = (string) \Illuminate\Support\Str::uuid();
+                }
+                DB::table('personal_salud')->insertOrIgnore($staffData);
             }
 
             if (Schema::hasTable('recetas')) {

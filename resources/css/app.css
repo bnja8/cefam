@@ -27,6 +27,8 @@
 @import './theme/navigation.css';
 @import './theme/dashboard.css';
 @import './theme/inventory.css';
+@import './theme/profile.css';
+@import './theme/carts.css';
 @import './theme/alerts.css';
 @import './theme/responsive.css';
 @import './theme/refinements.css';

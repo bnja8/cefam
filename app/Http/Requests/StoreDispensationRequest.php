@@ -4,7 +4,10 @@
 namespace App\Http\Requests;
 
 use App\Support\People\Rut;
+use App\Services\Audit\AuditLogger;
+use App\Services\Sedes\SedeContext;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
@@ -13,12 +16,30 @@ class StoreDispensationRequest extends FormRequest
     // Comprueba si el usuario puede realizar esta acción.
     public function authorize(): bool
     {
+        $patientPublicId = $this->route('patientPublicId');
+        if (is_string($patientPublicId) && $patientPublicId !== '' && $this->filled('paciente_rut')) {
+            $patientRut = DB::table('pacientes')
+                ->where('public_id', $patientPublicId)
+                ->value('rut');
+            $submittedRut = Rut::limpiarRut((string) $this->input('paciente_rut'));
+
+            if (is_string($patientRut) && $submittedRut !== $patientRut) {
+                app(AuditLogger::class)->record('ACCESO_DENEGADO', 'pacientes', null, 'RECHAZADO', [
+                    'motivo' => 'IDENTIFICADOR_DE_PACIENTE_NO_COINCIDE',
+                    'ruta' => $this->route()?->getName(),
+                ]);
+
+                return false;
+            }
+        }
+
         return true;
     }
 
     public function rules(): array
     {
         $isSos = $this->boolean('tratamiento_sos');
+        $sedeId = app(SedeContext::class)->writeSedeId();
         $rules = [
             'paciente_rut' => ['required', 'string', 'max:12', 'exists:pacientes,rut'],
             'tratamiento_sos' => ['sometimes', 'boolean'],
@@ -42,7 +63,7 @@ class StoreDispensationRequest extends FormRequest
             'autorizador_password' => ['nullable', 'string', 'max:256'],
             'transcripcion_manual' => ['sometimes', 'accepted'],
             'detalles' => ['required', 'array', 'min:1', 'max:30'],
-            'detalles.*.producto_id' => ['required', 'integer', 'distinct', 'exists:productos,producto_id'],
+            'detalles.*.producto_id' => ['required', 'integer', 'distinct', Rule::exists('productos', 'producto_id')->where('sede_id', $sedeId)],
             'detalles.*.cantidad' => ['required', 'numeric', 'decimal:0,2', 'gt:0'],
             'detalles.*.dosis' => ['nullable', 'string', 'max:100'],
             'detalles.*.frecuencia' => ['nullable', 'string', 'max:100'],

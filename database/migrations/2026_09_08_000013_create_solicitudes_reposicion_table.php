@@ -19,7 +19,7 @@ return new class extends Migration
                 $table->foreign('usuario_rut', 'fk_solicitudes_reposicion_usuario_rut')->references('rut')->on('usuarios');
             });
             if (DB::getDriverName() === 'mysql') {
-                DB::statement('ALTER TABLE `solicitudes_reposicion` ADD CONSTRAINT `solicitudes_reposicion_chk_1` CHECK ((`estado` in (\'PENDIENTE\',\'SOLICITADA\',\'RECIBIDA\',\'CANCELADA\')))');
+                DB::statement('ALTER TABLE `solicitudes_reposicion` ADD CONSTRAINT `solicitudes_reposicion_chk_1` CHECK ((`estado` in (\'PENDIENTE\',\'SOLICITADA\',\'RECIBIDA_PARCIAL\',\'RECIBIDA\',\'CANCELADA\')))');
             }
         }
     }

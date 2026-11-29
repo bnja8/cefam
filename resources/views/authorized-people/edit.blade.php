@@ -3,7 +3,7 @@
     <x-page-header title="Editar persona autorizada" description="Actualiza la persona, el paciente representado y el estado de la autorización." />
     <section class="card">
         <div class="card-body">
-            <form action="{{ route('authorized-people.update', $authorizedPerson->persona_autorizada_id) }}" method="post" class="form-grid" data-person-lookup data-person-lookup-url="{{ route('people.lookup') }}" data-person-type="personas_autorizadas">
+            <form action="{{ $authorizedPerson->update_url }}" method="post" class="form-grid" data-person-lookup data-person-lookup-url="{{ route('people.lookup') }}" data-person-type="personas_autorizadas">
                 @csrf
                 @method('put')
                 <x-patient-search id="paciente-rut" :selected-patient="$selectedPatient" required class="form-span" />

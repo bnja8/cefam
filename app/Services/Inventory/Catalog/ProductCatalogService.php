@@ -12,9 +12,9 @@ class ProductCatalogService
     ) {}
 
     // Obtiene el catálogo paginado con los resúmenes de productos.
-    public function catalogPage(): LengthAwarePaginator
+    public function catalogPage(?string $term = null, array $filters = []): LengthAwarePaginator
     {
-        return $this->queries->catalogPage();
+        return $this->queries->catalogPage($term, $filters);
     }
 
     // Obtiene las opciones para los formularios de productos.

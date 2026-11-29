@@ -4,16 +4,19 @@ namespace App\Services\Inventory;
 
 use App\Services\Alerts\StockAlertService;
 use App\Services\Audit\AuditLogger;
+use App\Services\Sedes\SedeContext;
 use App\Support\Inventory\InventoryQuantitySnapshot;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class InventoryAdjustmentService
 {
     public function __construct(
         private readonly AuditLogger $audit,
-        private readonly StockAlertService $alerts
+        private readonly StockAlertService $alerts,
+        private readonly SedeContext $sedeContext
     ) {}
 
     public function requestAdjustment(array $data, string $requesterRut): int
@@ -23,9 +26,9 @@ class InventoryAdjustmentService
 
     public function requestAdjustments(array $details, string $requesterRut): array
     {
-        if ($details === []) {
+        if ($details === [] || count($details) > 30) {
             throw ValidationException::withMessages([
-                'detalles' => 'Agrega al menos un producto a la solicitud.',
+                'detalles' => 'La solicitud debe contener entre 1 y 30 líneas.',
             ]);
         }
 
@@ -40,7 +43,25 @@ class InventoryAdjustmentService
             return $detail;
         }, array_values($details));
 
-        return DB::transaction(function () use ($details, $requesterRut): array {
+        $sedeId = $this->sedeContext->writeSedeId();
+        return DB::transaction(function () use ($details, $requesterRut, $sedeId): array {
+            foreach ($details as $index => $detail) {
+                $lotBelongsToSede = DB::table('lotes')
+                    ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
+                    ->where('lotes.lote_id', $detail['lote_id'])
+                    ->where('productos.sede_id', $sedeId)
+                    ->exists();
+                $locationBelongsToSede = DB::table('ubicaciones')
+                    ->where('ubicacion_id', $detail['ubicacion_id'])
+                    ->where('sede_id', $sedeId)
+                    ->exists();
+                if (! $lotBelongsToSede || ! $locationBelongsToSede) {
+                    throw ValidationException::withMessages([
+                        "detalles.$index" => 'El lote y la ubicación deben pertenecer a la sede activa.',
+                    ]);
+                }
+            }
+
             $requesterIsPharmacist = DB::table('usuario_rol')
                 ->join('roles', 'roles.rol_id', '=', 'usuario_rol.rol_id')
                 ->where('usuario_rol.usuario_rut', $requesterRut)
@@ -48,14 +69,26 @@ class InventoryAdjustmentService
                 ->where('roles.nombre', 'Químico Farmacéutico')
                 ->exists();
             $groupId = DB::table('solicitudes_ajuste_grupos')->insertGetId([
+                'public_id' => (string) Str::uuid(),
                 'estado' => 'PENDIENTE',
                 'usuario_solicita_rut' => $requesterRut,
                 'solicitante_es_qf' => $requesterIsPharmacist,
+                'sede_id' => $sedeId,
+            ]);
+            DB::table('historial_solicitudes')->insert([
+                'tipo_solicitud' => 'AJUSTE_INVENTARIO',
+                'solicitud_id' => $groupId,
+                'estado_anterior' => null,
+                'estado_nuevo' => 'PENDIENTE',
+                'usuario_rut' => $requesterRut,
+                'motivo' => 'Solicitud registrada.',
+                'fecha_hora' => now(),
             ]);
             $requestIds = [];
 
             foreach ($details as $detail) {
                 $requestId = DB::table('solicitudes_ajuste_inventario')->insertGetId([
+                    'public_id' => (string) Str::uuid(),
                     'grupo_ajuste_id' => $groupId,
                     'lote_id' => $detail['lote_id'],
                     'ubicacion_id' => $detail['ubicacion_id'],
@@ -65,6 +98,7 @@ class InventoryAdjustmentService
                     'estado' => 'PENDIENTE',
                     'usuario_solicita_rut' => $requesterRut,
                     'solicitante_es_qf' => $requesterIsPharmacist,
+                    'sede_id' => $sedeId,
                 ]);
                 $requestIds[] = $requestId;
 
@@ -99,14 +133,14 @@ class InventoryAdjustmentService
         }
 
         DB::transaction(function () use ($requestId, $approverRut, $decision, $resolutionReason): void {
-            $requestDetail = DB::table('solicitudes_ajuste_inventario')
+            $requestDetail = $this->sedeContext->scope(DB::table('solicitudes_ajuste_inventario'))
                 ->where('solicitud_ajuste_id', $requestId)
                 ->lockForUpdate()
                 ->first();
             if (! $requestDetail) {
                 throw new ModelNotFoundException('No se encontró la solicitud de ajuste.');
             }
-            $adjustmentGroup = DB::table('solicitudes_ajuste_grupos')
+            $adjustmentGroup = $this->sedeContext->scope(DB::table('solicitudes_ajuste_grupos'))
                 ->where('grupo_ajuste_id', $requestDetail->grupo_ajuste_id)
                 ->lockForUpdate()
                 ->first();
@@ -125,7 +159,7 @@ class InventoryAdjustmentService
                 ]);
             }
 
-            $details = DB::table('solicitudes_ajuste_inventario')
+            $details = $this->sedeContext->scope(DB::table('solicitudes_ajuste_inventario'))
                 ->where('grupo_ajuste_id', $adjustmentGroup->grupo_ajuste_id)
                 ->orderBy('solicitud_ajuste_id')
                 ->lockForUpdate()
@@ -183,6 +217,17 @@ class InventoryAdjustmentService
                     'motivo_resolucion' => $resolutionReason ? trim($resolutionReason) : null,
                     'fecha_resolucion' => now(),
                 ]);
+            DB::table('historial_solicitudes')->insert([
+                'tipo_solicitud' => 'AJUSTE_INVENTARIO',
+                'solicitud_id' => $adjustmentGroup->grupo_ajuste_id,
+                'estado_anterior' => 'PENDIENTE',
+                'estado_nuevo' => $newStatus,
+                'usuario_rut' => $approverRut,
+                'motivo' => $resolutionReason ? trim($resolutionReason) : ($decision === 'APROBAR'
+                    ? 'Solicitud aprobada y stock actualizado.'
+                    : 'Solicitud rechazada.'),
+                'fecha_hora' => now(),
+            ]);
         });
     }
 
@@ -199,9 +244,11 @@ class InventoryAdjustmentService
             ]);
         }
 
-        return DB::transaction(function () use ($data, $quantity, $userRut, $adjustmentRequestId, $requesterRut): int {
+        $sedeId = $this->sedeContext->writeSedeId();
+        return DB::transaction(function () use ($data, $quantity, $userRut, $adjustmentRequestId, $requesterRut, $sedeId): int {
             $lot = DB::table('lotes')
                 ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
+                ->where('productos.sede_id', $sedeId)
                 ->where('lotes.lote_id', $data['lote_id'])
                 ->lockForUpdate()
                 ->first([
@@ -215,7 +262,7 @@ class InventoryAdjustmentService
                 throw ValidationException::withMessages(['lote_id' => 'No se encontró el lote seleccionado.']);
             }
 
-            if (! DB::table('ubicaciones')->where('ubicacion_id', $data['ubicacion_id'])->exists()) {
+            if (! DB::table('ubicaciones')->where('ubicacion_id', $data['ubicacion_id'])->where('sede_id', $sedeId)->exists()) {
                 throw new ModelNotFoundException('No se encontró la ubicación solicitada.');
             }
 
@@ -262,6 +309,7 @@ class InventoryAdjustmentService
                 'lote_id' => $lot->lote_id,
                 'ubicacion_id' => $data['ubicacion_id'],
                 'tipo_movimiento' => $movementType,
+                'sede_id' => $sedeId,
                 'cantidad' => $quantity,
                 ...InventoryQuantitySnapshot::forBaseQuantity((int) $lot->producto_id, $quantity),
                 'usuario_rut' => $userRut,

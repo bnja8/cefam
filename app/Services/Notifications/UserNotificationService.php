@@ -5,6 +5,7 @@ namespace App\Services\Notifications;
 use App\Support\Formatting\NumberFormat;
 use App\Support\People\PersonName;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Route;
 use InvalidArgumentException;
 use RuntimeException;
@@ -24,6 +25,7 @@ class UserNotificationService
         }
 
         DB::table('notificaciones')->insert([
+            'public_id' => (string) Str::uuid(),
             'usuario_rut' => $userRut,
             'tipo' => $type,
             'titulo' => $title,
@@ -186,8 +188,10 @@ class UserNotificationService
 
     private function alertUrl(int $alertId): string
     {
-        return Route::has('alerts.show')
-            ? route('alerts.show', $alertId, false)
+        $publicId = DB::table('alertas')->where('alerta_id', $alertId)->value('public_id');
+
+        return $publicId
+            ? '/alertas/'.$publicId
             : '/alertas/'.$alertId;
     }
 }

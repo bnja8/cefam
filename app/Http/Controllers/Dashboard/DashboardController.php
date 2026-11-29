@@ -4,12 +4,14 @@
 namespace App\Http\Controllers\Dashboard;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Modules\ModuleHubController;
 use App\Models\Usuario;
-use App\Services\Alerts\StockAlertService;
-use App\Services\DeliveryOrders\DeliveryOrderData;
+use App\Services\Records\RecordAccessService;
+use App\Services\Sedes\SedeContext;
 use App\Support\People\PersonName;
 use App\View\Presenters\DashboardChartPresenter;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -21,21 +23,39 @@ class DashboardController extends Controller
 {
     public function __invoke(
         Request $request,
-        StockAlertService $alerts,
         DashboardChartPresenter $chartPresenter,
-        DeliveryOrderData $deliveryOrderData
-    ): JsonResponse|View
+        RecordAccessService $recordAccess,
+        ModuleHubController $moduleHub
+    ): JsonResponse|RedirectResponse|View
     {
         $user = $request->user();
         abort_unless($user instanceof Usuario, 401);
+        $sedeContext = app(SedeContext::class);
+        $sedeId = $sedeContext->currentSedeId($user);
+        $dashboardScopeKey = $sedeId === null ? 'all-'.$user->getAuthIdentifier() : (string) $sedeId;
 
+        if (! $user->hasPermission('dashboard.view')) {
+            return redirect()->to($moduleHub->defaultLandingUrlFor($user));
+        }
+
+        $isAdministrativeDashboard = $user->isGerencia() || $user->isSiteAdmin();
+        $dashboardScopeLabel = $user->isGerencia() && $sedeId === null
+            ? 'Todas las sedes'
+            : ($sedeId === null ? null : (string) DB::table('sedes')->where('sede_id', $sedeId)->value('nombre'));
         $canViewRecipes = $user->hasPermission('recipes.view');
         $canViewPatients = $user->hasPermission('patients.view');
         $canViewInventory = $user->hasPermission('inventory.view');
+        $canViewConsolidatedInventory = $user->hasPermission('inventory.view_consolidated');
+        $canViewProductRecords = $user->hasPermission('inventory.products.view');
         $canViewAlerts = $user->hasPermission('alerts.view');
         $canViewDispensations = $user->hasPermission('dispensations.view');
         $canCreateDispensations = $user->hasPermission('dispensations.create');
         $canPrintDispensations = $user->hasPermission('dispensations.print');
+        $canViewReports = $user->hasPermission('reports.view');
+        $dashboardCanViewRecipes = $canViewRecipes || $isAdministrativeDashboard;
+        $dashboardCanViewInventory = $canViewInventory || $isAdministrativeDashboard;
+        $dashboardCanViewAlerts = $canViewAlerts || $isAdministrativeDashboard;
+        $dashboardCanViewDispensations = $canViewDispensations || $isAdministrativeDashboard;
 
         $activityPeriods = [
             'hoy' => ['label' => 'Hoy (por hora)', 'type' => 'hours', 'count' => 24],
@@ -53,20 +73,17 @@ class DashboardController extends Controller
         $activityPeriod = $activityPeriods[$selectedActivityPeriod];
         $todayDate = now()->startOfDay();
         $today = $todayDate->toDateString();
+        $yesterday = $todayDate->copy()->subDay()->toDateString();
         $activityStartDate = $activityPeriod['type'] === 'days'
             ? $todayDate->copy()->subDays($activityPeriod['count'] - 1)
             : $todayDate->copy()->startOfMonth()->subMonths($activityPeriod['count'] - 1);
         $tomorrow = $todayDate->copy()->addDay()->toDateString();
-        if ($canViewAlerts) {
-            $alerts->refreshConfiguredStockAlerts();
-        }
-
-        $dispensationActivity = $canViewDispensations ? Cache::remember(
-            'dashboard.activity.'.($selectedActivityPeriod === 'hoy' ? 'hoy-v3-'.$today : $selectedActivityPeriod).'.'.$today,
+        $dispensationActivity = $dashboardCanViewDispensations ? Cache::remember(
+            'dashboard.activity.'.$dashboardScopeKey.'.'.($selectedActivityPeriod === 'hoy' ? 'hoy-v4-'.$today : $selectedActivityPeriod).'.'.$today,
             now()->addMinutes(10),
-            function () use ($activityPeriod, $activityStartDate, $todayDate, $today, $tomorrow): \Illuminate\Support\Collection {
+            function () use ($activityPeriod, $activityStartDate, $todayDate, $today, $tomorrow, $sedeContext): \Illuminate\Support\Collection {
                 if ($activityPeriod['type'] === 'hours') {
-                    $deliveries = DB::table('entregas')
+                    $deliveries = $sedeContext->scope(DB::table('entregas'), 'entregas.sede_id')
                         ->where('estado', 'CONFIRMADA')
                         ->where('fecha_hora', '>=', $today)
                         ->where('fecha_hora', '<', $tomorrow)
@@ -85,7 +102,7 @@ class DashboardController extends Controller
                     });
                 }
 
-                $activityByDay = DB::table('entregas')
+                $activityByDay = $sedeContext->scope(DB::table('entregas'), 'entregas.sede_id')
                     ->where('estado', 'CONFIRMADA')
                     ->where('fecha_hora', '>=', $activityStartDate->toDateString())
                     ->where('fecha_hora', '<', $tomorrow)
@@ -125,7 +142,7 @@ class DashboardController extends Controller
             }
         ) : collect();
 
-        $deliveries = $canViewDispensations ? DB::table('entregas')
+        $deliveries = $dashboardCanViewDispensations ? $sedeContext->scope(DB::table('entregas'), 'entregas.sede_id')
             ->join('pacientes', 'pacientes.rut', '=', 'entregas.paciente_rut')
             ->join('usuarios', 'usuarios.rut', '=', 'entregas.usuario_rut')
             ->leftJoin('entrega_detalle', 'entrega_detalle.entrega_id', '=', 'entregas.entrega_id')
@@ -141,6 +158,7 @@ class DashboardController extends Controller
                 'entregas.entrega_id',
                 'entregas.persona_autorizada_id',
                 'ordenes_entrega.orden_entrega_id',
+                'ordenes_entrega.public_id as order_public_id',
                 PersonName::expression('pacientes', 'paciente'),
                 'pacientes.rut as paciente_rut',
                 'productos.nombre as producto',
@@ -148,20 +166,22 @@ class DashboardController extends Controller
                 PersonName::expression('usuarios', 'responsable'),
             ]) : collect();
 
-        $todayDeliveryCount = $canViewDispensations ? (int) DB::table('entregas')
+        $todayDeliveryCount = $dashboardCanViewDispensations ? (int) $sedeContext->scope(DB::table('entregas'))
             ->where('estado', 'CONFIRMADA')
-            ->whereDate('fecha_hora', $today)
+            ->where('fecha_hora', '>=', $today)
+            ->where('fecha_hora', '<', $tomorrow)
             ->count() : 0;
-        $yesterdayDeliveryCount = $canViewDispensations ? (int) DB::table('entregas')
+        $yesterdayDeliveryCount = $dashboardCanViewDispensations ? (int) $sedeContext->scope(DB::table('entregas'))
             ->where('estado', 'CONFIRMADA')
-            ->whereDate('fecha_hora', $todayDate->copy()->subDay()->toDateString())
+            ->where('fecha_hora', '>=', $yesterday)
+            ->where('fecha_hora', '<', $today)
             ->count() : 0;
-        $pendingPrescriptions = $canViewRecipes ? (int) DB::table('recetas')
+        $pendingPrescriptions = $dashboardCanViewRecipes ? (int) $sedeContext->scope(DB::table('recetas'))
             ->where('estado', 'VIGENTE')
-            ->whereDate('fecha_vencimiento', '>=', $today)
+            ->where('fecha_vencimiento', '>=', $today)
             ->count() : 0;
 
-        $lowStock = $canViewAlerts ? DB::table('alertas')
+        $lowStock = $dashboardCanViewAlerts ? $sedeContext->scope(DB::table('alertas'), 'alertas.sede_id')
             ->join('productos', 'productos.producto_id', '=', 'alertas.producto_id')
             ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'alertas.ubicacion_id')
             ->leftJoin('stock_minimos_ubicacion',  function ($join) {
@@ -172,6 +192,7 @@ class DashboardController extends Controller
             ->whereNull('alertas.resuelta_at')
             ->where('alertas.atendida', false)
             ->select([
+                'alertas.public_id',
                 'alertas.alerta_id',
                 'alertas.producto_id',
                 'productos.nombre as producto',
@@ -182,53 +203,80 @@ class DashboardController extends Controller
             ->orderBy('alertas.alerta_id')
             ->limit(5)
             ->get() : collect();
+        $lowStock->each(function (object $alert) use ($recordAccess, $request): void {
+            if (! is_string($alert->public_id) || $alert->public_id === '') {
+                $alert->show_url = null;
 
-        $expiring = $canViewInventory ? DB::table('inventario')
-            ->join('lotes', 'lotes.lote_id', '=', 'inventario.lote_id')
-            ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
+                return;
+            }
+
+            $alert->show_url = $recordAccess->signedRoute(
+                'alerts.show', 'alertas', (string) $alert->public_id,
+                ['alertPublicId' => $alert->public_id], $request
+            );
+        });
+
+        $expiring = $dashboardCanViewInventory ? $sedeContext->scope(DB::table('productos'), 'productos.sede_id')
+            ->join('lotes', 'lotes.producto_id', '=', 'productos.producto_id')
+            ->join('inventario', 'inventario.lote_id', '=', 'lotes.lote_id')
             ->where('productos.activo', true)
             ->where('lotes.estado', 'ACTIVO')
             ->where('inventario.cantidad', '>', 0)
             ->whereBetween('lotes.fecha_vencimiento', [$today, now()->addDays(30)->toDateString()])
             ->orderBy('lotes.fecha_vencimiento')
             ->limit(5)
-            ->get(['productos.producto_id', 'productos.nombre as producto', 'lotes.numero_lote', 'lotes.fecha_vencimiento']) : collect();
-        $expiringLotCount = $canViewInventory ? (int) DB::table('inventario')
-            ->join('lotes', 'lotes.lote_id', '=', 'inventario.lote_id')
+            ->get(['productos.producto_id', 'productos.public_id', 'productos.nombre as producto', 'lotes.numero_lote', 'lotes.fecha_vencimiento']) : collect();
+        $expiring->each(function (object $product) use ($recordAccess, $request, $canViewProductRecords): void {
+            if (! $canViewProductRecords || ! is_string($product->public_id) || $product->public_id === '') {
+                $product->stock_url = null;
+
+                return;
+            }
+            $product->stock_url = $recordAccess->signedRoute(
+                'products.stock', 'productos', (string) $product->public_id,
+                ['productPublicId' => $product->public_id], $request
+            );
+        });
+        $expiringLotCount = $dashboardCanViewInventory ? (int) $sedeContext->scope(DB::table('productos'), 'productos.sede_id')
+            ->join('lotes', 'lotes.producto_id', '=', 'productos.producto_id')
+            ->join('inventario', 'inventario.lote_id', '=', 'lotes.lote_id')
             ->where('lotes.estado', 'ACTIVO')
             ->where('inventario.cantidad', '>', 0)
             ->whereBetween('lotes.fecha_vencimiento', [$today, now()->addDays(30)->toDateString()])
             ->distinct()
             ->count('lotes.lote_id') : 0;
 
-        $lowStockCount = $canViewAlerts ? (int) DB::table('alertas')
+        $lowStockCount = $dashboardCanViewAlerts ? (int) $sedeContext->scope(DB::table('alertas'))
             ->where('tipo_alerta', 'STOCK_CRITICO')
             ->whereNull('resuelta_at')
             ->where('atendida', false)
             ->distinct()
             ->count('producto_id') : 0;
 
-        $requestedOrderId = is_string($request->query('comprobante')) && ctype_digit((string) $request->query('comprobante'))
-            ? (int) $request->query('comprobante')
-            : null;
-        $deliveryOrder = $requestedOrderId && $canPrintDispensations
-            ? $deliveryOrderData->forOrder($requestedOrderId)
-            : null;
+        $deliveryOrder = null;
 
         $dashboardData = [
             'canViewRecipes' => $canViewRecipes,
             'canViewPatients' => $canViewPatients,
             'canViewInventory' => $canViewInventory,
+            'canViewConsolidatedInventory' => $canViewConsolidatedInventory,
+            'canViewProductRecords' => $canViewProductRecords,
             'canViewAlerts' => $canViewAlerts,
             'canViewDispensations' => $canViewDispensations,
             'canCreateDispensations' => $canCreateDispensations,
             'canPrintDispensations' => $canPrintDispensations,
-            'stockCount' => $canViewInventory ? (float) DB::table('inventario')
-                ->join('lotes', 'lotes.lote_id', '=', 'inventario.lote_id')
-                ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
+            'canViewReports' => $canViewReports,
+            'dashboardCanViewRecipes' => $dashboardCanViewRecipes,
+            'dashboardCanViewInventory' => $dashboardCanViewInventory,
+            'dashboardCanViewAlerts' => $dashboardCanViewAlerts,
+            'dashboardCanViewDispensations' => $dashboardCanViewDispensations,
+            'dashboardScopeLabel' => $dashboardScopeLabel,
+            'stockCount' => $dashboardCanViewInventory ? (float) $sedeContext->scope(DB::table('productos'), 'productos.sede_id')
+                ->join('lotes', 'lotes.producto_id', '=', 'productos.producto_id')
+                ->join('inventario', 'inventario.lote_id', '=', 'lotes.lote_id')
                 ->where('productos.activo', true)
                 ->where('lotes.estado', 'ACTIVO')
-                ->whereDate('lotes.fecha_vencimiento', '>=', $today)
+                ->where('lotes.fecha_vencimiento', '>=', $today)
                 ->sum('inventario.cantidad') : 0,
             'deliveries' => $deliveries,
             'todayDeliveryCount' => $todayDeliveryCount,
@@ -242,22 +290,22 @@ class DashboardController extends Controller
             'activityPeriodLabel' => $activityPeriod['label'],
             'lowStock' => $lowStock,
             'expiring' => $expiring,
-            'stockByCategory' => $canViewInventory ? DB::table('inventario')
-                ->join('lotes', 'lotes.lote_id', '=', 'inventario.lote_id')
-                ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
+            'stockByCategory' => $dashboardCanViewInventory ? $sedeContext->scope(DB::table('productos'), 'productos.sede_id')
+                ->join('lotes', 'lotes.producto_id', '=', 'productos.producto_id')
+                ->join('inventario', 'inventario.lote_id', '=', 'lotes.lote_id')
                 ->join('categorias_producto', 'categorias_producto.categoria_id', '=', 'productos.categoria_id')
                 ->where('productos.activo', true)
                 ->where('lotes.estado', 'ACTIVO')
-                ->whereDate('lotes.fecha_vencimiento', '>=', $today)
+                ->where('lotes.fecha_vencimiento', '>=', $today)
                 ->groupBy('categorias_producto.nombre')
                 ->orderBy('categorias_producto.nombre')
                 ->get(['categorias_producto.nombre', DB::raw('SUM(inventario.cantidad) as total')]) : collect(),
-            'mostDispensed' => $canViewDispensations ? DB::table('entrega_detalle')
-                ->join('entregas', 'entregas.entrega_id', '=', 'entrega_detalle.entrega_id')
+            'mostDispensed' => $dashboardCanViewDispensations ? $sedeContext->scope(DB::table('entregas'), 'entregas.sede_id')
+                ->join('entrega_detalle', 'entrega_detalle.entrega_id', '=', 'entregas.entrega_id')
                 ->join('productos', 'productos.producto_id', '=', 'entrega_detalle.producto_id')
                 ->where('entregas.estado', 'CONFIRMADA')
-                ->whereDate('entregas.fecha_hora', '>=', now()->subDays(29)->toDateString())
-                ->whereDate('entregas.fecha_hora', '<=', $today)
+                ->where('entregas.fecha_hora', '>=', $todayDate->copy()->subDays(29)->toDateTimeString())
+                ->where('entregas.fecha_hora', '<', $tomorrow)
                 ->groupBy('productos.producto_id', 'productos.nombre')
                 ->orderByDesc(DB::raw('SUM(entrega_detalle.cantidad)'))
                 ->limit(5)

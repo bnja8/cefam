@@ -124,6 +124,7 @@ class InventoryKardexService
         }
 
         DB::table('kardex_inventario')->insert([
+            'sede_id' => DB::table('ubicaciones')->where('ubicacion_id', $inventory->ubicacion_id)->value('sede_id'),
             'inventario_id_origen' => $inventory->inventario_id,
             'lote_id' => $inventory->lote_id,
             'ubicacion_id' => $inventory->ubicacion_id,

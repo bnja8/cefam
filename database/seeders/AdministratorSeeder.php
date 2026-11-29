@@ -8,6 +8,7 @@ use App\Support\People\Rut;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 
 class AdministratorSeeder extends Seeder
 {
@@ -56,8 +57,12 @@ class AdministratorSeeder extends Seeder
             $initialPassword,
         ) {
             DB::table('roles')->insertOrIgnore([
-                'nombre' => 'Administrador',
-                'descripcion' => 'Gestión global del sistema',
+                'public_id' => (string) Str::uuid(),
+                'nombre' => 'Gerencia',
+                'slug' => 'gerencia',
+                'descripcion' => 'Supervisa la red asistencial y consulta información institucional',
+                'permissions_initialized' => false,
+                'activo' => true,
             ]);
 
             if ($previousAccountExists) {
@@ -75,6 +80,7 @@ class AdministratorSeeder extends Seeder
             } elseif (! $adminAccountExists) {
                 DB::table('usuarios')->insert([
                     'rut' => $adminRut,
+                    'public_id' => (string) Str::uuid(),
                     'nombre' => 'Administración',
                     'apellidoPaterno' => 'CESFAM',
                     'apellidoMaterno' => 'Farmacia',
@@ -84,7 +90,7 @@ class AdministratorSeeder extends Seeder
                 ]);
             }
 
-            $adminRoleId = DB::table('roles')->where('nombre', 'Administrador')->value('rol_id');
+            $adminRoleId = DB::table('roles')->where('slug', 'gerencia')->value('rol_id');
             DB::table('usuario_rol')->insertOrIgnore([
                 'usuario_rut' => $adminRut,
                 'rol_id' => $adminRoleId,

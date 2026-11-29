@@ -7,7 +7,7 @@
             <h2 class="card-title"><i class="fa-solid fa-tags text-primary"></i> Editar categoría</h2>
         </div>
         <div class="card-body">
-            <form action="{{ route('categories.update', $category->categoria_id) }}" method="post" class="form-grid">
+            <form action="{{ $category->update_url }}" method="post" class="form-grid">
                 @csrf
                 @method('put')
                 <div class="form-group form-span">

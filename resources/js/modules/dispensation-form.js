@@ -16,6 +16,10 @@ export const initializeDispensationForm = () => {
     const sosModeToggle = document.querySelector('[data-toggle-sos-treatment]');
     const modeTitle = document.querySelector('[data-dispensation-mode-title]');
     const patientSearchInput = document.querySelector('#patient-search');
+    const patientAllergyWarning = document.querySelector('[data-patient-allergy-warning]');
+    const patientAllergyText = patientAllergyWarning?.querySelector('[data-patient-allergy-text]');
+    const patientMedicationContext = document.querySelector('[data-patient-medication-context]');
+    const patientMedicationText = patientMedicationContext?.querySelector('[data-patient-medication-text]');
     const prescriptionVerification = document.querySelector('[data-prescription-verification]');
     const prescriptionConfirmation = document.querySelector('[data-prescription-confirmation]');
     const prescriptionMedicineRows = prescriptionVerification?.querySelector('[data-recipe-medicine-rows]');
@@ -305,6 +309,10 @@ export const initializeDispensationForm = () => {
             activeProgramName = '';
             setAuthorizedPersonFormOpen(false, { clearFields: true });
         }
+        if (patientAllergyWarning) patientAllergyWarning.hidden = true;
+        if (patientMedicationContext) patientMedicationContext.hidden = true;
+        if (patientAllergyText) patientAllergyText.textContent = '';
+        if (patientMedicationText) patientMedicationText.textContent = '';
         const placeholderOptions = [
             [recipeSelect, 'Seleccione la receta vigente'],
             [authorizedPersonSelect, isSosMode ? 'SOS' : 'No, retira el paciente'],
@@ -319,18 +327,38 @@ export const initializeDispensationForm = () => {
         recipeSelect.dispatchEvent(new Event('change', { bubbles: true }));
         updateDispensationMode();
         if (!patientSelect.value) return;
-        if (isSosMode) return;
+        const storeUrl = patientSelect.dataset.dispensationStoreUrl;
+        if (!storeUrl) throw new Error('Vuelve a seleccionar al paciente para validar su contexto de acceso.');
+        if (dispensationForm) dispensationForm.action = storeUrl;
 
         try {
-            const url = patientSelect.dataset.dispensationOptionsUrl.replace('__PATIENT__', encodeURIComponent(patientSelect.value));
+            const url = patientSelect.dataset.dispensationOptionsUrl;
+            if (!url) throw new Error('Vuelve a seleccionar al paciente para validar su contexto de acceso.');
             const response = await fetch(url, { cache: 'no-store', headers: { Accept: 'application/json' } });
             if (!response.ok) throw new Error('No se pudieron cargar las opciones del paciente.');
             const options = await response.json();
             if (patientSelect.dataset.optionsRequest !== requestId) return;
             activeProgramName = options.programa_activo || '';
 
-            options.recetas.forEach((recipe)  => {
+            const background = options.antecedentes_clinicos;
+            if (background?.alergias?.trim() && patientAllergyWarning && patientAllergyText) {
+                patientAllergyText.textContent = background.alergias.trim();
+                patientAllergyWarning.hidden = false;
+            }
+            const medicationContext = [
+                background?.medicamentos_habituales ? `Medicamentos habituales: ${background.medicamentos_habituales.trim()}` : '',
+                background?.medicamentos_ges ? `Medicamentos GES: ${background.medicamentos_ges.trim()}` : '',
+                background?.enfermedades_cronicas ? `Enfermedades crónicas: ${background.enfermedades_cronicas.trim()}` : '',
+            ].filter(Boolean).join(' · ');
+            if (medicationContext && patientMedicationContext && patientMedicationText) {
+                patientMedicationText.textContent = medicationContext;
+                patientMedicationContext.hidden = false;
+            }
+
+            const recipes = Array.isArray(options.recetas) ? options.recetas : [];
+            recipes.forEach((recipe)  => {
                 const option = new Option(`${recipe.numero_receta} · Emisión ${formatPrescriptionDate(recipe.fecha_emision)}`, recipe.receta_id);
+                option.textContent += recipe.sede_nombre ? ` · Sede ${recipe.sede_nombre}` : '';
                 option.dataset.details = JSON.stringify(recipe.detalles);
                 option.dataset.recipe = JSON.stringify({ ...recipe, programa_activo: activeProgramName });
                 recipeSelect.add(option);
@@ -339,7 +367,11 @@ export const initializeDispensationForm = () => {
                 const option = new Option(`${authorizedPerson.nombre_completo} · ${authorizedPerson.rut}`, authorizedPerson.persona_autorizada_id);
                 authorizedPersonSelect.add(option);
             });
-            recipeSelect.disabled = false;
+            if (recipes.length === 0) {
+                recipeSelect.replaceChildren(new Option('No hay recetas vigentes con cantidades pendientes', ''));
+                if (recipeSelectHelp) recipeSelectHelp.textContent = 'Las recetas vencidas, anuladas o completamente dispensadas no aparecen aquí.';
+            }
+            recipeSelect.disabled = recipes.length === 0;
             authorizedPersonSelect.disabled = false;
             updateDispensationMode();
             syncAuthorizedPersonForm();
@@ -353,6 +385,9 @@ export const initializeDispensationForm = () => {
         } catch (error) {
             if (patientSelect.dataset.optionsRequest !== requestId) return;
             console.error(error);
+            recipeSelect.replaceChildren(new Option('No se pudieron cargar las recetas; vuelve a seleccionar al paciente', ''));
+            recipeSelect.disabled = true;
+            if (recipeSelectHelp) recipeSelectHelp.textContent = 'No fue posible consultar las recetas vigentes. Vuelve a seleccionar al paciente para intentarlo nuevamente.';
         }
     };
     const setSosMode = (enabled) => {

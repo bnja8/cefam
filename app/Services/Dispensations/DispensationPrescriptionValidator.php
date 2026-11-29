@@ -10,9 +10,7 @@ class DispensationPrescriptionValidator
     public function validate(
         array $data,
         Collection $prescribedDetails,
-        Collection $alreadyDispensed,
-        Collection $alreadyDispensedThisMonth,
-        bool $monthlyLimitApplies
+        Collection $alreadyDispensed
     ): void {
         foreach ($data['detalles'] as $index => $detail) {
             $prescriptionDetail = $prescribedDetails->get($detail['producto_id']);
@@ -22,13 +20,10 @@ class DispensationPrescriptionValidator
                 ]);
             }
 
-            $dispensedQuantities = $monthlyLimitApplies ? $alreadyDispensedThisMonth : $alreadyDispensed;
-            $remaining = max(0, (float) $prescriptionDetail->cantidad_indicada - (float) ($dispensedQuantities->get($detail['producto_id']) ?? 0));
+            $remaining = max(0, (float) $prescriptionDetail->cantidad_indicada - (float) ($alreadyDispensed->get($detail['producto_id']) ?? 0));
             if ((float) $detail['cantidad'] > $remaining + 0.00001) {
                 throw ValidationException::withMessages([
-                    "detalles.{$index}.cantidad" => $monthlyLimitApplies
-                        ? 'La cantidad a entregar supera el saldo disponible para este mes: '.$remaining.'.'
-                        : 'La cantidad a entregar no puede superar el saldo pendiente de la receta: '.$remaining.'.',
+                    "detalles.{$index}.cantidad" => 'La cantidad a entregar no puede superar el saldo pendiente de la receta: '.$remaining.'.',
                 ]);
             }
 

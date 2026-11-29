@@ -16,6 +16,11 @@ Homestead.yaml
 npm-debug.log
 yarn-error.log
 /auth.json
+/cefam.pem
+/CONFIGURACION.txt
+# Local database exports contain patient, staff and operational records; keep them out of source control.
+/datos.sql
+/unidosis_existencias.sql
 /.fleet
 /.idea
 /.nova
