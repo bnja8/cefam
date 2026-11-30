@@ -69,14 +69,13 @@ class DispensationController extends Controller
         DispensationStoreAction $storeAction,
         RecordAccessService $recordAccess
     ): RedirectResponse|JsonResponse {
-        $patientRut = DB::table('pacientes')
-            ->where('public_id', $patientPublicId)
-            ->where('activo', true)
-            ->value('rut');
+        // Reusa la clave de base de datos recuperada por el FormRequest y evita repetir la consulta en este flujo.
+        $patientRut = $request->attributes->get('paciente_rut_almacenado')
+            ?? DB::table('pacientes')->where('public_id', $patientPublicId)->where('activo', true)->value('rut');
         abort_unless(is_string($patientRut), 404);
 
         $data = $request->validated();
-        if (Rut::limpiarRut((string) ($data['paciente_rut'] ?? '')) !== $patientRut) {
+        if (Rut::limpiarRut((string) ($data['paciente_rut'] ?? '')) !== Rut::limpiarRut($patientRut)) {
             app(AuditLogger::class)->record('ACCESO_DENEGADO', 'pacientes', null, 'RECHAZADO', [
                 'motivo' => 'IDENTIFICADOR_DE_PACIENTE_NO_COINCIDE',
                 'ruta' => $request->route()?->getName(),

@@ -18,12 +18,11 @@ class StoreDispensationRequest extends FormRequest
     {
         $patientPublicId = $this->route('patientPublicId');
         if (is_string($patientPublicId) && $patientPublicId !== '' && $this->filled('paciente_rut')) {
-            $patientRut = DB::table('pacientes')
-                ->where('public_id', $patientPublicId)
-                ->value('rut');
+            $patientRut = $this->attributes->get('paciente_rut_almacenado')
+                ?? DB::table('pacientes')->where('public_id', $patientPublicId)->value('rut');
             $submittedRut = Rut::limpiarRut((string) $this->input('paciente_rut'));
 
-            if (is_string($patientRut) && $submittedRut !== $patientRut) {
+            if (is_string($patientRut) && $submittedRut !== Rut::limpiarRut($patientRut)) {
                 app(AuditLogger::class)->record('ACCESO_DENEGADO', 'pacientes', null, 'RECHAZADO', [
                     'motivo' => 'IDENTIFICADOR_DE_PACIENTE_NO_COINCIDE',
                     'ruta' => $this->route()?->getName(),
@@ -98,6 +97,24 @@ class StoreDispensationRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
+        $patientPublicId = $this->route('patientPublicId');
+        $submittedPatientRut = (string) $this->input('paciente_rut', '');
+        if (is_string($patientPublicId) && $patientPublicId !== '' && $submittedPatientRut !== '') {
+            $storedPatientRut = DB::table('pacientes')
+                ->where('public_id', $patientPublicId)
+                ->where('activo', true)
+                ->value('rut');
+
+            // Compara el RUT sin formato, pero conserva el valor almacenado porque las relaciones usan esa clave exacta.
+            if (is_string($storedPatientRut)) {
+                $this->attributes->set('paciente_rut_almacenado', $storedPatientRut);
+            }
+            if (is_string($storedPatientRut)
+                && Rut::limpiarRut($submittedPatientRut) === Rut::limpiarRut($storedPatientRut)) {
+                $this->merge(['paciente_rut' => $storedPatientRut]);
+            }
+        }
+
         $newAuthorizedPerson = $this->input('nueva_persona_autorizada');
         if (is_array($newAuthorizedPerson) && isset($newAuthorizedPerson['rut'])) {
             $newAuthorizedPerson['rut'] = Rut::limpiarRut((string) $newAuthorizedPerson['rut']);

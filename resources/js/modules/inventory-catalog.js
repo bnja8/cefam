@@ -15,6 +15,31 @@ export const initializeInventoryCatalog = () => {
 
     let timer;
     let controller;
+    const pageUrl = (page) => {
+        const url = new URL(inventoryTable.dataset.inventoryPageUrl, window.location.origin);
+        const term = inventorySearch?.value.trim() ?? '';
+        const categoryId = categoryFilter?.value ?? '';
+        const psychotropic = psychotropicFilter?.value ?? '';
+        if (term) url.searchParams.set('buscar', term);
+        if (categoryId) url.searchParams.set('categoria_id', categoryId);
+        if (psychotropic) url.searchParams.set('psicotropico', psychotropic);
+        url.searchParams.set('page', String(page));
+
+        return url;
+    };
+    const syncPageLinks = (currentPage, lastPage) => {
+        [
+            [previousButton, currentPage > 1, Math.max(1, currentPage - 1)],
+            [nextButton, currentPage < lastPage, Math.min(lastPage, currentPage + 1)],
+        ].forEach(([link, enabled, targetPage]) => {
+            if (!link) return;
+            link.href = pageUrl(targetPage).toString();
+            link.setAttribute('aria-disabled', enabled ? 'false' : 'true');
+            link.classList.toggle('pagination-disabled', !enabled);
+            if (enabled) link.removeAttribute('tabindex');
+            else link.setAttribute('tabindex', '-1');
+        });
+    };
     const renderProduct = (product) => {
         const row = document.createElement('tr');
         const nameCell = document.createElement('td');
@@ -81,9 +106,10 @@ export const initializeInventoryCatalog = () => {
         row.append(nameCell, psychotropicCell, totalCell, availableCell, expiredCell, blockedCell, upcomingLotCell, lotsCell, stateCell, actionCell);
         return row;
     };
-    const loadInventoryPage = async (page = 1) => {
+    const loadInventoryPage = async (page = 1, addHistoryEntry = false) => {
         controller?.abort();
         controller = new AbortController();
+        syncPageLinks(page, Math.max(page, Number(pagination.dataset.lastPage) || page));
         inventoryStatus.textContent = 'Cargando inventario…';
         inventoryStatus.classList.remove('text-danger');
         try {
@@ -101,6 +127,7 @@ export const initializeInventoryCatalog = () => {
             });
             const result = await response.json();
             if (!response.ok) throw new Error(result.message || 'No se pudo cargar el inventario agrupado.');
+            if (!Array.isArray(result.data)) throw new Error('La respuesta del inventario no tiene el formato esperado.');
             if (controller.signal.aborted) return;
 
             if (result.data.length === 0) {
@@ -117,14 +144,17 @@ export const initializeInventoryCatalog = () => {
 
             pagination.dataset.currentPage = String(result.current_page);
             pagination.dataset.lastPage = String(result.last_page);
-            if (previousButton) previousButton.disabled = result.current_page <= 1;
-            if (nextButton) nextButton.disabled = result.current_page >= result.last_page;
+            syncPageLinks(Number(result.current_page), Number(result.last_page));
             if (pageLabel) pageLabel.textContent = `Página ${result.current_page} de ${result.last_page}`;
             if (inventoryCount) {
                 inventoryCount.textContent = result.total > 0
                     ? `Mostrando ${result.from}–${result.to} de ${result.total} productos`
                     : '0 productos';
             }
+            const currentUrl = pageUrl(Number(result.current_page));
+            const historyUrl = `${currentUrl.pathname}${currentUrl.search}${window.location.hash}`;
+            if (addHistoryEntry) window.history.pushState({}, '', historyUrl);
+            else window.history.replaceState({}, '', historyUrl);
             inventoryStatus.textContent = '';
         } catch (error) {
             if (error.name === 'AbortError') return;
@@ -140,10 +170,29 @@ export const initializeInventoryCatalog = () => {
     inventorySearch?.addEventListener('input', scheduleSearch);
     categoryFilter?.addEventListener('change', scheduleSearch);
     psychotropicFilter?.addEventListener('change', scheduleSearch);
-    previousButton?.addEventListener('click', ()  => {
-        loadInventoryPage(Number(pagination.dataset.currentPage) - 1);
+    previousButton?.addEventListener('click', (event) => {
+        if (previousButton.getAttribute('aria-disabled') === 'true') {
+            event.preventDefault();
+            return;
+        }
+        event.preventDefault();
+        const page = Number(new URL(previousButton.href).searchParams.get('page') || 1);
+        loadInventoryPage(page, true);
     });
-    nextButton?.addEventListener('click', ()  => {
-        loadInventoryPage(Number(pagination.dataset.currentPage) + 1);
+    nextButton?.addEventListener('click', (event) => {
+        if (nextButton.getAttribute('aria-disabled') === 'true') {
+            event.preventDefault();
+            return;
+        }
+        event.preventDefault();
+        const page = Number(new URL(nextButton.href).searchParams.get('page') || 1);
+        loadInventoryPage(page, true);
+    });
+    window.addEventListener('popstate', () => {
+        const currentUrl = new URL(window.location.href);
+        if (inventorySearch) inventorySearch.value = currentUrl.searchParams.get('buscar') ?? '';
+        if (categoryFilter) categoryFilter.value = currentUrl.searchParams.get('categoria_id') ?? '';
+        if (psychotropicFilter) psychotropicFilter.value = currentUrl.searchParams.get('psicotropico') ?? '';
+        loadInventoryPage(Number(currentUrl.searchParams.get('page') || 1));
     });
 };

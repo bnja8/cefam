@@ -18,7 +18,7 @@ return new class extends Migration
             }
         });
 
-        if (! Schema::hasForeignKey('recetas', 'recetas_creado_por_fk')) {
+        if (! Schema::hasForeignKey('recetas', ['creado_por_rut'])) {
             Schema::table('recetas', fn (Blueprint $table) => $table
                 ->foreign('creado_por_rut', 'recetas_creado_por_fk')
                 ->references('rut')->on('usuarios'));
@@ -71,8 +71,8 @@ return new class extends Migration
         if (Schema::hasTable('receta_validaciones')) {
             Schema::drop('receta_validaciones');
         }
-        if (Schema::hasForeignKey('recetas', 'recetas_creado_por_fk')) {
-            Schema::table('recetas', fn (Blueprint $table) => $table->dropForeign('recetas_creado_por_fk'));
+        if (Schema::hasForeignKey('recetas', ['creado_por_rut'])) {
+            Schema::table('recetas', fn (Blueprint $table) => $table->dropForeign(['creado_por_rut']));
         }
         Schema::table('recetas', function (Blueprint $table): void {
             foreach (['validacion_estado', 'creado_por_rut'] as $column) {

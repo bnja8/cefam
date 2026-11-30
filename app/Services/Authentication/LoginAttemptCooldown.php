@@ -10,7 +10,12 @@ class LoginAttemptCooldown
 {
     private const DELAYS_SECONDS = [10, 60, 600, 1200, 1800];
 
+    private const FAILED_ATTEMPTS_BEFORE_COOLDOWN = 3;
+
     private const ATTEMPT_HISTORY_SECONDS = 86400;
+
+    // Separa el nuevo contador de intentos para que el historial anterior no omita los tres intentos iniciales sin espera.
+    private const ATTEMPT_COUNTER_SUFFIX = ':attempts:v2';
 
     public function remainingFor(Request $request): int
     {
@@ -20,8 +25,15 @@ class LoginAttemptCooldown
     public function registerFailedAttempt(Request $request): int
     {
         $key = $this->keyForRequest($request);
-        $attempts = RateLimiter::hit($key.':attempts', self::ATTEMPT_HISTORY_SECONDS);
-        $delayIndex = min($attempts - 1, count(self::DELAYS_SECONDS) - 1);
+        $attempts = RateLimiter::hit($key.self::ATTEMPT_COUNTER_SUFFIX, self::ATTEMPT_HISTORY_SECONDS);
+
+        // Permite enviar tres intentos sin espera; al rechazar el tercero activa el contador antes del siguiente.
+        if ($attempts < self::FAILED_ATTEMPTS_BEFORE_COOLDOWN) {
+            return 0;
+        }
+
+        $cooldownAttempt = $attempts - self::FAILED_ATTEMPTS_BEFORE_COOLDOWN + 1;
+        $delayIndex = min($cooldownAttempt - 1, count(self::DELAYS_SECONDS) - 1);
         $delay = self::DELAYS_SECONDS[$delayIndex];
 
         RateLimiter::hit($key.':wait', $delay);
@@ -40,6 +52,7 @@ class LoginAttemptCooldown
     {
         $key = $this->accountKey(Rut::limpiarRut($rut));
         RateLimiter::clear($key.':attempts');
+        RateLimiter::clear($key.self::ATTEMPT_COUNTER_SUFFIX);
         RateLimiter::clear($key.':wait');
     }
 

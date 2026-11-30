@@ -30,16 +30,23 @@ class PatientMedicalConsultationQueueController extends Controller
         $sedeId = $sedeContext->writeSedeId();
         $professionals->forAttendingUser($user, $sedeId);
 
+        // Limita los cálculos de última evaluación y consulta a los ingresos que pueden aparecer en esta sede.
         $latestAssessment = DB::table('evaluaciones_iniciales')
-            ->select('ingreso_id')
-            ->selectRaw('MAX(evaluacion_id) as latest_evaluacion_id')
-            ->groupBy('ingreso_id');
+            ->join('ingresos_pacientes as assessment_intakes', 'assessment_intakes.ingreso_id', '=', 'evaluaciones_iniciales.ingreso_id')
+            ->where('assessment_intakes.sede_id', $sedeId)
+            ->whereIn('assessment_intakes.estado', ['LISTO_MEDICO', 'ASIGNADO_MEDICO', 'EN_CONSULTA'])
+            ->select('evaluaciones_iniciales.ingreso_id')
+            ->selectRaw('MAX(evaluaciones_iniciales.evaluacion_id) as latest_evaluacion_id')
+            ->groupBy('evaluaciones_iniciales.ingreso_id');
         $latestConsultation = DB::table('consultas_medicas')
-            ->select('ingreso_id')
-            ->selectRaw('MAX(consulta_id) as latest_consulta_id')
-            ->groupBy('ingreso_id');
+            ->join('ingresos_pacientes as consultation_intakes', 'consultation_intakes.ingreso_id', '=', 'consultas_medicas.ingreso_id')
+            ->where('consultation_intakes.sede_id', $sedeId)
+            ->whereIn('consultation_intakes.estado', ['ASIGNADO_MEDICO', 'EN_CONSULTA'])
+            ->select('consultas_medicas.ingreso_id')
+            ->selectRaw('MAX(consultas_medicas.consulta_id) as latest_consulta_id')
+            ->groupBy('consultas_medicas.ingreso_id');
 
-        $episodes = DB::table('ingresos_pacientes')
+        $episodesQuery = DB::table('ingresos_pacientes')
             ->join('pacientes', 'pacientes.rut', '=', 'ingresos_pacientes.paciente_rut')
             ->leftJoinSub($latestAssessment, 'latest_assessment', function ($join): void {
                 $join->on('latest_assessment.ingreso_id', '=', 'ingresos_pacientes.ingreso_id');
@@ -55,69 +62,81 @@ class PatientMedicalConsultationQueueController extends Controller
             ->whereIn('ingresos_pacientes.estado', ['LISTO_MEDICO', 'ASIGNADO_MEDICO', 'EN_CONSULTA'])
             ->orderByRaw("CASE evaluaciones_iniciales.prioridad_atencion WHEN 'INMEDIATA' THEN 1 WHEN 'PRIORITARIA' THEN 2 WHEN 'HABITUAL' THEN 3 WHEN 'PENDIENTE' THEN 4 ELSE 5 END")
             ->orderBy('ingresos_pacientes.fecha_hora_ingreso')
-            ->orderBy('ingresos_pacientes.ingreso_id')
-            ->get([
-                'ingresos_pacientes.ingreso_id',
-                'ingresos_pacientes.public_id as ingreso_public_id',
-                'ingresos_pacientes.numero_ingreso',
-                'ingresos_pacientes.estado',
-                'ingresos_pacientes.tipo_atencion',
-                'ingresos_pacientes.motivo_consulta',
-                'ingresos_pacientes.fecha_hora_ingreso',
-                'ingresos_pacientes.atendido_por_rut',
-                'evaluaciones_iniciales.prioridad_atencion',
-                'evaluaciones_iniciales.resultado_evaluacion',
-                'pacientes.public_id as paciente_public_id',
-                'pacientes.rut as paciente_rut',
-                PersonName::expression('pacientes', 'paciente_nombre'),
-                PersonName::expression('assigned_user', 'atendedor_nombre'),
-                'consultas_medicas.public_id as consulta_public_id',
-                'consultas_medicas.estado as consulta_estado',
-                'consultas_medicas.created_at as fecha_asignacion',
-                'consultas_medicas.fecha_hora_inicio',
-            ]);
+            ->orderBy('ingresos_pacientes.ingreso_id');
+        $episodeColumns = [
+            'ingresos_pacientes.ingreso_id',
+            'ingresos_pacientes.public_id as ingreso_public_id',
+            'ingresos_pacientes.numero_ingreso',
+            'ingresos_pacientes.estado',
+            'ingresos_pacientes.tipo_atencion',
+            'ingresos_pacientes.motivo_consulta',
+            'ingresos_pacientes.fecha_hora_ingreso',
+            'ingresos_pacientes.atendido_por_rut',
+            'evaluaciones_iniciales.prioridad_atencion',
+            'evaluaciones_iniciales.resultado_evaluacion',
+            'pacientes.public_id as paciente_public_id',
+            'pacientes.rut as paciente_rut',
+            PersonName::expression('pacientes', 'paciente_nombre'),
+            PersonName::expression('assigned_user', 'atendedor_nombre'),
+            'consultas_medicas.public_id as consulta_public_id',
+            'consultas_medicas.estado as consulta_estado',
+            'consultas_medicas.created_at as fecha_asignacion',
+            'consultas_medicas.fecha_hora_inicio',
+        ];
 
         $currentUserId = (string) $user->getAuthIdentifier();
-        $episodes->each(function ($episode) use ($request, $recordAccess, $currentUserId): void {
-            $episode->select_url = $episode->estado === 'LISTO_MEDICO'
-                && $episode->atendido_por_rut === null
-                ? $recordAccess->signedRoute(
-                    'patients.consultations.select',
-                    'ingresos_pacientes',
-                    $episode->ingreso_public_id,
-                    ['intakePublicId' => $episode->ingreso_public_id],
-                    $request
-                )
-                : null;
-            $episode->start_url = $episode->estado === 'ASIGNADO_MEDICO'
-                && (string) $episode->atendido_por_rut === $currentUserId
-                && $episode->consulta_estado === 'ASIGNADA'
-                ? $recordAccess->signedRoute(
-                    'patients.consultations.start',
-                    'ingresos_pacientes',
-                    $episode->ingreso_public_id,
-                    ['intakePublicId' => $episode->ingreso_public_id],
-                    $request
-                )
-                : null;
-            $episode->consultation_url = $episode->estado === 'EN_CONSULTA'
-                && (string) $episode->atendido_por_rut === $currentUserId
-                && $episode->consulta_estado === 'BORRADOR'
-                && is_string($episode->consulta_public_id)
-                ? $recordAccess->signedRoute(
-                    'patients.consultations.episode',
-                    'ingresos_pacientes',
-                    $episode->ingreso_public_id,
-                    ['intakePublicId' => $episode->ingreso_public_id],
-                    $request
-                )
-                : null;
-        });
+        // Una paginación independiente por estado impide que los ingresos activos llenen una sola respuesta.
+        $available = (clone $episodesQuery)
+            ->where('ingresos_pacientes.estado', 'LISTO_MEDICO')
+            ->paginate(15, $episodeColumns, 'disponibles_page')
+            ->withQueryString();
+        $assignedToMe = (clone $episodesQuery)
+            ->where('ingresos_pacientes.estado', 'ASIGNADO_MEDICO')
+            ->where('ingresos_pacientes.atendido_por_rut', $currentUserId)
+            ->paginate(15, $episodeColumns, 'asignados_page')
+            ->withQueryString();
+        $inProgress = (clone $episodesQuery)
+            ->where('ingresos_pacientes.estado', 'EN_CONSULTA')
+            ->paginate(15, $episodeColumns, 'en_consulta_page')
+            ->withQueryString();
 
-        $available = $episodes->filter(fn ($episode): bool => $episode->estado === 'LISTO_MEDICO')->values();
-        $assignedToMe = $episodes->filter(fn ($episode): bool => $episode->estado === 'ASIGNADO_MEDICO'
-            && (string) $episode->atendido_por_rut === $currentUserId)->values();
-        $inProgress = $episodes->filter(fn ($episode): bool => $episode->estado === 'EN_CONSULTA')->values();
+        foreach ([$available, $assignedToMe, $inProgress] as $episodePage) {
+            $episodePage->getCollection()->each(function ($episode) use ($request, $recordAccess, $currentUserId): void {
+                $episode->select_url = $episode->estado === 'LISTO_MEDICO'
+                    && $episode->atendido_por_rut === null
+                    ? $recordAccess->signedRoute(
+                        'patients.consultations.select',
+                        'ingresos_pacientes',
+                        $episode->ingreso_public_id,
+                        ['intakePublicId' => $episode->ingreso_public_id],
+                        $request
+                    )
+                    : null;
+                $episode->start_url = $episode->estado === 'ASIGNADO_MEDICO'
+                    && (string) $episode->atendido_por_rut === $currentUserId
+                    && $episode->consulta_estado === 'ASIGNADA'
+                    ? $recordAccess->signedRoute(
+                        'patients.consultations.start',
+                        'ingresos_pacientes',
+                        $episode->ingreso_public_id,
+                        ['intakePublicId' => $episode->ingreso_public_id],
+                        $request
+                    )
+                    : null;
+                $episode->consultation_url = $episode->estado === 'EN_CONSULTA'
+                    && (string) $episode->atendido_por_rut === $currentUserId
+                    && $episode->consulta_estado === 'BORRADOR'
+                    && is_string($episode->consulta_public_id)
+                    ? $recordAccess->signedRoute(
+                        'patients.consultations.episode',
+                        'ingresos_pacientes',
+                        $episode->ingreso_public_id,
+                        ['intakePublicId' => $episode->ingreso_public_id],
+                        $request
+                    )
+                    : null;
+            });
+        }
 
         return view('patients.consultations.queue', [
             'available' => $available,

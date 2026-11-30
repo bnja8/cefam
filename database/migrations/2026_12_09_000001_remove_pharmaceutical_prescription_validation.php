@@ -32,8 +32,9 @@ return new class extends Migration
         }
 
         if (Schema::hasTable('recetas')) {
-            if (Schema::hasForeignKey('recetas', 'recetas_creado_por_fk')) {
-                Schema::table('recetas', fn (Blueprint $table) => $table->dropForeign('recetas_creado_por_fk'));
+            // SQLite identifica la relación por columna durante alteraciones; MySQL acepta la misma referencia.
+            if (Schema::hasForeignKey('recetas', ['creado_por_rut'])) {
+                Schema::table('recetas', fn (Blueprint $table) => $table->dropForeign(['creado_por_rut']));
             }
 
             foreach (['validacion_estado', 'creado_por_rut'] as $column) {

@@ -13,7 +13,7 @@
     <section class="card" aria-labelledby="medical-available-title">
         <div class="card-header">
             <div><h2 class="card-title" id="medical-available-title">Disponibles para atención</h2><p class="muted">Episodios evaluados que ningún médico ha tomado todavía.</p></div>
-            <span class="badge badge-info">{{ $available->count() }} disponibles</span>
+            <span class="badge badge-info">{{ $available->total() }} disponibles</span>
         </div>
         <div class="table-responsive">
             <table class="data-table">
@@ -40,12 +40,13 @@
                 </tbody>
             </table>
         </div>
+        <div class="card-body"><x-record-pagination :paginator="$available" /></div>
     </section>
 
     <section class="card" aria-labelledby="medical-assigned-title">
         <div class="card-header">
             <div><h2 class="card-title" id="medical-assigned-title">Asignados a mí</h2><p class="muted">Episodios que tomaste y cuya consulta aún no has iniciado.</p></div>
-            <span class="badge badge-warning">{{ $assignedToMe->count() }} asignados</span>
+            <span class="badge badge-warning">{{ $assignedToMe->total() }} asignados</span>
         </div>
         <div class="table-responsive">
             <table class="data-table">
@@ -72,12 +73,13 @@
                 </tbody>
             </table>
         </div>
+        <div class="card-body"><x-record-pagination :paginator="$assignedToMe" /></div>
     </section>
 
     <section class="card" aria-labelledby="medical-progress-title">
         <div class="card-header">
             <div><h2 class="card-title" id="medical-progress-title">En consulta</h2><p class="muted">La acción para abrir la consulta solo está disponible para el médico asignado.</p></div>
-            <span class="badge badge-warning">{{ $inProgress->count() }} en consulta</span>
+            <span class="badge badge-warning">{{ $inProgress->total() }} en consulta</span>
         </div>
         <div class="table-responsive">
             <table class="data-table">
@@ -97,5 +99,6 @@
                 </tbody>
             </table>
         </div>
+        <div class="card-body"><x-record-pagination :paginator="$inProgress" /></div>
     </section>
 @endsection

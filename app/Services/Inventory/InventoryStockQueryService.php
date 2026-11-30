@@ -112,7 +112,7 @@ class InventoryStockQueryService
                     ->on('ubicaciones.sede_id', '=', 'productos.sede_id');
             });
         $this->sedeContext->scope($query, 'productos.sede_id');
-        $this->sedeContext->scope($query, 'ubicaciones.sede_id');
+        // La ubicación ya se vincula a la sede del producto dentro del LEFT JOIN; filtrarla aquí quitaría productos sin lotes.
 
         return $query
             ->when($term !== null && trim($term) !== '', fn ($query) => $applySearchTerm($query, $term))

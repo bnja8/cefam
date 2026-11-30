@@ -10,9 +10,9 @@
     @if (session('status'))<div class="notice notice-info" role="status">{{ session('status') }}</div>@endif
     <section class="card" aria-label="Resumen de la cola">
         <div class="card-body">
-            <strong>{{ $waiting->count() }}</strong> pendientes
+            <strong>{{ $waiting->total() }}</strong> pendientes
             <span class="muted"> · </span>
-            <strong>{{ $inProgress->count() }}</strong> en evaluación
+            <strong>{{ $inProgress->total() }}</strong> en evaluación
             <span class="muted"> · </span>
             <strong>{{ $completedToday }}</strong> completadas hoy
         </div>
@@ -21,7 +21,7 @@
     <section class="card" aria-labelledby="waiting-patients-title">
         <div class="card-header">
             <div><h2 class="card-title" id="waiting-patients-title">Pendientes de evaluación</h2><p class="muted">Los episodios sin evaluación o clasificación pendiente se identifican explícitamente y no se envían al final de la cola.</p></div>
-            <span class="badge badge-info">{{ $waiting->count() }} pendientes</span>
+            <span class="badge badge-info">{{ $waiting->total() }} pendientes</span>
         </div>
         <div class="table-responsive">
             <table class="data-table">
@@ -48,12 +48,13 @@
                 </tbody>
             </table>
         </div>
+        <div class="card-body"><x-record-pagination :paginator="$waiting" /></div>
     </section>
 
     <section class="card" aria-labelledby="in-progress-patients-title">
         <div class="card-header">
             <div><h2 class="card-title" id="in-progress-patients-title">Evaluaciones en curso</h2><p class="muted">La evaluación puede continuarla el responsable asignado; los usuarios autorizados pueden consultar su estado.</p></div>
-            <span class="badge badge-warning">{{ $inProgress->count() }} en evaluación</span>
+            <span class="badge badge-warning">{{ $inProgress->total() }} en evaluación</span>
         </div>
         <div class="table-responsive">
             <table class="data-table">
@@ -82,5 +83,6 @@
                 </tbody>
             </table>
         </div>
+        <div class="card-body"><x-record-pagination :paginator="$inProgress" /></div>
     </section>
 @endsection

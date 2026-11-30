@@ -12,14 +12,14 @@
         <div class="card-body">
             <strong>{{ $todayCount }}</strong> controles de hoy
             <span class="muted"> · </span>
-            <strong>{{ $followUps->count() }}</strong> controles pendientes
+            <strong>{{ $followUps->total() }}</strong> controles pendientes
         </div>
     </section>
 
     <section class="card" aria-labelledby="followups-pending-title">
         <div class="card-header">
             <div><h2 class="card-title" id="followups-pending-title">Controles pendientes</h2><p class="muted">Al registrar la llegada, se crea un nuevo episodio de atención vinculado al seguimiento.</p></div>
-            <span class="badge badge-info">{{ $followUps->count() }} pendientes</span>
+            <span class="badge badge-info">{{ $followUps->total() }} pendientes</span>
         </div>
         <div class="table-responsive">
             <table class="data-table">
@@ -39,5 +39,6 @@
                 </tbody>
             </table>
         </div>
+        <div class="card-body"><x-record-pagination :paginator="$followUps" /></div>
     </section>
 @endsection

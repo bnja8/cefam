@@ -15,6 +15,7 @@
 .inventory-filter { display: grid; min-width: 155px; gap: 4px; color: #536578; font-size: 11px; font-weight: 650; }
 .inventory-filter .form-control { min-height: 40px; }
 .inventory-result-count { white-space: nowrap; }
+.inventory-pagination [aria-disabled="true"] { color: var(--muted, #64748b); cursor: not-allowed; opacity: .6; }
 .inventory-status { margin: 0; padding: 0 17px; }
 .inventory-status:empty { display: none; }
 .inventory-table { min-width: 1080px; }

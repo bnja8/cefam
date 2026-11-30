@@ -69,7 +69,7 @@
         </div>
         <p class="muted inventory-status" data-inventory-status role="status" aria-live="polite"></p>
         <div class="table-responsive">
-            <table class="data-table searchable-table inventory-table" data-inventory-api="{{ route('inventory.api.index') }}">
+            <table class="data-table searchable-table inventory-table" data-inventory-api="{{ route('inventory.api.index') }}" data-inventory-page-url="{{ route('inventory.index') }}">
                 <thead><tr><th>PRODUCTO / CÓDIGO INTERNO</th><th>CONTROL PSICOTRÓPICO</th><th>STOCK REGISTRADO</th><th>DISPONIBLE</th><th>VENCIDO</th><th>BLOQUEADO</th><th>LOTE CON VENCIMIENTO MÁS PRÓXIMO</th><th>LOTES</th><th>ESTADO</th><th>ACCIÓN</th></tr></thead>
                 <tbody id="inventory-product-rows">
                 @forelse ($productStock as $item)
@@ -99,9 +99,9 @@
             </table>
         </div>
         <div class="pagination-wrap inventory-pagination" data-inventory-pagination data-current-page="{{ $productStock->currentPage() }}" data-last-page="{{ $productStock->lastPage() }}">
-            <button class="btn btn-outline btn-small" type="button" data-inventory-previous @disabled($productStock->onFirstPage())>Anterior</button>
+            <a class="btn btn-outline btn-small {{ $productStock->onFirstPage() ? 'pagination-disabled' : '' }}" href="{{ $productStock->url(max(1, $productStock->currentPage() - 1)) }}" data-inventory-previous aria-disabled="{{ $productStock->onFirstPage() ? 'true' : 'false' }}" @if ($productStock->onFirstPage()) tabindex="-1" @endif>Anterior</a>
             <span class="muted" data-inventory-page-label>Página {{ $productStock->currentPage() }} de {{ $productStock->lastPage() }}</span>
-            <button class="btn btn-outline btn-small" type="button" data-inventory-next @disabled(! $productStock->hasMorePages())>Siguiente</button>
+            <a class="btn btn-outline btn-small {{ $productStock->hasMorePages() ? '' : 'pagination-disabled' }}" href="{{ $productStock->url(min($productStock->lastPage(), $productStock->currentPage() + 1)) }}" data-inventory-next aria-disabled="{{ $productStock->hasMorePages() ? 'false' : 'true' }}" @unless ($productStock->hasMorePages()) tabindex="-1" @endunless>Siguiente</a>
         </div>
     </section>
     @endif

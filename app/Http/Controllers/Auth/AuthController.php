@@ -167,17 +167,28 @@ class AuthController extends Controller
         $cooldownSeconds = $loginCooldown->registerFailedAttempt($request);
 
         if (! $request->expectsJson() && ! $request->routeIs('api.*')) {
-            return redirect()->route('login')
+            $response = redirect()->route('login')
                 ->withErrors(['rut' => 'Credenciales inválidas'])
-                ->with('login_cooldown_until', now()->addSeconds($cooldownSeconds)->timestamp)
                 ->withInput($request->only('rut'));
+
+            if ($cooldownSeconds > 0) {
+                $response->with('login_cooldown_until', now()->addSeconds($cooldownSeconds)->timestamp);
+            } else {
+                $request->session()->forget('login_cooldown_until');
+            }
+
+            return $response;
         }
 
-        return response()->json([
+        $response = [
             'message' => 'Credenciales inválidas',
             'errors' => ['rut' => ['Credenciales inválidas']],
-            'retry_after' => $cooldownSeconds,
-        ], 422);
+        ];
+        if ($cooldownSeconds > 0) {
+            $response['retry_after'] = $cooldownSeconds;
+        }
+
+        return response()->json($response, 422);
     }
 
     // Web requests return to the login form with its countdown; API clients receive the same wait as structured data.

@@ -24,7 +24,7 @@ class PatientFollowUpController extends Controller
     ): View {
         $this->authorizePermission('patients.consultations.attend', $audit, 'consultas_medicas');
         $sedeId = $sedeContext->writeSedeId();
-        $followUps = $this->dueFollowUps($sedeId)->get([
+        $followUpColumns = [
             'consultas_medicas.consulta_id',
             'consultas_medicas.public_id as consulta_public_id',
             'consultas_medicas.fecha_seguimiento',
@@ -37,8 +37,16 @@ class PatientFollowUpController extends Controller
             PersonName::expression('pacientes', 'paciente_nombre'),
             PersonName::expression('clinician', 'profesional_nombre'),
             PersonName::expression('assigned_user', 'responsable_nombre'),
-        ]);
-        $followUps->each(function ($followUp) use ($recordAccess, $request): void {
+        ];
+        $dueFollowUps = $this->dueFollowUps($sedeId);
+        $todayCount = (clone $dueFollowUps)
+            ->whereDate('consultas_medicas.fecha_seguimiento', today()->toDateString())
+            ->count();
+        // Limita las filas descargadas a una página; el nombre propio conserva el paginador al navegar.
+        $followUps = $dueFollowUps
+            ->paginate(15, $followUpColumns, 'seguimientos_page')
+            ->withQueryString();
+        $followUps->getCollection()->each(function ($followUp) use ($recordAccess, $request): void {
             $followUp->responsable_nombre = $followUp->profesional_nombre ?: $followUp->responsable_nombre;
             $followUp->create_url = $recordAccess->signedRoute(
                 'patients.followups.create',
@@ -54,7 +62,7 @@ class PatientFollowUpController extends Controller
 
         return view('patients.followups.index', [
             'followUps' => $followUps,
-            'todayCount' => $followUps->where('fecha_seguimiento', today()->toDateString())->count(),
+            'todayCount' => $todayCount,
         ]);
     }
 

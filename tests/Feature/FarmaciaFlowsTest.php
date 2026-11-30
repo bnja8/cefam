@@ -4802,10 +4802,12 @@ class FarmaciaFlowsTest extends TestCase
 
     public function test_inventory_list_api_paginates_products_and_preserves_search(): void
     {
+        $sedeId = (int) DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
         $categoryId = DB::table('categorias_producto')->value('categoria_id');
         $baseUnitId = DB::table('unidades_medida')->where('codigo', 'unidad')->value('unidad_medida_id');
         foreach (range(1, 30) as $index) {
             DB::table('productos')->insert([
+                'sede_id' => $sedeId,
                 'numero_serie' => 'PAGE-'.$index,
                 'nombre' => 'Producto paginado '.str_pad((string) $index, 2, '0', STR_PAD_LEFT),
                 'categoria_id' => $categoryId,
@@ -4833,6 +4835,34 @@ class FarmaciaFlowsTest extends TestCase
             ->assertOk()
             ->assertJsonPath('total', 1)
             ->assertJsonPath('data.0.codigo', 'PAGE-1');
+    }
+
+    public function test_inventory_page_uses_navigable_previous_and_next_links(): void
+    {
+        $sedeId = (int) DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
+        $categoryId = DB::table('categorias_producto')->value('categoria_id');
+        $baseUnitId = DB::table('unidades_medida')->where('codigo', 'unidad')->value('unidad_medida_id');
+        foreach (range(1, 30) as $index) {
+            DB::table('productos')->insert([
+                'sede_id' => $sedeId,
+                'numero_serie' => 'HTML-PAGE-'.$index,
+                'nombre' => 'Producto navegación '.str_pad((string) $index, 2, '0', STR_PAD_LEFT),
+                'categoria_id' => $categoryId,
+                'unidad_base_inventario_id' => $baseUnitId,
+                'es_controlado' => false,
+                'activo' => true,
+            ]);
+        }
+
+        $firstPage = $this->get(route('inventory.index'))->assertOk()->getContent();
+        $this->assertStringContainsString('Página 1 de 2', $firstPage);
+        $this->assertStringContainsString('href="'.route('inventory.index', ['page' => 2]).'"', $firstPage);
+
+        $secondPage = $this->get(route('inventory.index', ['page' => 2]))
+            ->assertOk()
+            ->getContent();
+        $this->assertStringContainsString('Página 2 de 2', $secondPage);
+        $this->assertStringContainsString('href="'.route('inventory.index', ['page' => 1]).'"', $secondPage);
     }
 
     public function test_inventory_list_shows_the_soonest_active_lot_with_stock(): void

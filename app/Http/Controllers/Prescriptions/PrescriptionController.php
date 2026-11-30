@@ -231,7 +231,7 @@ class PrescriptionController extends Controller
         abort_unless(is_string($patientRut), 404);
 
         if ($request->filled('paciente_rut')
-            && Rut::limpiarRut((string) $request->input('paciente_rut')) !== $patientRut) {
+            && Rut::limpiarRut((string) $request->input('paciente_rut')) !== Rut::limpiarRut($patientRut)) {
             $audit->record('ACCESO_DENEGADO', 'pacientes', null, 'RECHAZADO', [
                 'motivo' => 'IDENTIFICADOR_DE_PACIENTE_NO_COINCIDE',
                 'ruta' => $request->route()?->getName(),
