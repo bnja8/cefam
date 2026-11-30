@@ -5,15 +5,15 @@ namespace App\Services\Inventory\Catalog;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
-use App\Services\Sedes\SedeContext;
 
 class ProductCatalogQueryService
 {
-    public function __construct(private readonly ProductCatalogDataService $data, private readonly SedeContext $sedeContext) {}
+    public function __construct(private readonly ProductCatalogDataService $data) {}
 
     public function catalogPage(?string $term = null, array $filters = []): LengthAwarePaginator
     {
-        $products = $this->sedeContext->scope(DB::table('productos'), 'productos.sede_id')
+        // El catálogo maestro se comparte entre sedes; sede_id en productos solo conserva el origen del registro.
+        $products = DB::table('productos')
             ->join('categorias_producto', 'categorias_producto.categoria_id', '=', 'productos.categoria_id')
             ->leftJoinSub(
                 DB::table('productos_codigo_barra')
@@ -131,7 +131,7 @@ class ProductCatalogQueryService
 
     public function editData(int $productId): array
     {
-        $product = $this->sedeContext->scope(DB::table('productos'))->where('producto_id', $productId)->first();
+        $product = DB::table('productos')->where('producto_id', $productId)->first();
         if (! $product) {
             throw new ModelNotFoundException('No se encontró el producto solicitado.');
         }
@@ -139,9 +139,9 @@ class ProductCatalogQueryService
         return [
             'product' => $product,
             'commercialPresentations' => $this->data->decodeCommercialPresentations($product->presentaciones_comerciales),
-            'barcode' => DB::table('productos_codigo_barra')->where('sede_id', $product->sede_id)->where('producto_id', $productId)
+            'barcode' => DB::table('productos_codigo_barra')->where('producto_id', $productId)
                 ->where('activo', true)->first(),
-            'categories' => $this->sedeContext->scope(DB::table('categorias_producto'))->orderBy('nombre')->get(['categoria_id', 'nombre']),
+            'categories' => DB::table('categorias_producto')->orderBy('nombre')->get(['categoria_id', 'nombre']),
             'ingredients' => DB::table('productos_principios_activos')
                 ->join('principios_activos', 'principios_activos.principio_activo_id', '=', 'productos_principios_activos.principio_activo_id')
                 ->where('productos_principios_activos.producto_id', $productId)

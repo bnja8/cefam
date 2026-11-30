@@ -113,7 +113,6 @@ class CartPreparationAction
                 ->join('productos', 'productos.producto_id', '=', 'receta_detalle.producto_id')
                 ->where('receta_detalle.receta_id', $data['receta_id'])
                 ->whereIn('receta_detalle.receta_detalle_id', array_column($data['detalles'], 'receta_detalle_id'))
-                ->where('productos.sede_id', $sedeId)
                 ->where('productos.activo', true)
                 ->where('productos.es_controlado', false)
                 ->lockForUpdate()

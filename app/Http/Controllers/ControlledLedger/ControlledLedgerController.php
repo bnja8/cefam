@@ -28,15 +28,21 @@ class ControlledLedgerController extends Controller
         $sedeContext = app(SedeContext::class);
         $screen = $request->route('screen', 'movements');
         if (in_array($screen, ['create', 'reconcile'], true)) {
-            $products = $sedeContext->scope(DB::table('productos'))
+            $products = DB::table('productos')
                 ->where('activo', true)
                 ->where('es_controlado', true)
                 ->orderBy('nombre')
                 ->get(['producto_id', 'nombre']);
-            $lotsQuery = $sedeContext->scope(DB::table('productos'), 'productos.sede_id')
-                ->join('lotes', 'lotes.producto_id', '=', 'productos.producto_id')
+            $activeSedeId = $sedeContext->currentSedeId();
+            $lotsQuery = DB::table('lotes')
+                ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
                 ->where('productos.es_controlado', true)
                 ->where('productos.activo', true)
+                ->whereExists(fn ($query) => $query->selectRaw('1')
+                    ->from('inventario')
+                    ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id')
+                    ->whereColumn('inventario.lote_id', 'lotes.lote_id')
+                    ->where('ubicaciones.sede_id', $activeSedeId))
                 ->where('lotes.estado', 'ACTIVO')
                 ->orderBy('lotes.fecha_vencimiento')
                 ->select(['lotes.lote_id', 'lotes.producto_id', 'lotes.numero_lote', 'lotes.fecha_vencimiento']);

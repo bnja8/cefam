@@ -75,7 +75,6 @@ class InventoryTransferService
             $source = DB::table('inventario')
                 ->join('lotes', 'lotes.lote_id', '=', 'inventario.lote_id')
                 ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
-                ->where('productos.sede_id', $sedeId)
                 ->where('inventario.lote_id', $data['lote_id'])
                 ->where('inventario.ubicacion_id', $data['origen_id'])
                 ->where('productos.activo', true)
@@ -176,7 +175,7 @@ class InventoryTransferService
 
         $sedeId = $this->sedeContext->writeSedeId();
         DB::transaction(function () use ($locationId, $productId, $minimum, $maximum, $sedeId): void {
-            $product = DB::table('productos')->where('producto_id', $productId)->where('sede_id', $sedeId)
+            $product = DB::table('productos')->where('producto_id', $productId)
                 ->lockForUpdate()->first(['producto_id']);
             if (! $product) {
                 throw new ModelNotFoundException('No se encontró el producto solicitado.');

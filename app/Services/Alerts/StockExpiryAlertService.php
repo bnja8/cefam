@@ -17,11 +17,13 @@ class StockExpiryAlertService
     public function refreshExpiringAlerts(): void
     {
         $lastAlertDay = now()->addDays(30)->toDateString();
+        $activeSedeId = $this->sedeContext->currentSedeId();
 
-        $this->sedeContext->scopeProcess(DB::table('productos'), 'productos.sede_id')
+        DB::table('productos')
             ->join('lotes', 'lotes.producto_id', '=', 'productos.producto_id')
             ->join('inventario', 'inventario.lote_id', '=', 'lotes.lote_id')
             ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id')
+            ->when($activeSedeId !== null, fn ($query) => $query->where('ubicaciones.sede_id', $activeSedeId))
             ->where('inventario.cantidad', '>', 0)
             ->where('lotes.fecha_vencimiento', '<=', $lastAlertDay)
             ->orderBy('inventario.inventario_id')
@@ -31,7 +33,7 @@ class StockExpiryAlertService
                 'lotes.numero_lote',
                 'lotes.fecha_vencimiento',
                 'lotes.producto_id',
-                'productos.sede_id',
+                'ubicaciones.sede_id',
                 'productos.nombre as producto',
                 'inventario.cantidad',
                 'inventario.ubicacion_id',

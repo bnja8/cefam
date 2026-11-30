@@ -376,13 +376,13 @@ return [
         'Gerencia' => [
             'dashboard.view', 'sites.view', 'sites.manage', 'sites.audit.enter', 'facilities.view',
             'users.view', 'users.manage', 'users.security.manage', 'roles.view', 'roles.manage',
-            'facilities.manage', 'personal.view', 'inventory.view_consolidated',
+            'facilities.manage', 'personal.view', 'personal.create', 'personal.edit', 'inventory.view_consolidated',
             'reports.view', 'reports.export', 'controlled-ledger.view',
         ],
         'gerencia' => [
             'dashboard.view', 'sites.view', 'sites.manage', 'sites.audit.enter', 'facilities.view',
             'users.view', 'users.manage', 'users.security.manage', 'roles.view', 'roles.manage',
-            'facilities.manage', 'personal.view', 'inventory.view_consolidated',
+            'facilities.manage', 'personal.view', 'personal.create', 'personal.edit', 'inventory.view_consolidated',
             'reports.view', 'reports.export', 'controlled-ledger.view',
         ],
         'admin_sistema' => ['*'],

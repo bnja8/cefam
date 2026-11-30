@@ -23,12 +23,12 @@ class StockAlertService
             $lot = DB::table('lotes')
                 ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
                 ->where('lotes.lote_id', $lotId)
-                ->where('productos.sede_id', $sedeId)
+                ->where('productos.activo', true)
                 ->lockForUpdate()
                 ->first([
                     'lotes.producto_id',
                     'productos.nombre as producto',
-                    'productos.sede_id',
+                    DB::raw($sedeId.' as sede_id'),
                     'lotes.numero_lote',
                     'lotes.fecha_vencimiento',
                 ]);

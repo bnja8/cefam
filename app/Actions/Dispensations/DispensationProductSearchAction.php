@@ -70,7 +70,6 @@ class DispensationProductSearchAction
                 ->on('stock_vitrina.producto_id', '=', 'productos.producto_id'))
             ->leftJoin('unidades_medida as base_units', 'base_units.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
             ->where('productos.activo', true);
-        app(SedeContext::class)->scope($query, 'productos.sede_id');
 
         return $query
             ->select([

@@ -22,7 +22,7 @@ class CategoryController extends Controller
     public function index(Request $request, AuditLogger $audit, RecordAccessService $recordAccess): View|JsonResponse
     {
         $this->authorizePermission('inventory.catalog.view', $audit, 'categorias_producto');
-        $categories = app(SedeContext::class)->scope(DB::table('categorias_producto'))->orderByDesc('categoria_id')
+        $categories = DB::table('categorias_producto')->orderByDesc('categoria_id')
             ->paginate(25, ['categoria_id', 'public_id', 'nombre', 'descripcion'], 'categories_page')
             ->withQueryString();
         if (Auth::user()?->hasPermission('inventory.catalog.manage')) {
@@ -77,6 +77,7 @@ class CategoryController extends Controller
         $sedeId = app(SedeContext::class)->writeSedeId();
         $categoryId = DB::transaction(function () use ($data, $audit, $sedeId): int {
             $categoryId = DB::table('categorias_producto')->insertGetId([
+                // Keep the creating site as provenance; category definitions are visible to every site.
                 'sede_id' => $sedeId,
                 'public_id' => (string) Str::uuid(),
                 'nombre' => $data['nombre_categoria'],
@@ -112,7 +113,7 @@ class CategoryController extends Controller
     {
         $categoryId = $this->categoryId($categoryPublicId);
         $this->authorizePermission('inventory.catalog.manage', $audit, 'categorias_producto', $categoryId);
-        $category = app(SedeContext::class)->scope(DB::table('categorias_producto'))->where('categoria_id', $categoryId)->first();
+        $category = DB::table('categorias_producto')->where('categoria_id', $categoryId)->first();
         abort_unless($category, 404);
         $routeName = $request->routeIs('api.*') || $request->expectsJson() ? 'api.v1.inventory.categories.update' : 'categories.update';
         $category->update_url = $recordAccess->signedRoute($routeName, 'catalogo', $categoryPublicId, ['categoryPublicId' => $categoryPublicId], $request);
@@ -134,7 +135,7 @@ class CategoryController extends Controller
         $data = $request->validated();
 
         DB::transaction(function () use ($data, $categoryId, $audit): void {
-            app(SedeContext::class)->scope(DB::table('categorias_producto'))->where('categoria_id', $categoryId)->update([
+            DB::table('categorias_producto')->where('categoria_id', $categoryId)->update([
                 'nombre' => $data['nombre_categoria'],
                 'descripcion' => $data['descripcion_categoria'] ?? null,
             ]);
@@ -152,7 +153,7 @@ class CategoryController extends Controller
 
     private function categoryId(string $publicId): int
     {
-        $id = app(SedeContext::class)->scope(DB::table('categorias_producto'))->where('public_id', $publicId)->value('categoria_id');
+        $id = DB::table('categorias_producto')->where('public_id', $publicId)->value('categoria_id');
         abort_unless($id, 404);
 
         return (int) $id;

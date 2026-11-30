@@ -240,6 +240,27 @@ class PrescriptionController extends Controller
         }
         $request->merge(['paciente_rut' => $patientRut]);
         $sedeId = app(SedeContext::class)->writeSedeId();
+        $activeSedeName = DB::table('sedes')->where('sede_id', $sedeId)->where('activa', true)->value('nombre');
+        $submittedProfessionalRut = $request->input('profesional_rut');
+        if (is_string($submittedProfessionalRut) && $submittedProfessionalRut !== '') {
+            $canonicalProfessionalRut = DB::table('personal_salud')
+                ->where('rut', $submittedProfessionalRut)
+                ->where('activo', true)
+                ->where('sede_id', $sedeId)
+                ->value('rut');
+            if (! is_string($canonicalProfessionalRut)) {
+                // The dropdown normally submits the stored RUT; normalize only as a fallback for requests that submit punctuation differently.
+                $normalizedProfessionalRut = Rut::limpiarRut($submittedProfessionalRut);
+                $canonicalProfessionalRut = DB::table('personal_salud')
+                    ->whereRaw("REPLACE(REPLACE(UPPER(rut), '.', ''), '-', '') = ?", [$normalizedProfessionalRut])
+                    ->where('activo', true)
+                    ->where('sede_id', $sedeId)
+                    ->value('rut');
+            }
+            if (is_string($canonicalProfessionalRut)) {
+                $request->merge(['profesional_rut' => $canonicalProfessionalRut]);
+            }
+        }
         $prescriptionContext = $request->attributes->get('prescription_context');
         if ($prescriptionContext !== null && ! is_array($prescriptionContext)) {
             abort(403);
@@ -260,7 +281,7 @@ class PrescriptionController extends Controller
             'observacion' => ['nullable', 'string', 'max:2000'],
             'tratamiento_id' => ['nullable', 'integer', 'exists:tratamientos,tratamiento_id'],
             'detalles' => ['required', 'array', 'min:1', 'max:30'],
-            'detalles.*.producto_id' => ['required', 'integer', 'distinct', Rule::exists('productos', 'producto_id')->where(fn ($query) => $query->where('activo', true)->where('sede_id', $sedeId))],
+            'detalles.*.producto_id' => ['required', 'integer', 'distinct', Rule::exists('productos', 'producto_id')->where('activo', true)],
             'detalles.*.cantidad_indicada' => ['required', 'numeric', 'decimal:0,2', 'gt:0'],
             'detalles.*.unidades_por_toma' => ['required', 'numeric', 'decimal:0,2', 'gt:0'],
             'detalles.*.duracion_dias' => ['required', 'integer', 'min:1', 'max:365'],
@@ -269,6 +290,11 @@ class PrescriptionController extends Controller
             'detalles.*.frecuencia' => ['required', 'string', 'max:100'],
             'detalles.*.horario' => ['nullable', 'date_format:H:i'],
             'detalles.*.indicaciones' => ['nullable', 'string', 'max:1000'],
+        ], [
+            'paciente_rut.exists' => 'El paciente seleccionado ya no está activo o disponible.',
+            'profesional_rut.exists' => 'El profesional debe estar activo y asociado a '.($activeSedeName ?: 'la sede operativa').'. Revisa su estado y sede en Personal por sede.',
+            'tratamiento_id.exists' => 'El plan de tratamiento seleccionado ya no existe. Selecciona otro plan.',
+            'detalles.*.producto_id.exists' => 'El medicamento seleccionado no está activo en el catálogo compartido. Búscalo nuevamente.',
         ]);
         if (is_array($prescriptionContext)
             && $prescriptionContext['profesional_rut'] !== null
@@ -362,7 +388,6 @@ class PrescriptionController extends Controller
                     ->join('unidades_medida', 'unidades_medida.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
                     ->leftJoin('formas_farmaceuticas', 'formas_farmaceuticas.forma_farmaceutica_id', '=', 'productos.forma_farmaceutica_id')
                     ->where('productos.producto_id', $detail['producto_id'])
-                    ->where('productos.sede_id', $sedeId)
                     ->where('productos.activo', true)
                     ->lockForUpdate()
                     ->first([

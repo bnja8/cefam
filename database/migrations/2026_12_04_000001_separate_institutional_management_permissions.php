@@ -13,6 +13,8 @@ return new class extends Migration
         'facilities.view',
         'users.view',
         'personal.view',
+        'personal.create',
+        'personal.edit',
         'inventory.view_consolidated',
         'reports.view',
         'controlled-ledger.view',

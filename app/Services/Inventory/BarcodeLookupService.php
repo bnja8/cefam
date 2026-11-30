@@ -4,10 +4,13 @@
 namespace App\Services\Inventory;
 
 use App\Models\Producto;
+use App\Services\Sedes\SedeContext;
 use Illuminate\Support\Facades\DB;
 
 class BarcodeLookupService
 {
+    public function __construct(private readonly SedeContext $sedeContext) {}
+
     public function findProduct(string $barcode): ?array
     {
         $product = Producto::query()
@@ -21,10 +24,12 @@ class BarcodeLookupService
             return null;
         }
 
-        $fefoLot = DB::table('inventario')
+        $sedeId = $this->sedeContext->currentSedeId();
+        $fefoLot = $sedeId === null ? null : DB::table('inventario')
             ->join('lotes', 'lotes.lote_id', '=', 'inventario.lote_id')
             ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id')
             ->where('lotes.producto_id', $product->producto_id)
+            ->where('ubicaciones.sede_id', $sedeId)
             ->where('lotes.estado', 'ACTIVO')
             ->where('ubicaciones.tipo', 'VITRINA')
             ->where('inventario.cantidad', '>', 0)

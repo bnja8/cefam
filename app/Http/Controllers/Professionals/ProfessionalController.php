@@ -64,15 +64,26 @@ class ProfessionalController extends Controller
         $screen = $request->boolean('mostrar_formulario') ? 'create' : $request->route('screen', 'list');
         if ($screen === 'create') {
             abort_unless($user->hasPermission('personal.create'), 403);
+            $canChooseSede = $user->isGerencia() || $user->isSystemAdmin();
+            $currentSedeId = app(SedeContext::class)->currentSedeId($user);
+            $sites = $this->siteOptions($canChooseSede, $currentSedeId);
 
             if ($request->expectsJson()) {
-                return response()->json(['data' => [], 'options' => ['professionalTypes' => self::PROFESSIONAL_TYPES]]);
+                return response()->json(['data' => [], 'options' => [
+                    'professionalTypes' => self::PROFESSIONAL_TYPES,
+                    'sites' => $sites->map(fn ($site) => [
+                        'public_id' => $site->public_id,
+                        'nombre' => $site->nombre,
+                    ]),
+                ]]);
             }
 
             return view('professionals.index', [
                 'screen' => 'create',
                 'canRegister' => true,
                 'canManage' => true,
+                'canChooseSede' => $canChooseSede,
+                'sites' => $sites,
                 'professionals' => null,
                 'professionalTypes' => self::PROFESSIONAL_TYPES,
             ]);
@@ -97,7 +108,8 @@ class ProfessionalController extends Controller
         ]);
 
         $professionals = $sedeContext->scope(DB::table('personal_salud'), 'personal_salud.sede_id')
-            ->select('personal_salud.*', PersonName::expression('personal_salud', 'nombre_completo'))
+            ->leftJoin('sedes', 'sedes.sede_id', '=', 'personal_salud.sede_id')
+            ->select('personal_salud.*', 'sedes.nombre as sede_nombre', PersonName::expression('personal_salud', 'nombre_completo'))
             ->when($filters['sede_id'] ?? null, fn ($query, int $siteId) => $query->where('personal_salud.sede_id', $siteId))
             ->when(($filters['estado'] ?? null) === 'activo',  fn ($query) => $query->where('personal_salud.activo', true))
             ->when(($filters['estado'] ?? null) === 'inactivo',  fn ($query) => $query->where('personal_salud.activo', false))
@@ -182,8 +194,9 @@ class ProfessionalController extends Controller
         }
 
         $request->merge(['rut' => Rut::limpiarRut((string) $request->input('rut', ''))]);
-        $sedeId = app(SedeContext::class)->writeSedeId();
-        $data = $request->validate([
+        $sedeContext = app(SedeContext::class);
+        $canChooseSede = $user->isGerencia() || $user->isSystemAdmin();
+        $rules = [
             'rut' => [
                 'required',
                 'string',
@@ -197,7 +210,25 @@ class ProfessionalController extends Controller
             'apellidoMaterno' => ['required', 'string', 'max:50'],
             'tipo_profesional' => ['required', 'string', 'max:50'],
             'especialidad' => ['nullable', 'string', 'max:100'],
+        ];
+        $rules['sede_public_id'] = $canChooseSede
+            ? ['required', 'uuid', Rule::exists('sedes', 'public_id')->where('activa', true)]
+            : ['prohibited'];
+        $data = $request->validate($rules, [
+            'sede_public_id.required' => 'Selecciona la sede donde quedará registrado el personal.',
+            'sede_public_id.exists' => 'La sede seleccionada no está activa. Elige una sede disponible.',
+            'sede_public_id.uuid' => 'Selecciona una sede de la lista.',
         ]);
+        if ($canChooseSede) {
+            $sedeId = (int) DB::table('sedes')
+                ->where('public_id', $data['sede_public_id'])
+                ->where('activa', true)
+                ->value('sede_id');
+            unset($data['sede_public_id']);
+            abort_unless($sedeId > 0, 422);
+        } else {
+            $sedeId = $sedeContext->writeSedeId();
+        }
 
         $publicId = (string) Str::uuid();
         $accountRut = DB::transaction(function () use ($data, $sedeId, $publicId, $audit): ?string {
@@ -257,6 +288,10 @@ class ProfessionalController extends Controller
         $this->authorizeManagement($audit, $professionalPublicId, 'personal.edit');
         $professional = app(SedeContext::class)->scope(DB::table('personal_salud'), 'personal_salud.sede_id')->where('public_id', $professionalPublicId)->first();
         abort_unless($professional, 404);
+        $user = Auth::user();
+        abort_unless($user instanceof Usuario, 403);
+        $canChooseSede = $user->isGerencia() || $user->isSystemAdmin();
+        $sites = $this->siteOptions($canChooseSede, (int) $professional->sede_id);
 
         if ($request->expectsJson()) {
             $updateRoute = $request->routeIs('api.v1.*') ? 'api.v1.professionals.update' : 'professionals.update';
@@ -269,37 +304,90 @@ class ProfessionalController extends Controller
             );
             return response()->json([
                 'data' => $professional,
-                'options' => ['professionalTypes' => self::PROFESSIONAL_TYPES],
+                'options' => [
+                    'professionalTypes' => self::PROFESSIONAL_TYPES,
+                    'canChooseSede' => $canChooseSede,
+                    'sites' => $sites->map(fn ($site) => [
+                        'public_id' => $site->public_id,
+                        'nombre' => $site->nombre,
+                    ]),
+                ],
             ]);
         }
 
-        return view('professionals.edit', compact('professional'));
+        return view('professionals.edit', compact('professional', 'sites', 'canChooseSede'));
     }
 
     // Valida y actualiza el registro existente.
     public function update(Request $request, string $professionalPublicId, AuditLogger $audit): RedirectResponse|JsonResponse
     {
         $this->authorizeManagement($audit, $professionalPublicId, 'personal.edit');
+        $user = Auth::user();
+        abort_unless($user instanceof Usuario, 403);
+        $sedeContext = app(SedeContext::class);
         $professional = app(SedeContext::class)->scope(DB::table('personal_salud'), 'personal_salud.sede_id')->where('public_id', $professionalPublicId)->first();
         abort_unless($professional, 404);
 
-        $data = $request->validate([
+        $canChooseSede = $user->isGerencia() || $user->isSystemAdmin();
+        $rules = [
             'nombre' => ['required', 'string', 'max:50'],
             'apellidoPaterno' => ['required', 'string', 'max:50'],
             'apellidoMaterno' => ['required', 'string', 'max:50'],
             'tipo_profesional' => ['required', 'string', 'max:50'],
             'especialidad' => ['nullable', 'string', 'max:100'],
             'activo' => ['nullable', 'boolean'],
+        ];
+        $rules['sede_public_id'] = $canChooseSede
+            ? ['required', 'uuid', Rule::exists('sedes', 'public_id')->where('activa', true)]
+            : ['prohibited'];
+        $data = $request->validate($rules, [
+            'sede_public_id.required' => 'Selecciona la sede a la que quedará asignado el personal.',
+            'sede_public_id.exists' => 'La sede seleccionada no está activa. Elige una sede disponible.',
+            'sede_public_id.uuid' => 'Selecciona una sede de la lista.',
         ]);
         $data['activo'] = $request->boolean('activo');
-        app(SedeContext::class)->scope(DB::table('personal_salud'))->where('rut', $professional->rut)->update($data);
+        $previousSedeId = (int) $professional->sede_id;
+        $targetSedeId = $previousSedeId;
+        if ($canChooseSede) {
+            $targetSedeId = (int) DB::table('sedes')
+                ->where('public_id', $data['sede_public_id'])
+                ->where('activa', true)
+                ->value('sede_id');
+            unset($data['sede_public_id']);
+            abort_unless($targetSedeId > 0, 422);
+        }
+
+        DB::transaction(function () use ($sedeContext, $professionalPublicId, $targetSedeId, $data): void {
+            $lockedProfessional = $sedeContext->scope(DB::table('personal_salud'), 'personal_salud.sede_id')
+                ->where('public_id', $professionalPublicId)
+                ->lockForUpdate()
+                ->first(['rut', 'sede_id']);
+            abort_unless($lockedProfessional, 404);
+
+            $targetSiteIsActive = DB::table('sedes')
+                ->where('sede_id', $targetSedeId)
+                ->where('activa', true)
+                ->lockForUpdate()
+                ->exists();
+            abort_unless($targetSiteIsActive, 422);
+
+            DB::table('personal_salud')
+                ->where('rut', $lockedProfessional->rut)
+                ->where('sede_id', $lockedProfessional->sede_id)
+                ->update($data + ['sede_id' => $targetSedeId]);
+        });
         $audit->record('ACTUALIZACION', 'personal_salud', null, 'EXITOSO', [
             'public_id' => $professionalPublicId,
             'activo' => $data['activo'],
+            'sede_anterior_id' => $previousSedeId,
+            'sede_nueva_id' => $targetSedeId,
         ]);
 
         if ($request->expectsJson()) {
-            return response()->json(['message' => 'Datos del personal actualizados.', 'data' => $data]);
+            return response()->json(['message' => 'Datos del personal actualizados.', 'data' => [
+                ...$data,
+                'sede_public_id' => DB::table('sedes')->where('sede_id', $targetSedeId)->value('public_id'),
+            ]]);
         }
 
         return redirect()->route('professionals.index')->with('status', 'Datos del personal actualizados.');
@@ -332,5 +420,19 @@ class ProfessionalController extends Controller
             $audit->record('ACCESO_DENEGADO', 'personal_salud', null, 'RECHAZADO', ['public_id' => $professionalPublicId]);
             abort(403);
         }
+    }
+
+    private function siteOptions(bool $canChooseAnySite, ?int $currentSedeId): \Illuminate\Support\Collection
+    {
+        return DB::table('sedes')
+            ->where('activa', true)
+            ->when(
+                ! $canChooseAnySite,
+                fn ($query) => $currentSedeId !== null
+                    ? $query->where('sede_id', $currentSedeId)
+                    : $query->whereRaw('1 = 0')
+            )
+            ->orderBy('nombre')
+            ->get(['sede_id', 'public_id', 'nombre']);
     }
 }

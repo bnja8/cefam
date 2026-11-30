@@ -105,7 +105,6 @@ class SupplyIndexAction
                                 ->from('solicitud_reposicion_detalle as filtro_detalle')
                                 ->join('productos as filtro_producto', 'filtro_producto.producto_id', '=', 'filtro_detalle.producto_id')
                                 ->whereColumn('filtro_detalle.solicitud_id', 'solicitudes_reposicion.solicitud_id')
-                                ->whereColumn('filtro_producto.sede_id', 'solicitudes_reposicion.sede_id')
                                 ->when(isset($requestFilters['tipo']), fn ($products) => $products->where('filtro_producto.tipo_producto', $requestFilters['tipo']))
                                 ->when(isset($requestFilters['categoria_id']), fn ($products) => $products->where('filtro_producto.categoria_id', $requestFilters['categoria_id']))
                                 ->when(isset($requestFilters['controlado']), fn ($products) => $products->where('filtro_producto.es_controlado', $requestFilters['controlado'] === 'si'));
@@ -123,7 +122,6 @@ class SupplyIndexAction
                                     ->from('solicitud_reposicion_detalle')
                                     ->join('productos', 'productos.producto_id', '=', 'solicitud_reposicion_detalle.producto_id')
                                     ->whereColumn('solicitud_reposicion_detalle.solicitud_id', 'solicitudes_reposicion.solicitud_id')
-                                    ->whereColumn('productos.sede_id', 'solicitudes_reposicion.sede_id')
                                     ->where('productos.nombre', 'like', $term);
                             });
                     });
@@ -150,7 +148,6 @@ class SupplyIndexAction
                 ->join('productos', 'productos.producto_id', '=', 'solicitud_reposicion_detalle.producto_id')
                 ->join('categorias_producto', 'categorias_producto.categoria_id', '=', 'productos.categoria_id')
                 ->whereIn('solicitud_reposicion_detalle.solicitud_id', $requestIds)
-                ->whereColumn('productos.sede_id', 'solicitudes_reposicion.sede_id')
                 ->orderBy('solicitud_reposicion_detalle.solicitud_detalle_id')
                 ->get([
                     'solicitud_reposicion_detalle.solicitud_id',
@@ -202,7 +199,7 @@ class SupplyIndexAction
                 'screen' => 'requests',
                 'requestFilters' => $requestFilters,
                 'reorderRequests' => $reorderRequests,
-                'requestCategories' => app(SedeContext::class)->scope(DB::table('categorias_producto'))
+                'requestCategories' => DB::table('categorias_producto')
                     ->orderBy('nombre')->get(['categoria_id', 'nombre']),
                 'canRequest' => Auth::user()?->hasPermission('supplies.request') ?? false,
             ]);
@@ -297,7 +294,7 @@ class SupplyIndexAction
 
     private function receiptProductOptions()
     {
-        $products = app(SedeContext::class)->scope(DB::table('productos'), 'productos.sede_id')
+        $products = DB::table('productos')
             ->join('unidades_medida as base_units', 'base_units.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
             ->where('productos.activo', true)
             ->orderBy('productos.nombre')
@@ -312,7 +309,7 @@ class SupplyIndexAction
 
     private function hasReceiptProducts(): bool
     {
-        return app(SedeContext::class)->scope(DB::table('productos'), 'productos.sede_id')
+        return DB::table('productos')
             ->join('unidades_medida as base_units', 'base_units.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
             ->where('productos.activo', true)
             ->exists();

@@ -56,13 +56,14 @@ class ReportQueryService
 
     public function inventory(array $filters = [])
     {
-        return $this->sedeContext->scope(DB::table('productos'), 'productos.sede_id')
+        return DB::table('productos')
             ->join('lotes', 'lotes.producto_id', '=', 'productos.producto_id')
             ->join('inventario', 'inventario.lote_id', '=', 'lotes.lote_id')
             ->join('categorias_producto', 'categorias_producto.categoria_id', '=', 'productos.categoria_id')
             ->leftJoin('unidades_medida as base_units', 'base_units.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
             ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id')
-            ->whereColumn('ubicaciones.sede_id', 'productos.sede_id')
+            ->when($this->sedeContext->currentSedeId() !== null, fn ($query) => $query
+                ->where('ubicaciones.sede_id', $this->sedeContext->currentSedeId()))
             ->leftJoin('stock_minimos_ubicacion', function ($join) {
                 $join->on('stock_minimos_ubicacion.producto_id', '=', 'lotes.producto_id')
                     ->on('stock_minimos_ubicacion.ubicacion_id', '=', 'inventario.ubicacion_id');
@@ -90,12 +91,13 @@ class ReportQueryService
 
     public function expiring(array $filters = [])
     {
-        return $this->sedeContext->scope(DB::table('productos'), 'productos.sede_id')
+        return DB::table('productos')
             ->join('lotes', 'lotes.producto_id', '=', 'productos.producto_id')
             ->join('inventario', 'inventario.lote_id', '=', 'lotes.lote_id')
             ->leftJoin('unidades_medida as base_units', 'base_units.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
             ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id')
-            ->whereColumn('ubicaciones.sede_id', 'productos.sede_id')
+            ->when($this->sedeContext->currentSedeId() !== null, fn ($query) => $query
+                ->where('ubicaciones.sede_id', $this->sedeContext->currentSedeId()))
             ->where('productos.activo', true)
             ->where('lotes.estado', 'ACTIVO')
             ->where('inventario.cantidad', '>', 0)

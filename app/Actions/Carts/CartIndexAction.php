@@ -47,11 +47,12 @@ class CartIndexAction
             ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'carros.ubicacion_id')
             ->orderBy('carros.tipo_carro')
             ->get(['carros.carro_id', 'carros.tipo_carro', 'carros.nombre', 'ubicaciones.ubicacion_id', 'ubicaciones.nombre as ubicacion']) : collect();
-        $stockQuery = $sedeContext->scope(DB::table('productos'), 'productos.sede_id')
+        $stockQuery = DB::table('productos')
             ->join('lotes', 'lotes.producto_id', '=', 'productos.producto_id')
             ->join('inventario', 'inventario.lote_id', '=', 'lotes.lote_id')
             ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id')
             ->join('carros', 'carros.ubicacion_id', '=', 'ubicaciones.ubicacion_id')
+            ->where('carros.sede_id', $sedeContext->currentSedeId())
             ->where('inventario.cantidad', '>', 0)
             ->where('lotes.estado', 'ACTIVO')
             ->whereDate('lotes.fecha_vencimiento', '>=', now()->toDateString())
@@ -263,7 +264,6 @@ class CartIndexAction
                 ->leftJoinSub($prepared, 'preparado', fn ($join) => $join
                     ->on('preparado.receta_detalle_id', '=', 'receta_detalle.receta_detalle_id'))
                 ->whereIn('receta_detalle.receta_id', $recipeIds)
-                ->where('productos.sede_id', $sedeId)
                 ->where('productos.activo', true)
                 ->where('productos.es_controlado', false)
                 ->whereRaw('receta_detalle.cantidad_indicada > COALESCE(dispensado.cantidad, 0) + COALESCE(preparado.cantidad, 0) + 0.00001')

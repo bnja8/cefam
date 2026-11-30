@@ -38,7 +38,7 @@ class StoreDispensationRequest extends FormRequest
     public function rules(): array
     {
         $isSos = $this->boolean('tratamiento_sos');
-        $sedeId = app(SedeContext::class)->writeSedeId();
+        app(SedeContext::class)->writeSedeId();
         $rules = [
             'paciente_rut' => ['required', 'string', 'max:12', 'exists:pacientes,rut'],
             'tratamiento_sos' => ['sometimes', 'boolean'],
@@ -62,7 +62,7 @@ class StoreDispensationRequest extends FormRequest
             'autorizador_password' => ['nullable', 'string', 'max:256'],
             'transcripcion_manual' => ['sometimes', 'accepted'],
             'detalles' => ['required', 'array', 'min:1', 'max:30'],
-            'detalles.*.producto_id' => ['required', 'integer', 'distinct', Rule::exists('productos', 'producto_id')->where('sede_id', $sedeId)],
+            'detalles.*.producto_id' => ['required', 'integer', 'distinct', Rule::exists('productos', 'producto_id')->where('activo', true)],
             'detalles.*.cantidad' => ['required', 'numeric', 'decimal:0,2', 'gt:0'],
             'detalles.*.dosis' => ['nullable', 'string', 'max:100'],
             'detalles.*.frecuencia' => ['nullable', 'string', 'max:100'],
@@ -92,6 +92,16 @@ class StoreDispensationRequest extends FormRequest
                     $validator->errors()->add('persona_autorizada_id', 'Selecciona una persona autorizada existente o registra una nueva, no ambas.');
                 }
             },
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'paciente_rut.exists' => 'El paciente seleccionado ya no está disponible. Búscalo nuevamente.',
+            'receta_id.exists' => 'La receta seleccionada ya no existe. Selecciona una receta vigente.',
+            'persona_autorizada_id.exists' => 'La persona autorizada seleccionada ya no está disponible.',
+            'detalles.*.producto_id.exists' => 'El medicamento seleccionado no está activo en el catálogo compartido. Búscalo nuevamente.',
         ];
     }
 

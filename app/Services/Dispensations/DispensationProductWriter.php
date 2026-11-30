@@ -37,7 +37,6 @@ class DispensationProductWriter
     ): array {
         $sedeId = $this->sedeContext->writeSedeId();
         $product = DB::table('productos')->where('producto_id', $detail['producto_id'])
-            ->where('sede_id', $sedeId)
             ->where('activo', true)->lockForUpdate()->first();
         if (! $product) {
             throw ValidationException::withMessages(["detalles.{$index}.producto_id" => 'El producto no está disponible.']);
@@ -88,7 +87,7 @@ class DispensationProductWriter
             $locationIds,
             (float) $detail['cantidad'],
             $today,
-            'Stock insuficiente para la dispensación.',
+            'Sin stock FEFO suficiente en esta sede para completar la dispensación.',
             "detalles.{$index}.cantidad"
         );
         foreach ($allocations as $lot) {

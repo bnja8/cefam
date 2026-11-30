@@ -4,7 +4,6 @@ namespace App\Http\Requests\Inventory;
 
 use Illuminate\Validation\Rule;
 use Illuminate\Support\Facades\DB;
-use App\Services\Sedes\SedeContext;
 
 class UpdateCategoryRequest extends InventoryRequest
 {
@@ -20,7 +19,7 @@ class UpdateCategoryRequest extends InventoryRequest
                 'required',
                 'string',
                 'max:100',
-                Rule::unique('categorias_producto', 'nombre')->where('sede_id', app(SedeContext::class)->writeSedeId())->ignore($this->categoryId(), 'categoria_id'),
+                Rule::unique('categorias_producto', 'nombre')->ignore($this->categoryId(), 'categoria_id'),
             ],
             'descripcion_categoria' => ['nullable', 'string', 'max:255'],
         ];
@@ -34,7 +33,7 @@ class UpdateCategoryRequest extends InventoryRequest
         }
 
         abort_unless(
-            app(SedeContext::class)->scope(DB::table('categorias_producto'))->where('categoria_id', $this->categoryId())->exists(),
+            DB::table('categorias_producto')->where('categoria_id', $this->categoryId())->exists(),
             404
         );
 
@@ -53,7 +52,7 @@ class UpdateCategoryRequest extends InventoryRequest
         if (! is_string($publicId) || $publicId === '') {
             return null;
         }
-        $id = app(SedeContext::class)->scope(DB::table('categorias_producto'))->where('public_id', $publicId)->value('categoria_id');
+        $id = DB::table('categorias_producto')->where('public_id', $publicId)->value('categoria_id');
 
         return $id === null ? null : (int) $id;
     }

@@ -23,6 +23,7 @@ class ProductCatalogWriterService
         return DB::transaction(function () use ($data, $isControlled): int {
             $sedeId = $this->sedeContext->writeSedeId();
             $data = $this->data->normalizeProductData($data);
+            // Conserva la sede que dio de alta el producto para trazabilidad, aunque su ficha de catálogo se consulta desde cualquier sede.
             $productId = DB::table('productos')->insertGetId([
                 'sede_id' => $sedeId,
                 'public_id' => (string) Str::uuid(),
@@ -62,7 +63,7 @@ class ProductCatalogWriterService
     public function update(int $productId, array $data, bool $isControlled, bool $isActive): void
     {
         DB::transaction(function () use ($data, $productId, $isControlled, $isActive): void {
-            $product = $this->sedeContext->scope(DB::table('productos'), 'productos.sede_id')->where('producto_id', $productId)->lockForUpdate()->first();
+            $product = DB::table('productos')->where('producto_id', $productId)->lockForUpdate()->first();
             if (! $product) {
                 throw new ModelNotFoundException('No se encontró el producto solicitado.');
             }
@@ -84,7 +85,6 @@ class ProductCatalogWriterService
             $this->relations->syncProductPresentations($productId, $data['presentaciones']);
 
             $barcode = DB::table('productos_codigo_barra')
-                ->where('sede_id', $product->sede_id)
                 ->where('producto_id', $productId)
                 ->where('activo', true)
                 ->lockForUpdate()
@@ -98,7 +98,6 @@ class ProductCatalogWriterService
 
                 if ($newBarcode !== null && $newBarcode !== '') {
                     $existingBarcode = DB::table('productos_codigo_barra')
-                        ->where('sede_id', $product->sede_id)
                         ->where('codigo_barra', $newBarcode)
                         ->lockForUpdate()
                         ->first();

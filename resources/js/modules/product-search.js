@@ -75,7 +75,7 @@ const renderProducts = (input, products) => {
             const details = document.createElement('small');
             const availability = Number(product.stock_disponible) > 0
                 ? `Disponible en vitrina: ${formatStock(Number(product.stock_disponible))} unid.`
-                : 'Sin stock vigente disponible en vitrina.';
+                : 'Sin stock vigente en esta sede.';
             const locationDetails = Array.isArray(product.ubicaciones)
                 ? (product.ubicaciones.length
                     ? product.ubicaciones.map((location)  =>
@@ -130,7 +130,7 @@ const updateSelectedProduct = (select) => {
         availability.textContent = unit + (Number.isFinite(stock)
             ? (stock > 0
                 ? `Disponible en vitrina: ${formatStock(stock)} unid.`
-                : 'Sin stock vigente disponible en vitrina.')
+                : 'Sin stock vigente en esta sede.')
             : 'La disponibilidad se confirmará según FEFO al registrar la entrega.');
     }
 };
@@ -167,7 +167,7 @@ const chooseProduct = (input, product) => {
         const unit = product.unidad_base_codigo ? `Unidad base: ${product.unidad_base_codigo} · ` : '';
         availability.textContent = unit + (Number(product.stock_disponible) > 0
             ? `Disponible en vitrina: ${formatStock(Number(product.stock_disponible))} unid.`
-            : 'Sin stock vigente disponible en vitrina.');
+            : 'Sin stock vigente en esta sede.');
     }
     closeResults(input);
     select.dispatchEvent(new Event('change', { bubbles: true }));

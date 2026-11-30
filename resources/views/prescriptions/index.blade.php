@@ -118,9 +118,18 @@
     <section class="card" id="nueva-receta">
         <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-file-circle-plus text-primary"></i> Registrar receta y detalle</h2></div>
         <div class="card-body">
-            @if ($activePatientCount === 0 || $professionals->isEmpty())
-                <div class="notice notice-warning"><i class="fa-solid fa-circle-exclamation"></i><span>Para registrar una receta necesitas pacientes y profesionales de salud activos.</span></div>
-            @else
+            @if ($activeSedeName)
+                <div class="notice notice-info" role="status"><i class="fa-solid fa-hospital" aria-hidden="true"></i><span>Sede operativa: <strong>{{ $activeSedeName }}</strong>. El profesional emisor debe estar activo y asignado a esta sede.</span></div>
+            @endif
+            @if (! $hasActivePatients)
+                <div class="notice notice-warning" role="status"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><span>No hay pacientes activos en el padrón institucional compartido. Registra o activa un paciente antes de emitir una receta.</span></div>
+            @endif
+            @if (! $activeSedeName)
+                <div class="notice notice-warning" role="status"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><span>Selecciona una sede operativa para cargar los profesionales asignados y registrar la receta.</span></div>
+            @elseif ($professionals->isEmpty())
+                <div class="notice notice-warning" role="status"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><span>No hay profesionales activos asignados a {{ $activeSedeName }}. Revisa el personal disponible de esa sede.</span></div>
+            @endif
+            @if ($hasActivePatients && $activeSedeName && $professionals->isNotEmpty())
                 <form action="{{ $selectedPatientStoreUrl ?: route('recipes.create') }}" method="post" class="stack-form" data-prescription-form data-fallback-action="{{ route('recipes.create') }}" data-treatment-options-url="{{ route('treatments.patient-options') }}">
                     @csrf
                     @isset($consultationContext)

@@ -216,9 +216,11 @@ class DashboardController extends Controller
             );
         });
 
-        $expiring = $dashboardCanViewInventory ? $sedeContext->scope(DB::table('productos'), 'productos.sede_id')
+        $expiring = $dashboardCanViewInventory ? DB::table('productos')
             ->join('lotes', 'lotes.producto_id', '=', 'productos.producto_id')
             ->join('inventario', 'inventario.lote_id', '=', 'lotes.lote_id')
+            ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id')
+            ->when($sedeId !== null, fn ($query) => $query->where('ubicaciones.sede_id', $sedeId))
             ->where('productos.activo', true)
             ->where('lotes.estado', 'ACTIVO')
             ->where('inventario.cantidad', '>', 0)
@@ -237,9 +239,11 @@ class DashboardController extends Controller
                 ['productPublicId' => $product->public_id], $request
             );
         });
-        $expiringLotCount = $dashboardCanViewInventory ? (int) $sedeContext->scope(DB::table('productos'), 'productos.sede_id')
+        $expiringLotCount = $dashboardCanViewInventory ? (int) DB::table('productos')
             ->join('lotes', 'lotes.producto_id', '=', 'productos.producto_id')
             ->join('inventario', 'inventario.lote_id', '=', 'lotes.lote_id')
+            ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id')
+            ->when($sedeId !== null, fn ($query) => $query->where('ubicaciones.sede_id', $sedeId))
             ->where('lotes.estado', 'ACTIVO')
             ->where('inventario.cantidad', '>', 0)
             ->whereBetween('lotes.fecha_vencimiento', [$today, now()->addDays(30)->toDateString()])
@@ -271,9 +275,11 @@ class DashboardController extends Controller
             'dashboardCanViewAlerts' => $dashboardCanViewAlerts,
             'dashboardCanViewDispensations' => $dashboardCanViewDispensations,
             'dashboardScopeLabel' => $dashboardScopeLabel,
-            'stockCount' => $dashboardCanViewInventory ? (float) $sedeContext->scope(DB::table('productos'), 'productos.sede_id')
+            'stockCount' => $dashboardCanViewInventory ? (float) DB::table('productos')
                 ->join('lotes', 'lotes.producto_id', '=', 'productos.producto_id')
                 ->join('inventario', 'inventario.lote_id', '=', 'lotes.lote_id')
+                ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id')
+                ->when($sedeId !== null, fn ($query) => $query->where('ubicaciones.sede_id', $sedeId))
                 ->where('productos.activo', true)
                 ->where('lotes.estado', 'ACTIVO')
                 ->where('lotes.fecha_vencimiento', '>=', $today)
@@ -290,9 +296,11 @@ class DashboardController extends Controller
             'activityPeriodLabel' => $activityPeriod['label'],
             'lowStock' => $lowStock,
             'expiring' => $expiring,
-            'stockByCategory' => $dashboardCanViewInventory ? $sedeContext->scope(DB::table('productos'), 'productos.sede_id')
+            'stockByCategory' => $dashboardCanViewInventory ? DB::table('productos')
                 ->join('lotes', 'lotes.producto_id', '=', 'productos.producto_id')
                 ->join('inventario', 'inventario.lote_id', '=', 'lotes.lote_id')
+                ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id')
+                ->when($sedeId !== null, fn ($query) => $query->where('ubicaciones.sede_id', $sedeId))
                 ->join('categorias_producto', 'categorias_producto.categoria_id', '=', 'productos.categoria_id')
                 ->where('productos.activo', true)
                 ->where('lotes.estado', 'ACTIVO')

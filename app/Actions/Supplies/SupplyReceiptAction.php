@@ -57,7 +57,7 @@ class SupplyReceiptAction
             'revision_tecnica.transporte' => ['required', 'boolean'],
             'revision_tecnica.cadena_frio' => ['required', 'boolean'],
             'detalles' => ['required', 'array', 'min:1', 'max:100'],
-            'detalles.*.producto_id' => ['required', 'integer', Rule::exists('productos', 'producto_id')->where(fn ($query) => $query->where('activo', true)->where('sede_id', $sedeId))],
+            'detalles.*.producto_id' => ['required', 'integer', Rule::exists('productos', 'producto_id')->where('activo', true)],
             'detalles.*.ubicacion_id' => ['required', 'integer', Rule::exists('ubicaciones', 'ubicacion_id')->where('sede_id', $sedeId)],
             'detalles.*.numero_lote' => ['required', 'string', 'max:100'],
             'detalles.*.fecha_fabricacion' => ['nullable', 'bail', new FourDigitDate(), 'before_or_equal:today', 'before:detalles.*.fecha_vencimiento'],
@@ -304,7 +304,7 @@ class SupplyReceiptAction
                 }
                 $locationId = (int) $location->ubicacion_id;
                 $productIsActive = DB::table('productos')->where('producto_id', $detail['producto_id'])
-                    ->where('activo', true)->where('sede_id', $sedeId)->lockForUpdate()->first(['producto_id']);
+                    ->where('activo', true)->lockForUpdate()->first(['producto_id']);
                 if (! $productIsActive) {
                     throw ValidationException::withMessages([
                         'detalles' => 'No se puede recibir stock de un producto inactivo.',

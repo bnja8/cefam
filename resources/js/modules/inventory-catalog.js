@@ -45,14 +45,22 @@ export const initializeInventoryCatalog = () => {
         const nameCell = document.createElement('td');
         const link = document.createElement('a');
         link.className = 'text-link';
-        link.href = product.url;
+        // `url` es la API JSON; el catálogo debe navegar a la vista HTML firmada de existencias.
+        const stockUrl = typeof product.existencias_url === 'string' ? product.existencias_url : '';
+        link.href = stockUrl;
         const name = document.createElement('strong');
-        name.textContent = `${product.codigo} · ${product.nombre}`;
+        name.textContent = product.nombre;
         link.append(name);
         const description = document.createElement('small');
         description.className = 'table-subtitle';
-        description.textContent = `${product.cantidad_lotes} ${product.cantidad_lotes === 1 ? 'lote' : 'lotes'} · Unidad base: ${product.unidad_base || 'sin definir'} · Ver lotes y ubicaciones`;
+        description.textContent = `${product.cantidad_lotes} ${product.cantidad_lotes === 1 ? 'lote' : 'lotes'} · Stock en ${product.unidad_base || 'unidad sin definir'}`;
         nameCell.append(link, description);
+
+        const codeCell = document.createElement('td');
+        const code = document.createElement('span');
+        code.className = 'inventory-product-code';
+        code.textContent = product.codigo;
+        codeCell.append(code);
 
         const psychotropicCell = document.createElement('td');
         const psychotropicBadge = document.createElement('span');
@@ -100,10 +108,10 @@ export const initializeInventoryCatalog = () => {
         const actionCell = document.createElement('td');
         const lotsLink = document.createElement('a');
         lotsLink.className = 'btn btn-outline btn-small';
-        lotsLink.href = `${product.url}#lotes-producto`;
+        lotsLink.href = `${stockUrl}#lotes-producto`;
         lotsLink.textContent = 'Ver lotes';
         actionCell.append(lotsLink);
-        row.append(nameCell, psychotropicCell, totalCell, availableCell, expiredCell, blockedCell, upcomingLotCell, lotsCell, stateCell, actionCell);
+        row.append(nameCell, codeCell, psychotropicCell, totalCell, availableCell, expiredCell, blockedCell, upcomingLotCell, lotsCell, stateCell, actionCell);
         return row;
     };
     const loadInventoryPage = async (page = 1, addHistoryEntry = false) => {
@@ -133,7 +141,7 @@ export const initializeInventoryCatalog = () => {
             if (result.data.length === 0) {
                 const empty = document.createElement('tr');
                 const cell = document.createElement('td');
-                cell.colSpan = 10;
+                cell.colSpan = 11;
                 cell.className = 'empty-state';
                 cell.textContent = 'No se encontraron medicamentos o insumos.';
                 empty.append(cell);

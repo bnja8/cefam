@@ -103,7 +103,7 @@ class InventoryOperationController extends Controller
             ->values();
         $selectedProducts = $productIds->isEmpty()
             ? collect()
-            : app(SedeContext::class)->scope(DB::table('productos'), 'productos.sede_id')
+            : DB::table('productos')
                 ->leftJoin('unidades_medida as base_units', 'base_units.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
                 ->whereIn('productos.producto_id', $productIds)
                 ->get([
@@ -174,7 +174,6 @@ class InventoryOperationController extends Controller
                         ->join('productos as filtro_producto', 'filtro_producto.producto_id', '=', 'filtro_lote.producto_id')
                         ->whereColumn('filtro_ajuste.grupo_ajuste_id', 'solicitudes_ajuste_grupos.grupo_ajuste_id')
                         ->whereColumn('filtro_ajuste.sede_id', 'solicitudes_ajuste_grupos.sede_id')
-                        ->whereColumn('filtro_producto.sede_id', 'filtro_ajuste.sede_id')
                         ->when(! empty($filters['tipo']), fn ($productQuery) => $productQuery->where('filtro_producto.tipo_producto', $filters['tipo']))
                         ->when(isset($filters['categoria_id']), fn ($productQuery) => $productQuery->where('filtro_producto.categoria_id', $filters['categoria_id']))
                         ->when(isset($filters['controlado']), fn ($productQuery) => $productQuery->where('filtro_producto.es_controlado', $filters['controlado'] === 'si'));
@@ -247,7 +246,7 @@ class InventoryOperationController extends Controller
             'screen' => 'adjustments',
             'adjustmentRequests' => $requests,
             'adjustmentFilters' => $filters,
-            'adjustmentCategories' => app(SedeContext::class)->scope(DB::table('categorias_producto'))
+            'adjustmentCategories' => DB::table('categorias_producto')
                 ->orderBy('nombre')->get(['categoria_id', 'nombre']),
             'canAuthorizeAdjustments' => $user->hasPermission('inventory.adjust.resolve'),
             'isPharmacist' => $user->hasPermission('inventory.adjust.resolve'),
@@ -344,7 +343,7 @@ class InventoryOperationController extends Controller
         $canTransfer = $user->hasPermission('inventory.transfer');
         $selectedProduct = $productId === null
             ? null
-            : app(SedeContext::class)->scope(DB::table('productos'), 'productos.sede_id')
+            : DB::table('productos')
                 ->leftJoin('unidades_medida as base_units', 'base_units.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
                 ->where('productos.producto_id', $productId)
                 ->where('productos.activo', true)
@@ -516,7 +515,7 @@ class InventoryOperationController extends Controller
 
     private function productId(string $publicId): int
     {
-        $id = app(SedeContext::class)->scope(DB::table('productos'))->where('public_id', $publicId)->value('producto_id');
+        $id = DB::table('productos')->where('public_id', $publicId)->value('producto_id');
         abort_unless($id, 404);
 
         return (int) $id;

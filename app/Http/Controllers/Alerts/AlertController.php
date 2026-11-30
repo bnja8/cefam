@@ -277,7 +277,7 @@ class AlertController extends Controller
         abort_unless(in_array($alert->tipo_alerta, ['SIN_EXISTENCIAS', 'STOCK_CRITICO', 'STOCK_BAJO'], true), 422, 'La reposición solo aplica a alertas de stock.');
         abort_unless($alert->producto_id, 404, 'La alerta no tiene un producto asociado para gestionar la reposición.');
 
-        $product = app(SedeContext::class)->scope(DB::table('productos'))
+        $product = DB::table('productos')
             ->where('producto_id', $alert->producto_id)
             ->where('activo', true)
             ->first(['producto_id', 'nombre']);

@@ -53,7 +53,7 @@ class SaveProductRequest extends InventoryRequest
         if ($this->input('tipo_producto') === 'MEDICAMENTO') {
             $unitId = $this->input('contenido_envase_unidad_id');
         } elseif ($productId = $this->productId()) {
-            $unitId = app(SedeContext::class)->scope(DB::table('productos'))->where('producto_id', $productId)->value('unidad_base_inventario_id');
+            $unitId = DB::table('productos')->where('producto_id', $productId)->value('unidad_base_inventario_id');
         } else {
             $unitId = DB::table('unidades_medida')->where('codigo', 'unidad')->value('unidad_medida_id');
         }
@@ -67,22 +67,20 @@ class SaveProductRequest extends InventoryRequest
     public function rules(): array
     {
         $productId = $this->productId();
-        $sedeId = app(SedeContext::class)->writeSedeId();
-        $productCodeRule = Rule::unique('productos', 'numero_serie')->where('sede_id', $sedeId);
-        $barcodeRule = Rule::unique('productos_codigo_barra', 'codigo_barra')->where('sede_id', $sedeId);
+        app(SedeContext::class)->writeSedeId();
+        $productCodeRule = Rule::unique('productos', 'numero_serie');
+        $barcodeRule = Rule::unique('productos_codigo_barra', 'codigo_barra');
 
         if ($productId) {
             $productCodeRule->ignore($productId, 'producto_id');
             $barcodeValue = $this->input('codigo_barra');
             $barcodeId = is_string($barcodeValue) && $barcodeValue !== ''
                 ? DB::table('productos_codigo_barra')
-                    ->where('sede_id', $sedeId)
                     ->where('producto_id', $productId)
                     ->where('codigo_barra', $barcodeValue)
                     ->value('codigo_barra_id')
                 : null;
             $barcodeId ??= DB::table('productos_codigo_barra')
-                ->where('sede_id', $sedeId)
                 ->where('producto_id', $productId)
                 ->where('activo', true)
                 ->value('codigo_barra_id');
@@ -97,7 +95,7 @@ class SaveProductRequest extends InventoryRequest
             'presentaciones_comerciales_present' => ['sometimes', 'boolean'],
             'presentaciones_comerciales' => ['sometimes', 'array', 'max:20'],
             'presentaciones_comerciales.*' => ['required', 'string', 'max:150', 'distinct:ignore_case'],
-            'categoria_id' => ['required', 'integer', Rule::exists('categorias_producto', 'categoria_id')->where('sede_id', $sedeId)],
+            'categoria_id' => ['required', 'integer', Rule::exists('categorias_producto', 'categoria_id')],
             'descripcion' => ['nullable', 'string'],
             'codigo_barra' => ['nullable', 'string', 'max:100', $barcodeRule],
             'tipo_producto' => ['required', Rule::in(['MEDICAMENTO', 'INSUMO_CLINICO', 'DISPOSITIVO_MEDICO'])],
@@ -248,7 +246,7 @@ class SaveProductRequest extends InventoryRequest
             return null;
         }
 
-        $productId = app(SedeContext::class)->scope(DB::table('productos'), 'productos.sede_id')
+        $productId = DB::table('productos')
             ->where('public_id', $publicId)->value('producto_id');
 
         return $productId === null ? null : (int) $productId;

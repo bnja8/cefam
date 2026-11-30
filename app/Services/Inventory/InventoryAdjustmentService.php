@@ -49,7 +49,7 @@ class InventoryAdjustmentService
                 $lotBelongsToSede = DB::table('lotes')
                     ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
                     ->where('lotes.lote_id', $detail['lote_id'])
-                    ->where('productos.sede_id', $sedeId)
+                    ->where('productos.activo', true)
                     ->exists();
                 $locationBelongsToSede = DB::table('ubicaciones')
                     ->where('ubicacion_id', $detail['ubicacion_id'])
@@ -248,7 +248,6 @@ class InventoryAdjustmentService
         return DB::transaction(function () use ($data, $quantity, $userRut, $adjustmentRequestId, $requesterRut, $sedeId): int {
             $lot = DB::table('lotes')
                 ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
-                ->where('productos.sede_id', $sedeId)
                 ->where('lotes.lote_id', $data['lote_id'])
                 ->lockForUpdate()
                 ->first([

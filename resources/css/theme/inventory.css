@@ -18,9 +18,10 @@
 .inventory-pagination [aria-disabled="true"] { color: var(--muted, #64748b); cursor: not-allowed; opacity: .6; }
 .inventory-status { margin: 0; padding: 0 17px; }
 .inventory-status:empty { display: none; }
-.inventory-table { min-width: 1080px; }
+.inventory-table { min-width: 1240px; }
 .inventory-table td { padding: 13px 14px; }
 .inventory-table td:first-child strong { color: var(--text); }
+.inventory-product-code { color: var(--primary-dark); font-family: var(--font-family-institutional); font-size: 11px; font-weight: 650; white-space: nowrap; }
 .inventory-count-pill { display: inline-flex; padding: 4px 7px; border: 1px solid #dce7ed; border-radius: 3px; color: var(--primary-dark); background: #eef4f7; font-size: 11px; }
 
 .product-stock-page { display: grid; gap: 18px; }

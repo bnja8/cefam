@@ -319,7 +319,7 @@ class TreatmentController extends Controller
                 }
             }
             $productIds = array_values(array_unique(array_map('intval', array_column($medications, 'producto_id'))));
-            $products = $productIds === [] ? collect() : $sedeContext->scope(DB::table('productos'), 'productos.sede_id')
+            $products = $productIds === [] ? collect() : DB::table('productos')
                 ->whereIn('productos.producto_id', $productIds)
                 ->where('productos.activo', true)
                 ->where('productos.tipo_producto', 'MEDICAMENTO')

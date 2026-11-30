@@ -37,7 +37,7 @@ const resolveBarcode = async (target, barcode) /* Callback que procesa el paso a
             productSelect.dispatchEvent(new Event('change', { bubbles: true }));
             status.textContent = result.lote_fefo
                 ? `Producto seleccionado: ${result.nombre}.`
-                : `${result.nombre} seleccionado; no hay stock vigente disponible en vitrina.`;
+                : `${result.nombre} seleccionado; sin stock vigente en esta sede.`;
             document.dispatchEvent(new CustomEvent('barcode-scanner:product-selected', {
                 detail: { row: productSelect.closest('.detail-row'), select: productSelect },
             }));
@@ -97,7 +97,7 @@ const refreshFefoPreview = async (productSelect) => {
         if (summary) {
             renderFefoSummary(summary, allocations, requested, remaining);
         } else if (lots.length === 0) {
-            status.textContent = 'Sin stock vigente disponible en vitrina.';
+            status.textContent = 'Sin stock vigente disponible en esta sede.';
         } else if (requested <= 0) {
             status.textContent = availability;
         } else {
@@ -120,7 +120,7 @@ const renderFefoSummary = (summary, allocations, requested, remaining) => {
     summary.dataset.state = remaining > 0 ? 'warning' : 'success';
     if (allocations.length === 0) {
         summary.dataset.state = 'empty';
-        summary.textContent = 'Sin stock vigente disponible en vitrina.';
+        summary.textContent = 'Sin stock vigente disponible en esta sede.';
         return;
     }
 

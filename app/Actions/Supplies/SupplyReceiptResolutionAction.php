@@ -70,7 +70,6 @@ class SupplyReceiptResolutionAction
             $lot = DB::table('lotes')
                 ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
                 ->where('lotes.lote_id', $detail->lote_id)
-                ->where('productos.sede_id', $sedeId)
                 ->lockForUpdate()
                 ->first([
                     'lotes.lote_id',

@@ -47,7 +47,6 @@ class HealthProgramEnrollmentService
                 $activeProductIds = DB::table('productos')
                     ->whereIn('producto_id', collect($quotas)->pluck('producto_id'))
                     ->where('activo', true)
-                    ->where('sede_id', $sedeId)
                     ->lockForUpdate()
                     ->pluck('producto_id')
                     ->map(fn ($productId) => (string) $productId)

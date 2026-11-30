@@ -38,7 +38,6 @@ class ControlledLedgerMovementService
                 ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
                 ->where('lotes.lote_id', $data['lote_id'])
                 ->where('productos.producto_id', $data['producto_id'])
-                ->where('productos.sede_id', $sedeId)
                 ->where('productos.es_controlado', true)
                 ->where('productos.activo', true)
                 ->where('lotes.estado', 'ACTIVO')

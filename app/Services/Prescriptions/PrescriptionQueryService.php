@@ -18,14 +18,26 @@ class PrescriptionQueryService
         ?string $selectedProfessionalRut = null
     ): array
     {
+        $activeSedeId = $this->sedeContext->currentSedeId();
+
         return [
-            'activePatientCount' => DB::table('pacientes')->where('activo', true)->count(),
+            // Patient records are institution-wide; unlike professionals, they are not filtered by the operating site.
+            'hasActivePatients' => DB::table('pacientes')->where('activo', true)->exists(),
+            'activeSedeName' => $activeSedeId === null
+                ? null
+                : DB::table('sedes')->where('sede_id', $activeSedeId)->where('activa', true)->value('nombre'),
             'selectedPatient' => DB::table('pacientes')
                 ->where('rut', $selectedPatientRut ?? old('paciente_rut'))
                 ->where('activo', true)
                 ->first(['rut', 'public_id', PersonName::expression('pacientes', 'nombre_completo')]),
             'selectedProfessionalRut' => $selectedProfessionalRut,
-            'professionals' => $this->sedeContext->scope(DB::table('personal_salud'))
+            // Clinical forms must not fall back to the institution-wide staff list when no site is active.
+            'professionals' => DB::table('personal_salud')
+                ->when(
+                    $activeSedeId !== null,
+                    fn ($query) => $query->where('sede_id', $activeSedeId),
+                    fn ($query) => $query->whereRaw('1 = 0')
+                )
                 ->when($activeProfessionals, fn ($query) => $query->where('activo', true))
                 ->orderBy('apellidoPaterno')->orderBy('apellidoMaterno')->orderBy('nombre')
                 ->get(['rut', PersonName::expression('personal_salud', 'nombre_completo'), 'tipo_profesional']),
@@ -110,7 +122,7 @@ class PrescriptionQueryService
 
     public function searchProducts(string $term): Collection
     {
-        return $this->sedeContext->scope(DB::table('productos'), 'productos.sede_id')
+        return DB::table('productos')
             ->join('unidades_medida', 'unidades_medida.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
             ->where('productos.activo', true)
             ->where('productos.tipo_producto', 'MEDICAMENTO')

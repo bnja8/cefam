@@ -24,7 +24,7 @@ class SupplySearchAndDetailAction
             return response()->json([]);
         }
 
-        $products = app(SedeContext::class)->scope(DB::table('productos'), 'productos.sede_id')
+        $products = DB::table('productos')
             ->join('unidades_medida as base_units', 'base_units.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
             ->where('productos.activo', true)
             ->where('productos.nombre', 'like', '%'.$term.'%')
@@ -59,7 +59,7 @@ class SupplySearchAndDetailAction
             return response()->json([]);
         }
 
-        $products = app(SedeContext::class)->scope(DB::table('productos'), 'productos.sede_id')
+        $products = DB::table('productos')
             ->leftJoin('unidades_medida as base_units', 'base_units.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
             ->where('productos.activo', true)
             ->where('productos.nombre', 'like', '%'.$term.'%')

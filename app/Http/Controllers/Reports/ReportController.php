@@ -76,7 +76,8 @@ class ReportController extends Controller
         $kardexEntries = $screen === 'kardex'
             ? $queries->kardex($filters + $kardexFilters)->paginate(15)->withQueryString()
             : null;
-        $stockByCategory = $screen === 'stock' ? app(SedeContext::class)->scope(DB::table('categorias_producto'), 'categorias_producto.sede_id')
+        $activeSedeId = app(SedeContext::class)->currentSedeId();
+        $stockByCategory = $screen === 'stock' ? DB::table('categorias_producto')
             ->leftJoin('productos', function ($join) use ($stockFilters) {
                 $join->on('productos.categoria_id', '=', 'categorias_producto.categoria_id')
                     ->when(($stockFilters['estado_producto'] ?? 'activo') !== 'todos', fn ($query) => $query
@@ -89,7 +90,13 @@ class ReportController extends Controller
             })
             ->leftJoin('inventario', function ($join) {
                 $join->on('inventario.lote_id', '=', 'lotes.lote_id')
-                    ->where('inventario.cantidad', '>', 0);
+                    ->where('inventario.cantidad', '>', 0)
+                    ->whereExists(function ($query): void {
+                        $query->selectRaw('1')
+                            ->from('ubicaciones as report_locations')
+                            ->whereColumn('report_locations.ubicacion_id', 'inventario.ubicacion_id')
+                    ->when($activeSedeId !== null, fn ($siteQuery) => $siteQuery->where('report_locations.sede_id', $activeSedeId));
+                    });
             })
             ->when($stockFilters['buscar_categoria'] ?? null, fn ($query, string $search) => $query->where('categorias_producto.nombre', 'like', '%'.$search.'%'))
             ->select([

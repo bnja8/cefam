@@ -70,11 +70,12 @@
         <p class="muted inventory-status" data-inventory-status role="status" aria-live="polite"></p>
         <div class="table-responsive">
             <table class="data-table searchable-table inventory-table" data-inventory-api="{{ route('inventory.api.index') }}" data-inventory-page-url="{{ route('inventory.index') }}">
-                <thead><tr><th>PRODUCTO / CÓDIGO INTERNO</th><th>CONTROL PSICOTRÓPICO</th><th>STOCK REGISTRADO</th><th>DISPONIBLE</th><th>VENCIDO</th><th>BLOQUEADO</th><th>LOTE CON VENCIMIENTO MÁS PRÓXIMO</th><th>LOTES</th><th>ESTADO</th><th>ACCIÓN</th></tr></thead>
+                <thead><tr><th>PRODUCTO</th><th>CÓDIGO INTERNO</th><th>CONTROL PSICOTRÓPICO</th><th>STOCK REGISTRADO</th><th>DISPONIBLE</th><th>VENCIDO</th><th>BLOQUEADO</th><th>LOTE CON VENCIMIENTO MÁS PRÓXIMO</th><th>LOTES</th><th>ESTADO</th><th>ACCIÓN</th></tr></thead>
                 <tbody id="inventory-product-rows">
                 @forelse ($productStock as $item)
                     <tr>
-                        <td>@if (is_string($item->stock_url))<a class="text-link" href="{{ $item->stock_url }}">@endif<strong>{{ $item->codigo_producto }} · {{ $item->producto }}</strong>@if (is_string($item->stock_url))</a>@endif<small class="table-subtitle">{{ $item->cantidad_lotes }} {{ $item->cantidad_lotes === 1 ? 'lote' : 'lotes' }} · Stock contado en {{ $item->unidad_base_codigo ?? 'unidad sin definir' }} · Ver lotes y ubicaciones</small></td>
+                        <td>@if (is_string($item->stock_url))<a class="text-link" href="{{ $item->stock_url }}">@endif<strong>{{ $item->producto }}</strong>@if (is_string($item->stock_url))</a>@endif<small class="table-subtitle">{{ $item->cantidad_lotes }} {{ $item->cantidad_lotes === 1 ? 'lote' : 'lotes' }} · Stock en {{ $item->unidad_base_codigo ?? 'unidad sin definir' }}</small></td>
+                        <td><span class="inventory-product-code">{{ $item->codigo_producto }}</span></td>
                         <td><span class="badge {{ $item->tipo_control_legal === 'PSICOTROPICO' ? 'badge-warning' : 'badge-info' }}">{{ $item->tipo_control_legal === 'PSICOTROPICO' ? 'Sí' : 'No' }}</span></td>
                         <td>{{ \App\Support\Formatting\NumberFormat::format($item->cantidad_total) }}</td>
                         <td><strong>{{ \App\Support\Formatting\NumberFormat::format($item->cantidad_disponible) }}</strong></td>
@@ -93,7 +94,7 @@
                         <td>@if (is_string($item->stock_url))<a class="btn btn-outline btn-small" href="{{ $item->stock_url }}">Ver lotes</a>@else<span class="person-card-unavailable">Detalle no disponible</span>@endif</td>
                     </tr>
                 @empty
-                    <tr><td colspan="10" class="empty-state">Todavía no hay productos en el inventario. Registra una recepción para comenzar.</td></tr>
+                    <tr><td colspan="11" class="empty-state">Todavía no hay productos en el inventario. Registra una recepción para comenzar.</td></tr>
                 @endforelse
                 </tbody>
             </table>

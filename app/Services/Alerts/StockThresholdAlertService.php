@@ -85,7 +85,7 @@ class StockThresholdAlertService
 
     public function refreshProductLocation(int $productId, int $locationId): void
     {
-        $this->sedeContext->scopeProcess(DB::table('productos'))
+        DB::table('productos')
             ->where('producto_id', $productId)
             ->lockForUpdate()
             ->first(['producto_id']);
@@ -104,7 +104,7 @@ class StockThresholdAlertService
 
     private function syncCriticalStockAlert(object $snapshot): void
     {
-        $this->sedeContext->scopeProcess(DB::table('productos'))
+        DB::table('productos')
             ->where('producto_id', $snapshot->producto_id)
             ->lockForUpdate()
             ->first(['producto_id']);

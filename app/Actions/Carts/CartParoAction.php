@@ -68,7 +68,6 @@ class CartParoAction
             $lot = DB::table('inventario')
                 ->join('lotes', 'lotes.lote_id', '=', 'inventario.lote_id')
                 ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
-                ->where('productos.sede_id', $sedeId)
                 ->where('inventario.lote_id', $data['lote_id'])
                 ->where('inventario.ubicacion_id', $cart->ubicacion_id)
                 ->where('productos.es_controlado', false)

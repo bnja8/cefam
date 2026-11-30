@@ -63,6 +63,10 @@
                             <span>RUT <strong>{{ $professional->rut }}</strong></span>
                         </div>
                         <div class="person-card-meta-row">
+                            <i class="fa-solid fa-hospital" aria-hidden="true"></i>
+                            <span>Sede <strong>{{ $professional->sede_nombre ?? 'Sin sede asignada' }}</strong></span>
+                        </div>
+                        <div class="person-card-meta-row">
                             <i class="fa-solid fa-link" aria-hidden="true"></i>
                             <span>Cuenta de acceso <strong>{{ $professional->usuario_rut ? 'Vinculada' : 'Sin vincular' }}</strong></span>
                         </div>
@@ -106,6 +110,25 @@
                 <div class="form-group"><label for="nombre-personal">Nombre *</label><input class="form-control" id="nombre-personal" name="nombre" value="{{ old('nombre') }}" required maxlength="50"></div>
                 <div class="form-group"><label for="apellido-paterno-personal">Apellido paterno *</label><input class="form-control" id="apellido-paterno-personal" name="apellidoPaterno" value="{{ old('apellidoPaterno') }}" required maxlength="50"></div>
                 <div class="form-group"><label for="apellido-materno-personal">Apellido materno *</label><input class="form-control" id="apellido-materno-personal" name="apellidoMaterno" value="{{ old('apellidoMaterno') }}" required maxlength="50"></div>
+                @if ($canChooseSede)
+                    <div class="form-group">
+                        <label for="sede-personal-create">Sede de asignación *</label>
+                        <select class="form-control" id="sede-personal-create" name="sede_public_id" required>
+                            <option value="">Selecciona la sede donde trabajará</option>
+                            @foreach ($sites as $site)
+                                <option value="{{ $site->public_id }}" @selected(old('sede_public_id') === $site->public_id)>{{ $site->nombre }}</option>
+                            @endforeach
+                        </select>
+                        <small>El profesional quedará vinculado únicamente a la sede seleccionada.</small>
+                        @error('sede_public_id')<small class="field-error">{{ $message }}</small>@enderror
+                    </div>
+                @else
+                    <div class="form-group">
+                        <label for="sede-personal-create">Sede de asignación</label>
+                        <input class="form-control" id="sede-personal-create" value="{{ $sites->first()?->nombre ?? 'Sede activa' }}" readonly>
+                        <small>El profesional se registrará en la sede de tu sesión.</small>
+                    </div>
+                @endif
                 <div class="form-group">
                     <label for="tipo-profesional">Tipo de profesional *</label>
                     <select class="form-control" id="tipo-profesional" name="tipo_profesional" required>

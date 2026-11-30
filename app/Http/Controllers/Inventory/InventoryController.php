@@ -136,7 +136,11 @@ class InventoryController extends Controller
 
     public function apiFefoLots(string $productPublicId, InventoryStockService $inventory): JsonResponse
     {
-        $productId = $this->productId($productPublicId);
+        app(SedeContext::class)->writeSedeId();
+        $productId = DB::table('productos')->where('public_id', $productPublicId)
+            ->where('activo', true)
+            ->value('producto_id');
+        abort_unless($productId, 404);
         $data = $inventory->fefoLots($productId);
         abort_unless($data, 404);
 
@@ -182,8 +186,7 @@ class InventoryController extends Controller
 
     private function productId(string $publicId): int
     {
-        $id = app(SedeContext::class)->scope(DB::table('productos'))
-            ->where('public_id', $publicId)->value('producto_id');
+        $id = DB::table('productos')->where('public_id', $publicId)->value('producto_id');
         abort_unless($id, 404);
 
         return (int) $id;

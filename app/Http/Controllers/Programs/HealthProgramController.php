@@ -58,7 +58,7 @@ class HealthProgramController extends Controller
 
         if ($screen === 'enroll') {
             $programs = app(SedeContext::class)->scope(DB::table('programas_salud'))->where('activo', true)->orderBy('nombre')->get(['programa_id', 'nombre', 'activo']);
-            $products = app(SedeContext::class)->scope(DB::table('productos'))->where('activo', true)->orderBy('nombre')->get(['producto_id', 'nombre']);
+            $products = DB::table('productos')->where('activo', true)->orderBy('nombre')->get(['producto_id', 'nombre']);
             if ($request->expectsJson()) {
                 return response()->json([
                     'data' => [],
@@ -169,7 +169,7 @@ class HealthProgramController extends Controller
             'allPrograms' => $allPrograms,
             'activePatientCount' => 0,
             'selectedPatient' => null,
-            'products' => $screen === 'programs' ? app(SedeContext::class)->scope(DB::table('productos'))->where('activo', true)->orderBy('nombre')->get(['producto_id', 'nombre']) : collect(),
+            'products' => $screen === 'programs' ? DB::table('productos')->where('activo', true)->orderBy('nombre')->get(['producto_id', 'nombre']) : collect(),
         ]);
     }
 

@@ -12,11 +12,14 @@ class InventoryOperationOptionsService
 
     public function transferLotsForProduct(int $productId): Collection
     {
-        return $this->sedeContext->scope(DB::table('productos'), 'productos.sede_id')
+        $sedeId = $this->sedeContext->currentSedeId();
+        if ($sedeId === null) return collect();
+
+        return DB::table('productos')
             ->join('lotes', 'lotes.producto_id', '=', 'productos.producto_id')
             ->join('inventario', 'inventario.lote_id', '=', 'lotes.lote_id')
             ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id')
-            ->whereColumn('ubicaciones.sede_id', 'productos.sede_id')
+            ->where('ubicaciones.sede_id', $sedeId)
             ->leftJoin('unidades_medida as base_units', 'base_units.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
             ->where('productos.producto_id', $productId)
             ->where('productos.activo', true)
@@ -37,15 +40,16 @@ class InventoryOperationOptionsService
 
     public function adjustmentLotsForProduct(int $productId): Collection
     {
-        $lots = $this->sedeContext->scope(DB::table('productos'), 'productos.sede_id')
+        $sedeId = $this->sedeContext->currentSedeId();
+        if ($sedeId === null) return collect();
+
+        $lots = DB::table('productos')
             ->join('lotes', 'lotes.producto_id', '=', 'productos.producto_id')
             ->leftJoin('unidades_medida as base_units', 'base_units.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
             ->leftJoinSub(
                 DB::table('inventario')
                     ->join('ubicaciones as stock_locations', 'stock_locations.ubicacion_id', '=', 'inventario.ubicacion_id')
-                    ->join('lotes as stock_lots', 'stock_lots.lote_id', '=', 'inventario.lote_id')
-                    ->join('productos as stock_products', 'stock_products.producto_id', '=', 'stock_lots.producto_id')
-                    ->whereColumn('stock_locations.sede_id', 'stock_products.sede_id')
+                    ->where('stock_locations.sede_id', $sedeId)
                     ->select('inventario.lote_id')
                     ->selectRaw('SUM(inventario.cantidad) as existencia_total')
                     ->groupBy('inventario.lote_id'),
@@ -66,14 +70,12 @@ class InventoryOperationOptionsService
                 DB::raw('COALESCE(stock_lote.existencia_total, 0) as existencia_total'),
             ]);
 
-        $stocksByLot = $this->sedeContext->scope(DB::table('productos'), 'productos.sede_id')
-            ->join('lotes', 'lotes.producto_id', '=', 'productos.producto_id')
-            ->join('inventario', 'inventario.lote_id', '=', 'lotes.lote_id')
+        $stocksByLot = DB::table('inventario')
             ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id')
-            ->whereColumn('ubicaciones.sede_id', 'productos.sede_id')
-            ->whereIn('lotes.lote_id', $lots->pluck('lote_id'))
+            ->where('ubicaciones.sede_id', $sedeId)
+            ->whereIn('inventario.lote_id', $lots->pluck('lote_id'))
             ->get([
-                'lotes.lote_id',
+                'inventario.lote_id',
                 'inventario.ubicacion_id',
                 'inventario.cantidad',
                 'ubicaciones.nombre as ubicacion',

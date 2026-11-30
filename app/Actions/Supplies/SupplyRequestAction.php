@@ -34,7 +34,7 @@ class SupplyRequestAction
             'fecha_requerida' => ['nullable', 'date', 'after_or_equal:today'],
             'observaciones' => ['nullable', 'string', 'max:4000'],
             'detalles' => ['required', 'array', 'min:1', 'max:100'],
-            'detalles.*.producto_id' => ['required', 'integer', \Illuminate\Validation\Rule::exists('productos', 'producto_id')->where(fn ($query) => $query->where('activo', true)->where('sede_id', $sedeId))],
+            'detalles.*.producto_id' => ['required', 'integer', \Illuminate\Validation\Rule::exists('productos', 'producto_id')->where('activo', true)],
             'detalles.*.cantidad_solicitada' => ['required', 'numeric', 'decimal:0,2', 'gt:0'],
             'detalles.*.cantidad_objetivo' => ['nullable', 'numeric', 'decimal:0,2', 'gte:0'],
             'detalles.*.ubicacion_destino_id' => ['nullable', 'integer', Rule::exists('ubicaciones', 'ubicacion_id')->where('sede_id', $sedeId)],
@@ -51,7 +51,7 @@ class SupplyRequestAction
         $requestId = DB::transaction(function () use ($data, $audit, $notifications, $productIds, $sedeId) {
             foreach ($data['detalles'] as $detail) {
                 $activeProduct = DB::table('productos')->where('producto_id', $detail['producto_id'])
-                    ->where('activo', true)->where('sede_id', $sedeId)->lockForUpdate()->first(['producto_id']);
+                    ->where('activo', true)->lockForUpdate()->first(['producto_id']);
                 if (! $activeProduct) {
                     throw ValidationException::withMessages([
                         'detalles' => 'No se puede solicitar reposición de un producto inactivo.',

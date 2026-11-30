@@ -15,13 +15,13 @@ class InventoryStockDetailService
 
     public function productStock(int $productId): ?array
     {
-        $product = $this->sedeContext->scope(DB::table('productos'), 'productos.sede_id')
+        $sedeId = $this->sedeContext->currentSedeId();
+        $product = DB::table('productos')
             ->join('categorias_producto', 'categorias_producto.categoria_id', '=', 'productos.categoria_id')
             ->leftJoin('unidades_medida as base_units', 'base_units.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
             ->where('productos.producto_id', $productId)
             ->first([
                 'productos.producto_id',
-                'productos.sede_id',
                 'productos.public_id',
                 'productos.numero_serie as codigo_producto',
                 'productos.nombre',
@@ -34,21 +34,31 @@ class InventoryStockDetailService
         }
 
         $stockRows = DB::table('lotes')
-            ->leftJoin('inventario', function (JoinClause $join) use ($product): void {
+            ->leftJoin('inventario', function (JoinClause $join) use ($sedeId): void {
                 $join->on('inventario.lote_id', '=', 'lotes.lote_id')
-                    ->whereExists(function (Builder $query) use ($product): void {
+                    ->whereExists(function (Builder $query) use ($sedeId): void {
                         $query->selectRaw('1')
                             ->from('ubicaciones as inventory_site_locations')
                             ->whereColumn('inventory_site_locations.ubicacion_id', 'inventario.ubicacion_id')
-                            ->where('inventory_site_locations.sede_id', $product->sede_id);
+                            ->when($sedeId !== null, fn ($siteQuery) => $siteQuery->where('inventory_site_locations.sede_id', $sedeId), fn ($siteQuery) => $siteQuery->whereRaw('1 = 0'));
                     });
             })
-            ->leftJoin('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id')
+            ->leftJoin('ubicaciones', function (JoinClause $join) use ($sedeId): void {
+                $join->on('ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id')
+                    ->when($sedeId !== null, fn ($siteJoin) => $siteJoin->where('ubicaciones.sede_id', $sedeId), fn ($siteJoin) => $siteJoin->whereRaw('1 = 0'));
+            })
             ->leftJoin('vw_stock_producto_ubicacion as stock_view', function ($join) {
                 $join->on('stock_view.producto_id', '=', 'lotes.producto_id')
                     ->on('stock_view.ubicacion_id', '=', 'inventario.ubicacion_id');
             })
             ->where('lotes.producto_id', $productId)
+            ->whereExists(function (Builder $query) use ($sedeId): void {
+                $query->selectRaw('1')
+                    ->from('inventario as site_inventory')
+                    ->join('ubicaciones as site_locations', 'site_locations.ubicacion_id', '=', 'site_inventory.ubicacion_id')
+                    ->whereColumn('site_inventory.lote_id', 'lotes.lote_id')
+                    ->when($sedeId !== null, fn ($siteQuery) => $siteQuery->where('site_locations.sede_id', $sedeId), fn ($siteQuery) => $siteQuery->whereRaw('1 = 0'));
+            })
             ->orderByRaw('CASE WHEN lotes.fecha_vencimiento < ? THEN 1 ELSE 0 END', [today()->toDateString()])
             ->orderBy('lotes.fecha_vencimiento')
             ->orderBy('lotes.numero_lote')
@@ -74,18 +84,18 @@ class InventoryStockDetailService
             ->through(fn ($lot) => $this->serializeLotStock($lot, (bool) $product->activo));
 
         $stockTotals = DB::table('lotes')
-            ->leftJoin('inventario', function (JoinClause $join) use ($product): void {
+            ->leftJoin('inventario', function (JoinClause $join) use ($sedeId): void {
                 $join->on('inventario.lote_id', '=', 'lotes.lote_id')
-                    ->whereExists(function (Builder $query) use ($product): void {
+                    ->whereExists(function (Builder $query) use ($sedeId): void {
                         $query->selectRaw('1')
                             ->from('ubicaciones as inventory_site_locations')
                             ->whereColumn('inventory_site_locations.ubicacion_id', 'inventario.ubicacion_id')
-                            ->where('inventory_site_locations.sede_id', $product->sede_id);
+                            ->when($sedeId !== null, fn ($siteQuery) => $siteQuery->where('inventory_site_locations.sede_id', $sedeId), fn ($siteQuery) => $siteQuery->whereRaw('1 = 0'));
                     });
             })
             ->where('lotes.producto_id', $productId)
             ->selectRaw('COALESCE(SUM(inventario.cantidad), 0) as total_quantity')
-            ->selectRaw('COUNT(DISTINCT lotes.lote_id) as lot_count')
+            ->selectRaw('COUNT(DISTINCT CASE WHEN inventario.inventario_id IS NOT NULL THEN lotes.lote_id END) as lot_count')
             ->selectRaw(
                 "COALESCE(SUM(CASE WHEN ? = 1 AND lotes.estado = 'ACTIVO' AND lotes.fecha_vencimiento >= ? THEN inventario.cantidad ELSE 0 END), 0) as available_quantity",
                 [(bool) $product->activo, today()->toDateString()]
@@ -103,7 +113,7 @@ class InventoryStockDetailService
                 ->map(fn ($presentation) => (array) $presentation)
                 ->all(),
             'lots' => $stockRows,
-            'stockByLocation' => $this->stockByLocation($productId, (bool) $product->activo, (int) $product->sede_id),
+            'stockByLocation' => $sedeId === null ? collect() : $this->stockByLocation($productId, (bool) $product->activo, $sedeId),
             'totalQuantity' => (float) $stockTotals->total_quantity,
             'availableQuantity' => (float) $stockTotals->available_quantity,
             'lotCount' => (int) $stockTotals->lot_count,
@@ -114,24 +124,35 @@ class InventoryStockDetailService
 
     public function apiProductLots(int $productId): ?array
     {
-        $product = $this->sedeContext->scope(DB::table('productos'), 'productos.sede_id')
+        $sedeId = $this->sedeContext->currentSedeId();
+        $product = DB::table('productos')
             ->where('producto_id', $productId)
-            ->first(['producto_id', 'sede_id', 'public_id', 'numero_serie', 'nombre', 'activo']);
+            ->first(['producto_id', 'public_id', 'numero_serie', 'nombre', 'activo']);
         if (! $product) {
             return null;
         }
 
         $lots = DB::table('lotes')
-            ->leftJoin('inventario', function (JoinClause $join) use ($product): void {
+            ->leftJoin('inventario', function (JoinClause $join) use ($sedeId): void {
                 $join->on('inventario.lote_id', '=', 'lotes.lote_id')
-                    ->whereExists(function (Builder $query) use ($product): void {
+                    ->whereExists(function (Builder $query) use ($sedeId): void {
                         $query->selectRaw('1')
                             ->from('ubicaciones as inventory_site_locations')
                             ->whereColumn('inventory_site_locations.ubicacion_id', 'inventario.ubicacion_id')
-                            ->where('inventory_site_locations.sede_id', $product->sede_id);
+                            ->when($sedeId !== null, fn ($siteQuery) => $siteQuery->where('inventory_site_locations.sede_id', $sedeId), fn ($siteQuery) => $siteQuery->whereRaw('1 = 0'));
                     });
             })
-            ->leftJoin('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id')
+            ->whereExists(function (Builder $query) use ($sedeId): void {
+                $query->selectRaw('1')
+                    ->from('inventario as site_inventory')
+                    ->join('ubicaciones as site_locations', 'site_locations.ubicacion_id', '=', 'site_inventory.ubicacion_id')
+                    ->whereColumn('site_inventory.lote_id', 'lotes.lote_id')
+                    ->when($sedeId !== null, fn ($siteQuery) => $siteQuery->where('site_locations.sede_id', $sedeId), fn ($siteQuery) => $siteQuery->whereRaw('1 = 0'));
+            })
+            ->leftJoin('ubicaciones', function (JoinClause $join) use ($sedeId): void {
+                $join->on('ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id')
+                    ->when($sedeId !== null, fn ($siteJoin) => $siteJoin->where('ubicaciones.sede_id', $sedeId), fn ($siteJoin) => $siteJoin->whereRaw('1 = 0'));
+            })
             ->leftJoin('vw_stock_producto_ubicacion as stock_view', function ($join) {
                 $join->on('stock_view.producto_id', '=', 'lotes.producto_id')
                     ->on('stock_view.ubicacion_id', '=', 'inventario.ubicacion_id');
@@ -183,8 +204,15 @@ class InventoryStockDetailService
 
     public function fefoLots(int $productId): ?array
     {
-        $product = $this->sedeContext->scope(DB::table('productos'))->where('producto_id', $productId)
-            ->where('activo', true)            ->first(['producto_id', 'sede_id', 'public_id', 'nombre']);
+        $sedeId = $this->sedeContext->currentSedeId();
+        if ($sedeId === null) {
+            return null;
+        }
+
+        // El producto pertenece al catálogo compartido; las existencias se limitan a las ubicaciones de la sede activa.
+        $product = DB::table('productos')->where('producto_id', $productId)
+            ->where('activo', true)
+            ->first(['producto_id', 'public_id', 'nombre']);
         if (! $product) {
             return null;
         }
@@ -193,7 +221,7 @@ class InventoryStockDetailService
             ->join('lotes', 'lotes.lote_id', '=', 'inventario.lote_id')
             ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id')
             ->where('lotes.producto_id', $productId)
-            ->where('ubicaciones.sede_id', $product->sede_id)
+            ->where('ubicaciones.sede_id', $sedeId)
             ->where('lotes.estado', 'ACTIVO')
             ->where('ubicaciones.tipo', 'VITRINA')
             ->where('inventario.cantidad', '>', 0)

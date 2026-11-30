@@ -139,7 +139,6 @@ class DispensationIndexAction
                                 ->from('entrega_detalle')
                                 ->join('productos', 'productos.producto_id', '=', 'entrega_detalle.producto_id')
                                 ->whereColumn('entrega_detalle.entrega_id', 'entregas.entrega_id')
-                                ->whereColumn('productos.sede_id', 'entregas.sede_id')
                                 ->where('productos.nombre', 'like', $term);
                         });
                 });
@@ -194,7 +193,6 @@ class DispensationIndexAction
                 ->on('stock_vitrina.producto_id', '=', 'productos.producto_id'))
             ->leftJoin('unidades_medida as base_units', 'base_units.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
             ->where('productos.activo', true);
-        app(SedeContext::class)->scope($query, 'productos.sede_id');
 
         return $query
             ->select([

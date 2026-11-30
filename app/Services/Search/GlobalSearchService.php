@@ -38,7 +38,7 @@ class GlobalSearchService
                 'public_id' => $patient->public_id,
             ]);
 
-        $products = $this->sedeContext->scope(Producto::query(), 'productos.sede_id')
+        $products = Producto::query()
             ->active()
             ->where( fn ($query) => $query
                 ->where('numero_serie', 'like', $like)
@@ -56,10 +56,11 @@ class GlobalSearchService
                 'identifier' => $product->numero_serie,
             ]);
 
-        $lots = $this->sedeContext->scope(DB::table('productos'), 'productos.sede_id')
+        $lots = DB::table('productos')
             ->join('lotes', 'lotes.producto_id', '=', 'productos.producto_id')
             ->join('inventario', 'inventario.lote_id', '=', 'lotes.lote_id')
             ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id')
+            ->where('ubicaciones.sede_id', $this->sedeContext->currentSedeId())
             ->where('productos.activo', true)
             ->where( fn ($query) => $query
                 ->where('lotes.numero_lote', 'like', $like)

@@ -8,7 +8,6 @@ use App\Models\Usuario;
 use App\Services\Audit\AuditLogger;
 use App\Services\Inventory\Catalog\ProductCatalogService;
 use App\Services\Records\RecordAccessService;
-use App\Services\Sedes\SedeContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -56,7 +55,7 @@ class ProductController extends Controller
             'screen' => 'catalog',
             'catalogProducts' => $products,
             'filters' => $filters,
-            'categories' => app(SedeContext::class)->scope(DB::table('categorias_producto'))
+            'categories' => DB::table('categorias_producto')
                 ->orderBy('nombre')->get(['categoria_id', 'nombre']),
             'canViewCatalog' => $user instanceof Usuario && $user->hasPermission('inventory.products.view'),
             'canManageCatalog' => $user instanceof Usuario && $user->hasPermission('inventory.products.manage'),
@@ -70,7 +69,7 @@ class ProductController extends Controller
         $this->authorizePermission('inventory.products.manage', $audit, 'productos');
         $user = Auth::user();
         $options = [
-            'categorias' => app(SedeContext::class)->scope(DB::table('categorias_producto'))->orderBy('nombre')->get(['categoria_id', 'nombre']),
+            'categorias' => DB::table('categorias_producto')->orderBy('nombre')->get(['categoria_id', 'nombre']),
             'presentaciones' => [],
             'commercialPresentations' => [],
             ...$catalog->formOptions(),
@@ -162,7 +161,7 @@ class ProductController extends Controller
 
     private function productId(string $publicId): int
     {
-        $id = app(SedeContext::class)->scope(DB::table('productos'), 'productos.sede_id')
+        $id = DB::table('productos')
             ->where('public_id', $publicId)->value('producto_id');
         abort_unless($id, 404);
 

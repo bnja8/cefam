@@ -40,7 +40,7 @@ class InventoryReceiptService
         $sedeId = $this->sedeContext->writeSedeId();
         DB::transaction(function () use ($data, $manufacturingDate, $receiptDate, $rejectedQuantity, $userRut, $sedeId): void {
             $productIsActive = DB::table('productos')->where('producto_id', $data['producto_id'])
-                ->where('activo', true)->where('sede_id', $sedeId)->lockForUpdate()->first(['producto_id']);
+                ->where('activo', true)->lockForUpdate()->first(['producto_id']);
             if (! $productIsActive) {
                 throw ValidationException::withMessages(['producto_id' => 'No se puede recibir stock de un producto inactivo.']);
             }
