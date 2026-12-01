@@ -261,6 +261,7 @@ class SedeController extends Controller
                     ])->all()
                 );
             }
+            $this->createPharmacyRoles($sedeId);
             DB::table('usuarios')->insert([
                 'rut' => $data['rut'],
                 'public_id' => (string) Str::uuid(),
@@ -288,6 +289,41 @@ class SedeController extends Controller
         });
 
         return redirect()->route('sedes.index')->with('status', 'Sede y cuenta Administrador de sede creadas correctamente.');
+    }
+
+    private function createPharmacyRoles(int $sedeId): void
+    {
+        foreach ([
+            [
+                'nombre' => 'Químico Farmacéutico',
+                'descripcion' => 'Supervisa tratamientos farmacológicos e inventario',
+            ],
+            [
+                'nombre' => 'Técnico Farmacéutico',
+                'descripcion' => 'Operación de farmacia e inventario',
+            ],
+        ] as $role) {
+            $roleId = DB::table('roles')->insertGetId([
+                'public_id' => (string) Str::uuid(),
+                'sede_id' => $sedeId,
+                'nombre' => $role['nombre'],
+                'descripcion' => $role['descripcion'],
+                'slug' => Str::slug($role['nombre']).'-sede-'.$sedeId,
+                'permissions_initialized' => true,
+                'activo' => true,
+            ]);
+            $permissionIds = DB::table('permissions')
+                ->whereIn('slug', PermissionCatalog::defaultsForRole($role['nombre']))
+                ->pluck('permission_id');
+            if ($permissionIds->isNotEmpty()) {
+                DB::table('permission_role')->insert(
+                    $permissionIds->map(static fn (int $permissionId): array => [
+                        'rol_id' => $roleId,
+                        'permission_id' => $permissionId,
+                    ])->all()
+                );
+            }
+        }
     }
 
     public function setActive(Request $request, AuditLogger $audit): RedirectResponse

@@ -3,11 +3,12 @@ const prepareDeliveryOrderPrint = (printDocument) => {
     const pageStyle = printDocument?.querySelector('[data-delivery-order-page-size]');
     if (!receipt || !pageStyle) return;
 
-    // Ajusta la altura al contenido de la tabla para que el PDF use 150 mm de ancho y no agregue una hoja A4 vacía.
-    const widthMm = Number(receipt.dataset.pageWidthMm) || 150;
+    // Ajusta el alto del comprobante al contenido; con 210 mm de ancho el diseño coincide con la referencia horizontal.
+    const widthMm = Number(receipt.dataset.pageWidthMm) || 210;
     const receiptHeightMm = receipt.getBoundingClientRect().height * 25.4 / 96;
-    const pageHeightMm = Math.max(80, Math.ceil(receiptHeightMm + 3));
-    pageStyle.textContent = `@page delivery-order { size: ${widthMm}mm ${pageHeightMm}mm; margin: 0; }`;
+    const pageHeightMm = Math.max(154, Math.ceil(receiptHeightMm + 5));
+    // Algunas vistas móviles ignoran el nombre de la página; ambas reglas conservan el tamaño calculado.
+    pageStyle.textContent = `@page delivery-order { size: ${widthMm}mm ${pageHeightMm}mm; margin: 0; } @page { size: ${widthMm}mm ${pageHeightMm}mm; margin: 0; }`;
 };
 
 export const initializeDeliveryOrderPrint = () => {

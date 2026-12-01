@@ -1,0 +1,205 @@
+@page report-document {
+    size: A4 landscape;
+    margin: 10mm;
+}
+
+@media print {
+    /* El mínimo de 320 px pertenece a la pantalla; en papel estrecharía el área imprimible móvil. */
+    html {
+        min-width: 0 !important;
+        scroll-behavior: auto;
+    }
+
+    body.print-intake-document .intake-print-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    body.print-intake-document .intake-print-vitals {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    body.print-intake-document .intake-print-event > header {
+        align-items: baseline;
+        flex-direction: row;
+    }
+
+    body.print-intake-document .intake-print-event > header span {
+        text-align: right;
+    }
+
+    body.print-intake-document .prescription-print-folio {
+        grid-column: auto;
+        padding: 2mm 0 2mm 4mm;
+        border-top: 0;
+        border-left: .5mm solid #b5d1d6;
+    }
+
+    body.print-prescription .prescription-print-sheet,
+    body.print-unidosis .prescription-print-sheet,
+    body.print-intake-document .intake-print-sheet {
+        box-sizing: border-box;
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+    }
+
+    body.print-prescription .prescription-print-table th,
+    body.print-unidosis .prescription-print-table th,
+    body.print-intake-document .prescription-print-header,
+    body.print-delivery-order .delivery-order-print-header {
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+    }
+
+    body.print-report {
+        page: report-document;
+        min-width: 0;
+        color: #233746;
+        background: #fff;
+        font-family: Arial, sans-serif;
+        font-size: 8pt;
+    }
+
+    body.print-report .skip-link,
+    body.print-report .sidebar,
+    body.print-report .topbar,
+    body.print-report .sidebar-backdrop,
+    body.print-report .flash,
+    body.print-report .notification-toast,
+    body.print-report .module-breadcrumb,
+    body.print-report .header-actions,
+    body.print-report .report-filters,
+    body.print-report .report-delivery-filters,
+    body.print-report .report-movement-filters,
+    body.print-report .filters-form,
+    body.print-report .record-pagination,
+    body.print-report dialog,
+    body.print-report .notice {
+        display: none !important;
+    }
+
+    body.print-report .app-container,
+    body.print-report .main-content {
+        display: block;
+        width: auto;
+        min-width: 0;
+        min-height: 0;
+        margin: 0;
+        padding: 0;
+    }
+
+    body.print-report .content-body {
+        width: auto;
+        max-width: none;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: #fff;
+        box-shadow: none;
+    }
+
+    body.print-report .page-header {
+        display: block;
+        margin: 0 0 6mm;
+        break-after: avoid-page;
+    }
+
+    body.print-report .page-title h1 {
+        color: #233746;
+        font-size: 16pt;
+    }
+
+    body.print-report .page-title p {
+        color: #536579;
+        font-size: 8pt;
+    }
+
+    body.print-report .card,
+    body.print-report .report-table {
+        width: 100%;
+        margin: 0 0 5mm;
+        overflow: visible;
+        border: 0;
+        border-radius: 0;
+        box-shadow: none;
+        break-inside: auto;
+    }
+
+    body.print-report .card-header {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 4mm;
+        padding: 0 0 2mm;
+        border-bottom: .3mm solid #cbd9df;
+        background: #fff;
+        break-after: avoid-page;
+    }
+
+    body.print-report .card-title {
+        color: #233746;
+        font-size: 10pt;
+    }
+
+    body.print-report .table-responsive {
+        width: 100%;
+        overflow: visible !important;
+    }
+
+    body.print-report .data-table {
+        display: table !important;
+        width: 100%;
+        min-width: 0 !important;
+        table-layout: fixed;
+        border-collapse: collapse;
+        color: #233746;
+        font-size: 7pt;
+        line-height: 1.3;
+    }
+
+    body.print-report .data-table thead {
+        display: table-header-group;
+    }
+
+    body.print-report .data-table tbody {
+        display: table-row-group;
+    }
+
+    body.print-report .data-table tr {
+        display: table-row !important;
+        break-inside: avoid-page;
+        page-break-inside: avoid;
+    }
+
+    body.print-report .data-table th,
+    body.print-report .data-table td {
+        display: table-cell !important;
+        width: auto;
+        padding: 2mm 1.5mm;
+        border-bottom: .25mm solid #d8e2e8;
+        color: #233746;
+        font-size: 7pt;
+        line-height: 1.3;
+        text-align: left;
+        vertical-align: top;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        word-break: normal;
+    }
+
+    body.print-report .data-table th {
+        background: #eef3f4;
+        color: #405b68;
+        font-weight: 700;
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+    }
+
+    body.print-report .badge {
+        border: .2mm solid #9aadb6;
+        color: #233746;
+        background: #fff;
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+    }
+}

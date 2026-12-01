@@ -1,5 +1,9 @@
 @extends('layouts.app')
 @section('content')
+    <style>
+        /* Los informes usan hoja horizontal para que sus columnas no dependan del ancho del teléfono. */
+        @page { size: A4 landscape; margin: 10mm; }
+    </style>
     <x-page-header :title="$title" :description="$description">
         <x-slot:actions>
             @if ($screen === 'deliveries' && $canExport)

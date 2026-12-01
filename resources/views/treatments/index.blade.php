@@ -47,7 +47,7 @@
                             <td><span class="badge {{ $treatment->estado === 'ACTIVO' ? 'badge-success' : 'badge-info' }}">{{ $treatment->estado }}</span></td>
                             <td>{{ $treatment->medicamentos_count }}</td>
                             <td>{{ $treatment->responsable ?: 'No informado' }}</td>
-                            <td><a class="btn btn-outline btn-small" href="{{ $treatment->edit_url }}">Ver / editar</a></td>
+                            <td><a class="btn btn-outline btn-small" href="{{ $treatment->show_url }}">Ver</a></td>
                         </tr>
                     @empty
                         <tr><td colspan="8" class="empty-state">No hay planes de tratamiento para mostrar.</td></tr>

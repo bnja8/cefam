@@ -4,6 +4,10 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>@yield('title', 'Documento clínico') | CESFAM</title>
+    <style>
+        /* El ingreso clínico mantiene el mismo margen A4 al imprimir desde cualquier ancho de pantalla. */
+        @page { size: A4 portrait; margin: 12mm; }
+    </style>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     @unless (app()->environment('testing'))
         @vite(['resources/css/app.css', 'resources/js/app.js'])

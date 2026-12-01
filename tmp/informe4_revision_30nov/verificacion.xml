@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+  <testsuite name="Tests\Feature\FarmaciaFlowsTest" file="C:\Users\Benjamin\Desktop\cefam\tests\Feature\FarmaciaFlowsTest.php" tests="8" assertions="12" errors="4" failures="2" skipped="0" time="1.698179">
+    <testcase name="test_delivery_csv_export_applies_search_and_date_filters" file="C:\Users\Benjamin\Desktop\cefam\tests\Feature\FarmaciaFlowsTest.php" line="5902" class="Tests\Feature\FarmaciaFlowsTest" classname="Tests.Feature.FarmaciaFlowsTest" assertions="5" time="1.281648"/>
+    <testcase name="test_low_stock_automatically_creates_one_replenishment_request_for_the_deficit" file="C:\Users\Benjamin\Desktop\cefam\tests\Feature\FarmaciaFlowsTest.php" line="6097" class="Tests\Feature\FarmaciaFlowsTest" classname="Tests.Feature.FarmaciaFlowsTest" assertions="4" time="0.063590"/>
+    <testcase name="test_controlled_medicine_dispensing_requires_qf_identity_and_password_and_tracks_both_users" file="C:\Users\Benjamin\Desktop\cefam\tests\Feature\FarmaciaFlowsTest.php" line="6388" class="Tests\Feature\FarmaciaFlowsTest" classname="Tests.Feature.FarmaciaFlowsTest" assertions="0" time="0.063718">
+      <error type="Illuminate\Routing\Exceptions\UrlGenerationException">Tests\Feature\FarmaciaFlowsTest::test_controlled_medicine_dispensing_requires_qf_identity_and_password_and_tracks_both_users&#13;
+Illuminate\Routing\Exceptions\UrlGenerationException: Missing required parameter for [Route: dispensations.store] [URI: dispensaciones/paciente/{patientPublicId}] [Missing parameter: patientPublicId].
+&#13;
+C:\Users\Benjamin\Desktop\cefam\vendor\laravel\framework\src\Illuminate\Routing\Exceptions\UrlGenerationException.php:35
+C:\Users\Benjamin\Desktop\cefam\vendor\laravel\framework\src\Illuminate\Routing\RouteUrlGenerator.php:96
+C:\Users\Benjamin\Desktop\cefam\vendor\laravel\framework\src\Illuminate\Routing\UrlGenerator.php:569
+C:\Users\Benjamin\Desktop\cefam\vendor\laravel\framework\src\Illuminate\Routing\UrlGenerator.php:546
+C:\Users\Benjamin\Desktop\cefam\vendor\laravel\framework\src\Illuminate\Foundation\helpers.php:870
+C:\Users\Benjamin\Desktop\cefam\tests\Feature\FarmaciaFlowsTest.php:6413</error>
+    </testcase>
+    <testcase name="test_unidosis_preparation_allocates_fefo_stock_and_generates_labels" file="C:\Users\Benjamin\Desktop\cefam\tests\Feature\FarmaciaFlowsTest.php" line="6775" class="Tests\Feature\FarmaciaFlowsTest" classname="Tests.Feature.FarmaciaFlowsTest" assertions="2" time="0.068513">
+      <failure type="PHPUnit\Framework\ExpectationFailedException">Tests\Feature\FarmaciaFlowsTest::test_unidosis_preparation_allocates_fefo_stock_and_generates_labels&#13;
+Failed asserting that two strings are equal.&#13;
+&#13;
+The following errors occurred during the last request:
+
+validation.required_if&#13;
+
+--- Expected
++++ Actual
+@@ @@
+-'http://localhost/tratamientos'
++'http://localhost'
+&#13;
+C:\Users\Benjamin\Desktop\cefam\vendor\laravel\framework\src\Illuminate\Testing\TestResponseAssert.php:46
+C:\Users\Benjamin\Desktop\cefam\vendor\laravel\framework\src\Illuminate\Testing\TestResponse.php:440
+C:\Users\Benjamin\Desktop\cefam\vendor\laravel\framework\src\Illuminate\Testing\TestResponse.php:214
+C:\Users\Benjamin\Desktop\cefam\tests\Feature\FarmaciaFlowsTest.php:6794</failure>
+    </testcase>
+    <testcase name="test_dispensing_consumes_stock_by_expiry_order_and_writes_audit" file="C:\Users\Benjamin\Desktop\cefam\tests\Feature\FarmaciaFlowsTest.php" line="6933" class="Tests\Feature\FarmaciaFlowsTest" classname="Tests.Feature.FarmaciaFlowsTest" assertions="1" time="0.064892">
+      <failure type="PHPUnit\Framework\ExpectationFailedException">Tests\Feature\FarmaciaFlowsTest::test_dispensing_consumes_stock_by_expiry_order_and_writes_audit&#13;
+Expected response status code [200] but received 403.
+Failed asserting that 403 is identical to 200.
+&#13;
+C:\Users\Benjamin\Desktop\cefam\vendor\laravel\framework\src\Illuminate\Testing\TestResponseAssert.php:46
+C:\Users\Benjamin\Desktop\cefam\vendor\laravel\framework\src\Illuminate\Testing\TestResponse.php:183
+C:\Users\Benjamin\Desktop\cefam\vendor\laravel\framework\src\Illuminate\Testing\Concerns\AssertsStatusCodes.php:16
+C:\Users\Benjamin\Desktop\cefam\tests\Feature\FarmaciaFlowsTest.php:6957</failure>
+    </testcase>
+    <testcase name="test_expired_prescriptions_are_hidden_and_cannot_be_dispensed" file="C:\Users\Benjamin\Desktop\cefam\tests\Feature\FarmaciaFlowsTest.php" line="7511" class="Tests\Feature\FarmaciaFlowsTest" classname="Tests.Feature.FarmaciaFlowsTest" assertions="0" time="0.055034">
+      <error type="Illuminate\Routing\Exceptions\UrlGenerationException">Tests\Feature\FarmaciaFlowsTest::test_expired_prescriptions_are_hidden_and_cannot_be_dispensed&#13;
+Illuminate\Routing\Exceptions\UrlGenerationException: Missing required parameter for [Route: dispensations.patient-options] [URI: api/pacientes/{patientPublicId}/dispensacion-opciones] [Missing parameter: patientPublicId].
+&#13;
+C:\Users\Benjamin\Desktop\cefam\vendor\laravel\framework\src\Illuminate\Routing\Exceptions\UrlGenerationException.php:35
+C:\Users\Benjamin\Desktop\cefam\vendor\laravel\framework\src\Illuminate\Routing\RouteUrlGenerator.php:96
+C:\Users\Benjamin\Desktop\cefam\vendor\laravel\framework\src\Illuminate\Routing\UrlGenerator.php:569
+C:\Users\Benjamin\Desktop\cefam\vendor\laravel\framework\src\Illuminate\Routing\UrlGenerator.php:546
+C:\Users\Benjamin\Desktop\cefam\vendor\laravel\framework\src\Illuminate\Foundation\helpers.php:870
+C:\Users\Benjamin\Desktop\cefam\tests\Feature\FarmaciaFlowsTest.php:7521</error>
+    </testcase>
+    <testcase name="test_dispensing_shortage_rolls_back_stock_and_delivery_records" file="C:\Users\Benjamin\Desktop\cefam\tests\Feature\FarmaciaFlowsTest.php" line="7536" class="Tests\Feature\FarmaciaFlowsTest" classname="Tests.Feature.FarmaciaFlowsTest" assertions="0" time="0.048987">
+      <error type="Illuminate\Routing\Exceptions\UrlGenerationException">Tests\Feature\FarmaciaFlowsTest::test_dispensing_shortage_rolls_back_stock_and_delivery_records&#13;
+Illuminate\Routing\Exceptions\UrlGenerationException: Missing required parameter for [Route: dispensations.store] [URI: dispensaciones/paciente/{patientPublicId}] [Missing parameter: patientPublicId].
+&#13;
+C:\Users\Benjamin\Desktop\cefam\vendor\laravel\framework\src\Illuminate\Routing\Exceptions\UrlGenerationException.php:35
+C:\Users\Benjamin\Desktop\cefam\vendor\laravel\framework\src\Illuminate\Routing\RouteUrlGenerator.php:96
+C:\Users\Benjamin\Desktop\cefam\vendor\laravel\framework\src\Illuminate\Routing\UrlGenerator.php:569
+C:\Users\Benjamin\Desktop\cefam\vendor\laravel\framework\src\Illuminate\Routing\UrlGenerator.php:546
+C:\Users\Benjamin\Desktop\cefam\vendor\laravel\framework\src\Illuminate\Foundation\helpers.php:870
+C:\Users\Benjamin\Desktop\cefam\tests\Feature\FarmaciaFlowsTest.php:7548</error>
+    </testcase>
+    <testcase name="test_dispensing_is_blocked_when_the_patient_has_no_quota_left" file="C:\Users\Benjamin\Desktop\cefam\tests\Feature\FarmaciaFlowsTest.php" line="7663" class="Tests\Feature\FarmaciaFlowsTest" classname="Tests.Feature.FarmaciaFlowsTest" assertions="0" time="0.051797">
+      <error type="Illuminate\Routing\Exceptions\UrlGenerationException">Tests\Feature\FarmaciaFlowsTest::test_dispensing_is_blocked_when_the_patient_has_no_quota_left&#13;
+Illuminate\Routing\Exceptions\UrlGenerationException: Missing required parameter for [Route: dispensations.store] [URI: dispensaciones/paciente/{patientPublicId}] [Missing parameter: patientPublicId].
+&#13;
+C:\Users\Benjamin\Desktop\cefam\vendor\laravel\framework\src\Illuminate\Routing\Exceptions\UrlGenerationException.php:35
+C:\Users\Benjamin\Desktop\cefam\vendor\laravel\framework\src\Illuminate\Routing\RouteUrlGenerator.php:96
+C:\Users\Benjamin\Desktop\cefam\vendor\laravel\framework\src\Illuminate\Routing\UrlGenerator.php:569
+C:\Users\Benjamin\Desktop\cefam\vendor\laravel\framework\src\Illuminate\Routing\UrlGenerator.php:546
+C:\Users\Benjamin\Desktop\cefam\vendor\laravel\framework\src\Illuminate\Foundation\helpers.php:870
+C:\Users\Benjamin\Desktop\cefam\tests\Feature\FarmaciaFlowsTest.php:7686</error>
+    </testcase>
+  </testsuite>
+</testsuites>

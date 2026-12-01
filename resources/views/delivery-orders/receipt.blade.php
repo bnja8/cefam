@@ -2,19 +2,28 @@
 @section('content')
     <style data-delivery-order-page-size>
         @page delivery-order {
-            size: 150mm 150mm;
+            size: 210mm 154mm;
             margin: 0;
+        }
+        @page {
+            size: 210mm 154mm;
+            margin: 0;
+        }
+        @media print {
+            .delivery-order-screen-header { display: none !important; }
         }
     </style>
 
-    <x-page-header :title="$order->es_sos ? 'Tratamiento SOS' : 'Receta Médica'" description="Comprobante imprimible de la dispensación">
-        <x-slot:actions>
-            <button class="btn btn-primary label-page-action" type="button" data-page-print><i class="fa-solid fa-print"></i> Imprimir Orden</button>
-            <button class="btn btn-outline label-page-action" type="button" data-window-close>Cerrar</button>
-        </x-slot:actions>
-    </x-page-header>
+    <div class="delivery-order-screen-header">
+        <x-page-header :title="$order->es_sos ? 'Tratamiento SOS' : 'Receta Médica'" description="Comprobante imprimible de la dispensación">
+            <x-slot:actions>
+                <button class="btn btn-primary label-page-action" type="button" data-page-print><i class="fa-solid fa-print"></i> Imprimir Orden</button>
+                <button class="btn btn-outline label-page-action" type="button" data-window-close>Cerrar</button>
+            </x-slot:actions>
+        </x-page-header>
+    </div>
 
-    <article class="delivery-order-print-sheet" data-delivery-order-receipt data-page-width-mm="150">
+    <article class="delivery-order-print-sheet" data-delivery-order-receipt data-page-width-mm="210">
         <header class="delivery-order-print-header">
             <span class="delivery-order-print-icon" aria-hidden="true"><img src="{{ asset('logo.jpg') }}" alt=""></span>
             <div>

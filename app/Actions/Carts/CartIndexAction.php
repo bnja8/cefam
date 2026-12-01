@@ -217,6 +217,7 @@ class CartIndexAction
         }
 
         $unidosisRecipes = collect();
+        $hasUnidosisPrescriptionBalance = false;
         if ($screen === 'unidosis-create') {
             $sedeId = $sedeContext->writeSedeId();
             $unidosisRecipes = DB::table('recetas')
@@ -288,6 +289,7 @@ class CartIndexAction
                     DB::raw('COALESCE(preparado.cantidad, 0) as cantidad_preparada'),
                 ])
                 ->groupBy('receta_id');
+            $hasUnidosisPrescriptionBalance = $details->isNotEmpty();
             $unidosisRecipes = $unidosisRecipes->map(function ($recipe) use ($details, $unidosisCartStock) {
                 $recipe->detalles = $details->get($recipe->receta_id, collect())
                     ->each(function ($detail) use ($unidosisCartStock): void {
@@ -317,6 +319,7 @@ class CartIndexAction
             'preparations' => $preparations,
             'paroLots' => $availableStock->where('tipo_carro', 'PARO')->where('es_controlado', false)->values(),
             'unidosisRecipes' => $unidosisRecipes,
+            'hasUnidosisPrescriptionBalance' => $hasUnidosisPrescriptionBalance,
             'unidosisCartStock' => $unidosisCartStock,
             'unidosisCart' => $carts->firstWhere('tipo_carro', 'UNIDOSIS'),
             'paroCart' => $carts->firstWhere('tipo_carro', 'PARO'),

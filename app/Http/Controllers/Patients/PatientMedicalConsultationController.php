@@ -171,6 +171,7 @@ class PatientMedicalConsultationController extends Controller
             'background' => $background,
             'referralSites' => $referralSites,
             'outcomes' => self::OUTCOMES,
+            'canCreateTreatment' => $user->hasPermission('recipes.create'),
             'prescriptionUrl' => $user->hasPermission('recipes.create')
                 ? $recordAccess->signedRoute(
                     'recipes.consultation.create',

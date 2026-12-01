@@ -247,7 +247,9 @@ export const initializeProductSearch = () => {
         event.preventDefault();
         state.activeIndex = (state.activeIndex + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
         options.forEach((option, index)  => option.setAttribute('aria-selected', String(index === state.activeIndex)));
-        input.setAttribute('aria-activedescendant', options[state.activeIndex].id);
+        const activeOption = options[state.activeIndex];
+        input.setAttribute('aria-activedescendant', activeOption.id);
+        activeOption.scrollIntoView({ block: 'nearest' });
     });
 
     document.addEventListener('click', (event)  => {

@@ -6,7 +6,7 @@ export const initializeReferralSiteSelect = () => {
         if (!group || !select) return;
 
         const update = (clearWhenHidden = false) => {
-            const visible = toggle.value === '1';
+            const visible = toggle.value === (toggle.dataset.referralValue ?? '1');
             group.hidden = !visible;
             select.disabled = !visible;
             select.required = visible;

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Usuario;
 use App\Services\Records\RecordAccessService;
+use App\Support\Authorization\PermissionCatalog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -20,10 +21,36 @@ class InstitutionalManagementAccessTest extends TestCase
         $this->seed();
     }
 
+    public function test_new_site_is_created_with_pharmacy_roles_and_default_permissions(): void
+    {
+        $gerencia = Usuario::query()->findOrFail('12345674');
+        $originalSiteId = (int) DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
+        $this->assertPharmacyRolesExistForSite($originalSiteId);
+        $regionId = (int) DB::table('regiones')->value('region_id');
+        $cityId = (int) DB::table('ciudades')->where('region_id', $regionId)->value('ciudad_id');
+
+        $this->actingAs($gerencia)->post(route('sedes.store'), [
+            'nombre' => 'Sede con roles de farmacia',
+            'region_id' => $regionId,
+            'ciudad_id' => $cityId,
+            'calle' => 'Avenida de prueba 100',
+            'rut' => '111111111',
+            'nombre_administrador' => 'Admin',
+            'apellido_paterno_administrador' => 'Sede',
+            'apellido_materno_administrador' => 'Prueba',
+            'password_administrador' => 'Password-Admin-Sede-2026',
+        ])->assertRedirect(route('sedes.index'));
+
+        $siteId = (int) DB::table('sedes')->where('nombre', 'Sede con roles de farmacia')->value('sede_id');
+        $this->assertGreaterThan(0, $siteId);
+        $this->assertPharmacyRolesExistForSite($siteId);
+    }
+
     public function test_gerencia_can_create_sites_and_enter_audited_site_admin_mode(): void
     {
         $gerencia = Usuario::query()->findOrFail('12345674');
         $originalSiteId = (int) DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
+        $this->assertPharmacyRolesExistForSite($originalSiteId);
         $gerenciaRoleId = (int) DB::table('roles')->where('slug', 'gerencia')->value('rol_id');
         $newPermissionIds = DB::table('permissions')
             ->whereIn('slug', ['sites.manage', 'sites.audit.enter', 'sites.scope_change'])
@@ -75,6 +102,7 @@ class InstitutionalManagementAccessTest extends TestCase
         ])->assertRedirect(route('sedes.index'));
         $siteId = (int) DB::table('sedes')->where('nombre', 'Sede de prueba Gerencial')->value('sede_id');
         $this->assertGreaterThan(0, $siteId);
+        $this->assertPharmacyRolesExistForSite($siteId);
         $this->assertDatabaseHas('usuarios', ['rut' => '111111111', 'sede_id' => $siteId]);
         $this->assertDatabaseHas('usuario_rol', [
             'usuario_rut' => '111111111',
@@ -628,5 +656,26 @@ class InstitutionalManagementAccessTest extends TestCase
             ],
             request()
         );
+    }
+
+    private function assertPharmacyRolesExistForSite(int $siteId): void
+    {
+        foreach (['Químico Farmacéutico', 'Técnico Farmacéutico'] as $name) {
+            $role = DB::table('roles')
+                ->where('sede_id', $siteId)
+                ->where('nombre', $name)
+                ->first();
+
+            $this->assertNotNull($role, "No se encontró el rol {$name} para la sede {$siteId}.");
+            $this->assertTrue((bool) $role->activo);
+            $this->assertEqualsCanonicalizing(
+                PermissionCatalog::defaultsForRole($name),
+                DB::table('permission_role')
+                    ->join('permissions', 'permissions.permission_id', '=', 'permission_role.permission_id')
+                    ->where('permission_role.rol_id', $role->rol_id)
+                    ->pluck('permissions.slug')
+                    ->all()
+            );
+        }
     }
 }

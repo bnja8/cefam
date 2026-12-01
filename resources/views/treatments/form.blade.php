@@ -16,7 +16,9 @@
                 method="post"
                 class="stack-form"
                 data-treatment-plan-form
+                data-treatment-fixed-episode="{{ $selectedEpisode ? 'true' : 'false' }}"
                 data-patient-options-url="{{ route('treatments.patient-options') }}"
+                data-treatment-exclude-id="{{ $treatment->tratamiento_id ?? '' }}"
             >
                 @csrf
                 @if ($treatment)
@@ -30,22 +32,42 @@
                             <input class="form-control" value="{{ $selectedPatient?->nombre_completo }} · {{ $treatment->paciente_rut }}" disabled>
                             <input id="treatment-patient-rut" type="hidden" name="paciente_rut" value="{{ $treatment->paciente_rut }}">
                         </div>
+                    @elseif ($selectedEpisode)
+                        <div class="form-group">
+                            <label>Paciente de la atención</label>
+                            <input class="form-control" value="{{ $selectedPatient->nombre_completo }} · {{ $selectedPatient->rut }}" disabled>
+                            <input id="treatment-patient-rut" type="hidden" name="paciente_rut" value="{{ $selectedPatient->rut }}">
+                        </div>
                     @else
                         <x-patient-search id="tratamiento-paciente" :selected-patient="$selectedPatient" value-id="treatment-patient-rut" required />
+                        @error('paciente_rut')<small class="field-error">{{ $message }}</small>@enderror
                     @endif
-                    <div class="form-group">
-                        <label for="tratamiento-ingreso">Atención asociada</label>
-                        <select
-                            class="form-control"
-                            id="tratamiento-ingreso"
-                            name="ingreso_id"
-                            data-treatment-episode-select
-                            data-selected-value="{{ old('ingreso_id', $treatment->ingreso_id ?? '') }}"
-                        >
-                            <option value="">Sin atención asociada</option>
-                        </select>
-                        <small data-treatment-options-status aria-live="polite">Opcional. Solo se muestran episodios del paciente y de la sede activa.</small>
-                    </div>
+                    @if ($selectedEpisode)
+                        <div class="form-group">
+                            <label for="tratamiento-ingreso">Atención asociada</label>
+                            <input class="form-control" id="tratamiento-ingreso" value="{{ $selectedEpisode->numero_ingreso ?: 'ING-'.$selectedEpisode->ingreso_id }} · {{ \Illuminate\Support\Carbon::parse($selectedEpisode->fecha_hora_ingreso)->format('d/m/Y H:i') }}" disabled>
+                            <input type="hidden" name="ingreso_id" value="{{ $selectedEpisode->ingreso_id }}">
+                            <small>Este plan quedará asociado a la atención actual.</small>
+                        </div>
+                    @else
+                        <div class="form-group">
+                            <label for="tratamiento-origen">Tratamiento</label>
+                            <select
+                                class="form-control"
+                                id="tratamiento-origen"
+                                name="tratamiento_origen_id"
+                                data-treatment-followup-select
+                                data-selected-value="{{ old('tratamiento_origen_id', $treatment->tratamiento_origen_id ?? '') }}"
+                            >
+                                <option value="">Sin tratamiento asignado</option>
+                            </select>
+                            <small data-treatment-options-status aria-live="polite">Opcional. Puedes crear un plan sin asociarlo a otro tratamiento.</small>
+                            @error('tratamiento_origen_id')<small class="field-error">{{ $message }}</small>@enderror
+                        </div>
+                        @if ($treatment && $treatment->ingreso_id)
+                            <input type="hidden" name="ingreso_id" value="{{ old('ingreso_id', $treatment->ingreso_id) }}">
+                        @endif
+                    @endif
                     <div class="form-group">
                         <label for="tratamiento-nombre">Nombre del tratamiento *</label>
                         <input class="form-control" id="tratamiento-nombre" name="nombre" value="{{ old('nombre', $treatment->nombre ?? '') }}" maxlength="500" required>

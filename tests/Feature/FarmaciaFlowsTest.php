@@ -59,6 +59,165 @@ class FarmaciaFlowsTest extends TestCase
         Storage::fake('local');
     }
 
+    public function test_treatment_plan_from_menu_does_not_require_an_associated_intake(): void
+    {
+        $patient = $this->getJson(route('patients.api.search', ['q' => '123456785']))
+            ->assertOk()
+            ->json()[0];
+        $patientRut = $patient['rut'];
+
+        $this->get(route('treatments.create'))
+            ->assertOk()
+            ->assertSee('data-treatment-followup-select', false)
+            ->assertDontSee('Atención asociada')
+            ->assertDontSee('data-treatment-episode-select', false);
+
+        $this->postJson(route('treatments.store'), [
+            'paciente_rut' => $patientRut,
+            'nombre' => 'Plan creado desde el menú',
+            'tipo_tratamiento' => 'NO_FARMACOLOGICO',
+            'objetivo' => 'Seguimiento del motivo de consulta',
+            'fecha_inicio' => now()->toDateString(),
+            'indicaciones' => [['indicacion' => 'Mantener seguimiento clínico.']],
+        ])->assertCreated();
+
+        $this->assertDatabaseHas('tratamientos', [
+            'paciente_rut' => $patientRut,
+            'ingreso_id' => null,
+            'responsable_rut' => '12345674',
+            'nombre' => 'Plan creado desde el menú',
+        ]);
+    }
+
+    public function test_treatment_list_opens_a_read_only_detail_page(): void
+    {
+        $patientRut = DB::table('pacientes')->where('rut', '123456785')->value('rut');
+        $this->post(route('treatments.store'), [
+            'paciente_rut' => $patientRut,
+            'nombre' => 'Plan de solo lectura',
+            'tipo_tratamiento' => 'NO_FARMACOLOGICO',
+            'objetivo' => 'Revisar el detalle del plan.',
+            'fecha_inicio' => now()->toDateString(),
+            'indicaciones' => [['indicacion' => 'Mantener control según indicación.']],
+        ])->assertRedirect(route('treatments.index'));
+
+        $index = $this->get(route('treatments.index'))
+            ->assertOk()
+            ->assertSee('>Ver</a>', false)
+            ->assertDontSee('Ver / editar');
+        $this->assertSame(1, preg_match('/href="([^"]+)"[^>]*>Ver<\/a>/', $index->getContent(), $match));
+
+        $this->get(html_entity_decode($match[1], ENT_QUOTES | ENT_HTML5))
+            ->assertOk()
+            ->assertSee('Detalle del plan de tratamiento')
+            ->assertSee('Plan de solo lectura')
+            ->assertSee('Mantener control según indicación.')
+            ->assertDontSee('Editar plan de tratamiento')
+            ->assertDontSee('Guardar cambios')
+            ->assertDontSee('name="nombre"', false);
+    }
+
+    public function test_treatment_plan_reports_inactive_patient_separately_from_invalid_rut(): void
+    {
+        DB::table('pacientes')->where('rut', '123456785')->update(['activo' => false]);
+
+        $this->postJson(route('treatments.store'), [
+            'paciente_rut' => '123456785',
+            'nombre' => 'Plan para paciente inactivo',
+            'tipo_tratamiento' => 'NO_FARMACOLOGICO',
+            'objetivo' => 'Prueba de validación',
+            'fecha_inicio' => now()->toDateString(),
+            'indicaciones' => [['indicacion' => 'No debería guardarse.']],
+        ])
+            ->assertUnprocessable()
+            ->assertJsonPath(
+                'errors.paciente_rut.0',
+                'El paciente seleccionado ya no está activo. Actualiza su ficha y vuelve a seleccionarlo.'
+            );
+    }
+
+    public function test_treatment_plan_can_be_linked_as_followup_to_an_active_treatment(): void
+    {
+        $patient = $this->getJson(route('patients.api.search', ['q' => '123456785']))
+            ->assertOk()
+            ->json()[0];
+        $patientRut = $patient['rut'];
+        $basePlanName = 'Plan base para seguimiento';
+
+        $this->postJson(route('treatments.store'), [
+            'paciente_rut' => $patientRut,
+            'nombre' => $basePlanName,
+            'tipo_tratamiento' => 'NO_FARMACOLOGICO',
+            'objetivo' => 'Plan inicial',
+            'fecha_inicio' => now()->toDateString(),
+            'indicaciones' => [['indicacion' => 'Indicación inicial.']],
+        ])->assertCreated();
+
+        $basePlanId = (int) DB::table('tratamientos')->where('nombre', $basePlanName)->value('tratamiento_id');
+
+        $this->getJson(route('treatments.patient-options', ['paciente_rut' => $patientRut]))
+            ->assertOk()
+            ->assertJsonPath('tratamientos.0.tratamiento_id', $basePlanId);
+
+        $this->postJson(route('treatments.store'), [
+            'paciente_rut' => $patientRut,
+            'tratamiento_origen_id' => $basePlanId,
+            'nombre' => 'Seguimiento del plan base',
+            'tipo_tratamiento' => 'NO_FARMACOLOGICO',
+            'objetivo' => 'Continuar seguimiento del plan inicial',
+            'fecha_inicio' => now()->toDateString(),
+            'indicaciones' => [['indicacion' => 'Revisar evolución del paciente.']],
+        ])->assertCreated();
+
+        $this->assertDatabaseHas('tratamientos', [
+            'paciente_rut' => $patientRut,
+            'tratamiento_origen_id' => $basePlanId,
+            'nombre' => 'Seguimiento del plan base',
+        ]);
+    }
+
+    public function test_treatment_plan_can_be_created_with_the_current_intake_associated(): void
+    {
+        $siteId = (int) DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
+        $patientRut = '123456785';
+        $timestamp = now()->toDateTimeString();
+        $intakeId = DB::table('ingresos_pacientes')->insertGetId([
+            'public_id' => (string) \Illuminate\Support\Str::uuid(),
+            'numero_ingreso' => 'ING-TEST-TREATMENT-CONTEXT',
+            'sede_id' => $siteId,
+            'paciente_rut' => $patientRut,
+            'tipo_atencion' => 'PRIMERA_CONSULTA',
+            'motivo_consulta' => 'Consulta de prueba',
+            'estado' => 'EN_CONSULTA',
+            'registrado_por_rut' => '12345674',
+            'fecha_hora_ingreso' => $timestamp,
+            'created_at' => $timestamp,
+            'updated_at' => $timestamp,
+        ]);
+
+        $this->get(route('treatments.create', ['ingreso_id' => $intakeId]))
+            ->assertOk()
+            ->assertSee('Paciente de la atención')
+            ->assertSee('name="paciente_rut" value="'.$patientRut.'"', false)
+            ->assertSee('name="ingreso_id" value="'.$intakeId.'"', false);
+
+        $this->postJson(route('treatments.store'), [
+            'paciente_rut' => $patientRut,
+            'ingreso_id' => $intakeId,
+            'nombre' => 'Plan asociado a consulta',
+            'tipo_tratamiento' => 'NO_FARMACOLOGICO',
+            'objetivo' => 'Seguimiento del motivo de consulta',
+            'fecha_inicio' => now()->toDateString(),
+            'indicaciones' => [['indicacion' => 'Mantener seguimiento clínico.']],
+        ])->assertCreated();
+
+        $this->assertDatabaseHas('tratamientos', [
+            'paciente_rut' => $patientRut,
+            'ingreso_id' => $intakeId,
+            'nombre' => 'Plan asociado a consulta',
+        ]);
+    }
+
     private function supplyReceiptMetadata(bool $linkedToRequest = false): array
     {
         $metadata = [
@@ -785,6 +944,8 @@ class FarmaciaFlowsTest extends TestCase
             ->assertSee('A. Identificación del paciente')
             ->assertSee('B. Motivo de ingreso')
             ->assertSee('C. Antecedentes de salud')
+            ->assertSee('placeholder="DD/MM"', false)
+            ->assertSee('el año se completa automáticamente')
             ->assertSee('name="motivo_consulta"', false);
         $patients = $this->getJson(route('patients.api.search', ['q' => 'María']))
             ->assertOk()
@@ -899,6 +1060,15 @@ class FarmaciaFlowsTest extends TestCase
         $consultationResponse = $this->get($episodeResponse->headers->get('Location'))
             ->assertOk()
             ->assertSee('Administración de sede')
+            ->assertSee('data-consultation-outcome', false)
+            ->assertSee('data-consultation-followup-date', false)
+            ->assertSee('hidden', false)
+            ->assertSee('disabled', false)
+            ->assertSee('name="fecha_seguimiento"', false)
+            ->assertSee('data-referral-toggle', false)
+            ->assertSee('data-referral-value="DERIVACION"', false)
+            ->assertSee('data-referral-site-group', false)
+            ->assertSee('data-referral-site-select', false)
             ->assertSee('Crear receta para este episodio')
             ->assertSee('name="diagnostico"', false);
         $prescriptionUrl = app(RecordAccessService::class)->signedRoute(
@@ -996,7 +1166,7 @@ class FarmaciaFlowsTest extends TestCase
             'tipo_atencion' => 'PRIMERA_CONSULTA',
             'motivo_consulta' => 'Control de datos demográficos',
             'sintomas_principales' => 'Síntomas de prueba',
-            'inicio_sintomas' => 'Desde ayer',
+            'inicio_sintomas' => '29/11',
             'acompanante' => '0',
             'enfermedades_cronicas_presentes' => '0',
             'alergias_presentes' => '0',
@@ -1046,6 +1216,7 @@ class FarmaciaFlowsTest extends TestCase
         $this->assertDatabaseHas('ingresos_pacientes', [
             'paciente_rut' => $patient->rut,
             'motivo_consulta' => 'Control de datos demográficos',
+            'inicio_sintomas' => now()->format('Y').'-11-29',
         ]);
     }
 
@@ -3101,8 +3272,8 @@ class FarmaciaFlowsTest extends TestCase
             'medicamentos' => [[
                 'producto_id' => $productId,
                 'unidades_por_toma' => 1,
+                'via_administracion' => 'ORAL',
                 'frecuencia' => 'Cada 24 horas',
-                'horario' => '08:00',
             ]],
         ])->assertRedirect(route('treatments.index'));
 
@@ -3112,7 +3283,7 @@ class FarmaciaFlowsTest extends TestCase
             'producto_id' => $productId,
             'unidades_por_toma' => 1,
             'frecuencia' => 'Cada 24 horas',
-            'horario' => '08:00',
+            'horario' => null,
         ]);
 
         $this->post($this->recipeStoreUrl($patientRut), [
@@ -6788,6 +6959,7 @@ class FarmaciaFlowsTest extends TestCase
             'medicamentos' => [[
                 'producto_id' => $productId,
                 'unidades_por_toma' => 1,
+                'via_administracion' => 'ORAL',
                 'frecuencia' => 'Cada 24 horas',
                 'horario' => '08:00',
             ]],
@@ -6813,6 +6985,10 @@ class FarmaciaFlowsTest extends TestCase
         ])->assertRedirect(route('recipes.index'));
         $recipeId = DB::table('recetas')->where('numero_receta', 'REC-UNI-TEST-001')->value('receta_id');
         $recipeDetailId = DB::table('receta_detalle')->where('receta_id', $recipeId)->value('receta_detalle_id');
+
+        $this->get(route('carts.unidosis.create'))
+            ->assertOk()
+            ->assertSee('no tienen stock disponible en el Carro Unidosis');
 
         $firstLotId = DB::table('lotes')->insertGetId([
             'producto_id' => $productId,

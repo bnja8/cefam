@@ -88,14 +88,14 @@ class ReportController extends Controller
                     ->where('lotes.estado', 'ACTIVO')
                     ->whereDate('lotes.fecha_vencimiento', '>=', now()->toDateString());
             })
-            ->leftJoin('inventario', function ($join) {
+            ->leftJoin('inventario', function ($join) use ($activeSedeId) {
                 $join->on('inventario.lote_id', '=', 'lotes.lote_id')
                     ->where('inventario.cantidad', '>', 0)
-                    ->whereExists(function ($query): void {
+                    ->whereExists(function ($query) use ($activeSedeId): void {
                         $query->selectRaw('1')
                             ->from('ubicaciones as report_locations')
                             ->whereColumn('report_locations.ubicacion_id', 'inventario.ubicacion_id')
-                    ->when($activeSedeId !== null, fn ($siteQuery) => $siteQuery->where('report_locations.sede_id', $activeSedeId));
+                            ->when($activeSedeId !== null, fn ($siteQuery) => $siteQuery->where('report_locations.sede_id', $activeSedeId));
                     });
             })
             ->when($stockFilters['buscar_categoria'] ?? null, fn ($query, string $search) => $query->where('categorias_producto.nombre', 'like', '%'.$search.'%'))

@@ -12,7 +12,7 @@
     <link rel="icon" type="image/jpeg" href="{{ asset('logo.jpg') }}?v={{ filemtime(public_path('logo.jpg')) }}">
 </head>
 
-<body class="{{ request()->routeIs('delivery-orders.label', 'delivery-orders.labels', 'carts.unidosis.print') ? 'print-delivery-label' : (request()->routeIs('delivery-orders.receipt') ? 'print-delivery-order' : (request()->routeIs('recipes.print') ? 'print-prescription' : '')) }} {{ request()->routeIs('carts.unidosis.print') ? 'print-unidosis' : '' }}">
+<body class="{{ request()->routeIs('delivery-orders.label', 'delivery-orders.labels', 'carts.unidosis.print') ? 'print-delivery-label' : (request()->routeIs('delivery-orders.receipt') ? 'print-delivery-order' : (request()->routeIs('recipes.print') ? 'print-prescription' : '')) }} {{ request()->routeIs('carts.unidosis.print') ? 'print-unidosis' : '' }} {{ request()->routeIs('reports.*') ? 'print-report' : '' }}">
     <a class="skip-link" href="#main-content">Saltar al contenido principal</a>
     <div class="app-container">
         <button class="sidebar-backdrop" type="button" aria-label="Cerrar menú de navegación" hidden></button>

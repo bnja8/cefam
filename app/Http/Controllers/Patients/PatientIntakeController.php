@@ -297,11 +297,32 @@ class PatientIntakeController extends Controller
         string $patientRut,
         bool $creatingPatient = false
     ): array {
+        $symptomYear = now()->year;
         $rules = [
             'tipo_atencion' => ['required', Rule::in(array_keys(self::ATTENTION_TYPES))],
             'motivo_consulta' => ['required', 'string', 'max:3000'],
             'sintomas_principales' => ['nullable', 'string', 'max:3000'],
-            'inicio_sintomas' => ['nullable', 'string', 'max:120'],
+            'inicio_sintomas' => [
+                'nullable',
+                'string',
+                function (string $attribute, mixed $value, \Closure $fail) use ($symptomYear): void {
+                    if ($value === null || $value === '') {
+                        return;
+                    }
+
+                    if (! is_string($value)
+                        || ! preg_match('/^(0[1-9]|[12][0-9]|3[01])\/(0[1-9]|1[0-2])$/', $value)) {
+                        $fail('Ingresa el día y mes en formato DD/MM.');
+
+                        return;
+                    }
+
+                    [$day, $month] = array_map('intval', explode('/', $value));
+                    if (! checkdate($month, $day, $symptomYear)) {
+                        $fail('La fecha ingresada no es válida para el año actual.');
+                    }
+                },
+            ],
             'acompanante' => ['required', 'boolean'],
         ];
         $clinicalFields = [
@@ -338,6 +359,10 @@ class PatientIntakeController extends Controller
         }
 
         $data = $request->validate($rules);
+        if (! empty($data['inicio_sintomas'])) {
+            [$day, $month] = array_map('intval', explode('/', $data['inicio_sintomas']));
+            $data['inicio_sintomas'] = sprintf('%04d-%02d-%02d', $symptomYear, $month, $day);
+        }
         $backgroundData = [];
         if ($canManageBackgrounds) {
             foreach (self::BACKGROUND_PRESENCE_FIELDS as $field => $answerField) {

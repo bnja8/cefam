@@ -176,6 +176,8 @@ Route::middleware('auth')->group(/* Define la acción que atiende la ruta. */ fu
     Route::post('/tratamientos', [TreatmentController::class, 'store'])->name('treatments.store');
     Route::get('/api/tratamientos/opciones-paciente', [TreatmentController::class, 'patientOptions'])
         ->middleware('throttle:60,1')->name('treatments.patient-options');
+    Route::get('/tratamientos/{treatmentPublicId}', [TreatmentController::class, 'show'])
+        ->middleware('record.context:tratamientos,treatmentPublicId')->name('treatments.show');
     Route::get('/tratamientos/{treatmentPublicId}/editar', [TreatmentController::class, 'edit'])
         ->middleware('record.context:tratamientos,treatmentPublicId')->name('treatments.edit');
     Route::put('/tratamientos/{treatmentPublicId}', [TreatmentController::class, 'update'])

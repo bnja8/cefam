@@ -67,8 +67,8 @@ class TreatmentController extends Controller
             ->pluck('total', 'tratamiento_id');
         $treatments->getCollection()->each(function ($treatment) use ($medicationCounts, $recordAccess, $request): void {
             $treatment->medicamentos_count = (int) ($medicationCounts->get($treatment->tratamiento_id) ?? 0);
-            $treatment->edit_url = $recordAccess->signedRoute(
-                'treatments.edit',
+            $treatment->show_url = $recordAccess->signedRoute(
+                'treatments.show',
                 'tratamientos',
                 $treatment->public_id,
                 ['treatmentPublicId' => $treatment->public_id],
@@ -79,14 +79,97 @@ class TreatmentController extends Controller
         return view('treatments.index', compact('treatments', 'filters', 'canCreate'));
     }
 
+    public function show(
+        string $treatmentPublicId,
+        AuditLogger $audit
+    ): View {
+        $this->authorizePermission('recipes.view', $audit, 'tratamientos');
+        $treatment = app(SedeContext::class)->scope(DB::table('tratamientos'), 'tratamientos.sede_id')
+            ->join('pacientes', 'pacientes.rut', '=', 'tratamientos.paciente_rut')
+            ->leftJoin('usuarios as responsable', 'responsable.rut', '=', 'tratamientos.responsable_rut')
+            ->where('tratamientos.public_id', $treatmentPublicId)
+            ->first([
+                'tratamientos.*',
+                PersonName::expression('pacientes', 'paciente'),
+                PersonName::expression('responsable', 'responsable'),
+            ]);
+        abort_unless($treatment, 404);
+
+        $medications = DB::table('tratamiento_medicamentos')
+            ->join('productos', 'productos.producto_id', '=', 'tratamiento_medicamentos.producto_id')
+            ->leftJoin('unidades_medida', 'unidades_medida.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
+            ->where('tratamiento_medicamentos.tratamiento_id', $treatment->tratamiento_id)
+            ->orderBy('tratamiento_medicamento_id')
+            ->get([
+                'tratamiento_medicamentos.*',
+                'productos.nombre as producto',
+                'unidades_medida.codigo as unidad_base_codigo',
+            ]);
+        $indications = DB::table('tratamiento_indicaciones')
+            ->where('tratamiento_id', $treatment->tratamiento_id)
+            ->orderBy('orden')
+            ->get();
+        $followups = DB::table('tratamiento_seguimientos')
+            ->join('usuarios', 'usuarios.rut', '=', 'tratamiento_seguimientos.registrado_por_rut')
+            ->where('tratamiento_seguimientos.tratamiento_id', $treatment->tratamiento_id)
+            ->orderByDesc('tratamiento_seguimientos.created_at')
+            ->limit(20)
+            ->get([
+                'tratamiento_seguimientos.*',
+                PersonName::expression('usuarios', 'responsable'),
+            ]);
+        $originTreatment = $treatment->tratamiento_origen_id
+            ? DB::table('tratamientos')
+                ->where('tratamiento_id', $treatment->tratamiento_origen_id)
+                ->where('sede_id', $treatment->sede_id)
+                ->value('nombre')
+            : null;
+
+        return view('treatments.show', [
+            'treatment' => $treatment,
+            'medications' => $medications,
+            'indications' => $indications,
+            'followups' => $followups,
+            'originTreatment' => $originTreatment,
+            'administrationRoutes' => config('pharmacy.administration_routes'),
+            'treatmentTypes' => [
+                'FARMACOLOGICO' => 'Farmacológico',
+                'NO_FARMACOLOGICO' => 'No farmacológico',
+                'MIXTO' => 'Mixto',
+                'SEGUIMIENTO' => 'Seguimiento o control',
+            ],
+        ]);
+    }
+
     public function create(Request $request, AuditLogger $audit): View
     {
         $this->authorizePermission('recipes.create', $audit, 'tratamientos');
-        $patientRut = old('paciente_rut', $request->query('paciente_rut'));
+        $selectedEpisode = null;
+        if ($request->filled('ingreso_id')) {
+            $sedeId = app(SedeContext::class)->writeSedeId();
+            $selectedEpisode = DB::table('ingresos_pacientes')
+                ->where('ingreso_id', $request->integer('ingreso_id'))
+                ->where('sede_id', $sedeId)
+                ->first([
+                    'ingreso_id',
+                    'paciente_rut',
+                    'numero_ingreso',
+                    'fecha_hora_ingreso',
+                    'estado',
+                ]);
+            abort_unless($selectedEpisode, 404);
+        }
+        $patientRut = $selectedEpisode?->paciente_rut
+            ?? old('paciente_rut', $request->query('paciente_rut'));
+        $selectedPatient = $this->selectedPatient($patientRut);
+        if ($selectedEpisode) {
+            abort_unless($selectedPatient, 404);
+        }
 
         return view('treatments.form', [
             'treatment' => null,
-            'selectedPatient' => $this->selectedPatient($patientRut),
+            'selectedPatient' => $selectedPatient,
+            'selectedEpisode' => $selectedEpisode,
             'medications' => old('medicamentos', [[]]),
             'indications' => old('indicaciones', [['indicacion' => '']]),
             'followups' => collect(),
@@ -106,6 +189,7 @@ class TreatmentController extends Controller
             ->where('tratamientos.public_id', $treatmentPublicId)
             ->first();
         abort_unless($treatment, 404);
+        $selectedEpisode = null;
         $selectedPatient = $this->selectedPatient($treatment->paciente_rut);
         $medications = DB::table('tratamiento_medicamentos')
             ->join('productos', 'productos.producto_id', '=', 'tratamiento_medicamentos.producto_id')
@@ -141,6 +225,7 @@ class TreatmentController extends Controller
         return view('treatments.form', compact(
             'treatment',
             'selectedPatient',
+            'selectedEpisode',
             'medications',
             'indications',
             'followups',
@@ -153,7 +238,10 @@ class TreatmentController extends Controller
     {
         $this->authorizePermission('recipes.create', $audit, 'tratamientos');
         $data = $request->validate([
-            'paciente_rut' => ['required', 'string', 'max:12', 'exists:pacientes,rut,activo,1'],
+            'paciente_rut' => ['required', 'string', 'max:12', Rule::exists('pacientes', 'rut')->where('activo', true)],
+            'exclude_tratamiento_id' => ['nullable', 'integer'],
+        ], [
+            'paciente_rut.exists' => 'El paciente seleccionado no está activo o dejó de estar disponible. Búscalo nuevamente y selecciónalo.',
         ]);
         $sedeContext = app(SedeContext::class);
         $sedeId = $sedeContext->writeSedeId();
@@ -172,6 +260,10 @@ class TreatmentController extends Controller
             ->where('tratamientos.estado', 'ACTIVO')
             ->whereDate('tratamientos.fecha_inicio', '<=', $today)
             ->where(fn ($query) => $query->whereNull('tratamientos.fecha_termino')->orWhereDate('tratamientos.fecha_termino', '>=', $today))
+            ->when(
+                ! empty($data['exclude_tratamiento_id']),
+                fn ($query) => $query->where('tratamientos.tratamiento_id', '<>', $data['exclude_tratamiento_id'])
+            )
             ->orderByDesc('tratamientos.fecha_inicio')
             ->get([
                 'tratamientos.tratamiento_id',
@@ -210,10 +302,18 @@ class TreatmentController extends Controller
         ])->header('Cache-Control', 'no-store, private');
     }
 
-    public function store(Request $request, AuditLogger $audit, MedicalProfessionalService $professionals): RedirectResponse
+    public function store(
+        Request $request,
+        AuditLogger $audit,
+        MedicalProfessionalService $professionals
+    ): RedirectResponse|JsonResponse
     {
         $this->authorizePermission('recipes.create', $audit, 'tratamientos');
         $this->save($request, null, $audit, $professionals);
+
+        if ($request->expectsJson()) {
+            return response()->json(['message' => 'Plan de tratamiento registrado.'], 201);
+        }
 
         return redirect()->route('treatments.index')->with('status', 'Plan de tratamiento registrado.');
     }
@@ -239,8 +339,9 @@ class TreatmentController extends Controller
         $sedeContext = app(SedeContext::class);
         $sedeId = $sedeContext->writeSedeId();
         $data = $request->validate([
-            'paciente_rut' => ['required', 'string', 'max:12', 'exists:pacientes,rut,activo,1'],
+            'paciente_rut' => ['required', 'string', 'max:12', Rule::exists('pacientes', 'rut')],
             'ingreso_id' => ['nullable', 'integer'],
+            'tratamiento_origen_id' => ['nullable', 'integer'],
             'nombre' => ['required', 'string', 'max:500'],
             'tipo_tratamiento' => ['required', Rule::in(['FARMACOLOGICO', 'NO_FARMACOLOGICO', 'MIXTO', 'SEGUIMIENTO'])],
             'objetivo' => ['required', 'string', 'max:4000'],
@@ -260,6 +361,8 @@ class TreatmentController extends Controller
             'frecuencia_seguimiento' => ['nullable', 'string', 'max:120'],
             'proximo_control' => ['nullable', 'bail', new FourDigitDate()],
             'observaciones' => ['nullable', 'string', 'max:4000'],
+        ], [
+            'paciente_rut.exists' => 'El paciente seleccionado no está activo o dejó de estar disponible. Búscalo nuevamente y selecciónalo.',
         ]);
         $hasMedicationPlan = in_array($data['tipo_tratamiento'], ['FARMACOLOGICO', 'MIXTO'], true);
         $hasNonPharmacologicalPlan = in_array($data['tipo_tratamiento'], ['NO_FARMACOLOGICO', 'MIXTO'], true);
@@ -306,7 +409,9 @@ class TreatmentController extends Controller
                 ->lockForUpdate()
                 ->first(['rut']);
             if (! $patient) {
-                throw ValidationException::withMessages(['paciente_rut' => 'El paciente no está activo.']);
+                throw ValidationException::withMessages([
+                    'paciente_rut' => 'El paciente seleccionado ya no está activo. Actualiza su ficha y vuelve a seleccionarlo.',
+                ]);
             }
             if (! empty($data['ingreso_id'])) {
                 $episode = $sedeContext->scope(DB::table('ingresos_pacientes'), 'ingresos_pacientes.sede_id')
@@ -341,6 +446,43 @@ class TreatmentController extends Controller
                     throw ValidationException::withMessages(['paciente_rut' => 'No se puede cambiar el paciente de un plan de tratamiento existente.']);
                 }
             }
+            if (! empty($data['tratamiento_origen_id'])) {
+                $origin = $sedeContext->scope(DB::table('tratamientos'), 'tratamientos.sede_id')
+                    ->where('tratamientos.tratamiento_id', $data['tratamiento_origen_id'])
+                    ->where('tratamientos.paciente_rut', $data['paciente_rut'])
+                    ->where('tratamientos.estado', 'ACTIVO')
+                    ->whereDate('tratamientos.fecha_inicio', '<=', now()->toDateString())
+                    ->where(fn ($query) => $query->whereNull('tratamientos.fecha_termino')
+                        ->orWhereDate('tratamientos.fecha_termino', '>=', now()->toDateString()))
+                    ->lockForUpdate()
+                    ->first(['tratamientos.tratamiento_id', 'tratamientos.tratamiento_origen_id']);
+                if (! $origin) {
+                    throw ValidationException::withMessages([
+                        'tratamiento_origen_id' => 'Selecciona un tratamiento vigente del mismo paciente y de la sede activa.',
+                    ]);
+                }
+
+                $currentTreatmentId = $existing ? (int) $existing->tratamiento_id : null;
+                $ancestorId = (int) $origin->tratamiento_id;
+                $visitedIds = [];
+                while ($currentTreatmentId !== null) {
+                    if ($ancestorId === $currentTreatmentId) {
+                        throw ValidationException::withMessages([
+                            'tratamiento_origen_id' => 'No se puede asociar un plan consigo mismo ni con uno de sus seguimientos.',
+                        ]);
+                    }
+                    if (in_array($ancestorId, $visitedIds, true)) {
+                        break;
+                    }
+                    $visitedIds[] = $ancestorId;
+                    $ancestorId = (int) DB::table('tratamientos')
+                        ->where('tratamiento_id', $ancestorId)
+                        ->value('tratamiento_origen_id');
+                    if ($ancestorId === 0) {
+                        break;
+                    }
+                }
+            }
             $state = $data['estado'] ?? 'ACTIVO';
             $values = [
                 'paciente_rut' => $data['paciente_rut'],
@@ -349,6 +491,9 @@ class TreatmentController extends Controller
                 'tipo_tratamiento' => $data['tipo_tratamiento'],
                 'objetivo' => $data['objetivo'],
                 'ingreso_id' => $data['ingreso_id'] ?? null,
+                'tratamiento_origen_id' => array_key_exists('tratamiento_origen_id', $data)
+                    ? $data['tratamiento_origen_id']
+                    : ($existing->tratamiento_origen_id ?? null),
                 'responsable_rut' => $userRut,
                 'profesional_rut' => $professional->rut ?? null,
                 'fecha_inicio' => $data['fecha_inicio'],

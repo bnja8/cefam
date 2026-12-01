@@ -42,6 +42,7 @@ class RecordAccessPolicy
             'recetas' => $operation === 'view'
                 ? 'recipes.view'
                 : 'recipes.create',
+            'tratamientos' => $operation === 'view' ? 'recipes.view' : 'recipes.create',
             'entregas' => $operation === 'view' ? 'dispensations.view' : 'dispensations.create',
             'remesas' => $operation === 'view' ? 'supplies.view' : 'supplies.receive',
             'reposiciones' => $operation === 'view'

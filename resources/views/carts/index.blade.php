@@ -95,9 +95,11 @@
             @if (! $unidosisCart)
                 <div class="notice notice-info"><i class="fa-solid fa-circle-info"></i><span>Configura un Carro Unidosis para preparar dosis.</span></div>
             @elseif ($unidosisRecipes->isEmpty())
-                <div class="notice notice-info"><i class="fa-solid fa-circle-info"></i><span>No hay recetas vigentes y asociadas a planes activos con saldo disponible para Unidosis.</span></div>
-            @elseif ($unidosisCartStock->isEmpty())
-                <div class="notice notice-warning"><i class="fa-solid fa-circle-exclamation"></i><span>No hay medicamentos no controlados disponibles en el Carro Unidosis. Repón el carro desde Inventario.</span></div>
+                @if ($hasUnidosisPrescriptionBalance)
+                    <div class="notice notice-warning"><i class="fa-solid fa-circle-exclamation"></i><span>Hay recetas vigentes vinculadas a planes activos y con saldo, pero los medicamentos indicados no tienen stock disponible en el Carro Unidosis. Repón esos medicamentos desde Inventario.</span></div>
+                @else
+                    <div class="notice notice-info"><i class="fa-solid fa-circle-info"></i><span>No hay recetas elegibles para Unidosis. Verifica que la receta esté vigente y asociada a un plan activo del paciente, y que tenga saldo en medicamentos activos no controlados.</span></div>
+                @endif
             @else
                 <form action="{{ route('carts.unidosis.prepare') }}" method="post" class="stack-form" data-unidosis-form>
                     @csrf
@@ -150,7 +152,7 @@
                         </article>
                     </template>
                     <div class="notice notice-info"><i class="fa-solid fa-calendar-check"></i><span>Solo se pueden preparar medicamentos de recetas vigentes vinculadas a un plan. La cantidad se limita al saldo de la receta; el stock se distribuye por FEFO.</span></div>
-                    <button class="btn btn-primary" type="submit"><i class="fa-solid fa-box-open"></i> Crear preparación y descontar stock</button>
+                    <button class="btn btn-primary" type="submit"><i class="fa-solid fa-box-open"></i> Crear preparación</button>
                 </form>
             @endif
         </div>

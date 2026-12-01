@@ -2,6 +2,14 @@
 @section('content')
     <x-page-header title="Consulta médica" description="Registra la atención y las recetas que el profesional emite para este episodio.">
         <x-slot:actions>
+            @if ($canCreateTreatment)
+                <button
+                    class="btn btn-outline"
+                    type="button"
+                    data-open-treatment-plan
+                    data-treatment-form-url="{{ route('treatments.create', ['ingreso_id' => $intake->ingreso_id]) }}"
+                >Crear plan de tratamiento</button>
+            @endif
             @if ($prescriptionUrl)<a class="btn btn-primary" href="{{ $prescriptionUrl }}">Registrar receta de esta atención</a>@endif
             <a class="btn btn-outline" href="{{ route('patients.consultations.queue') }}">Volver a la cola médica</a>
         </x-slot:actions>
@@ -135,7 +143,7 @@
                 </div>
                 <div class="form-group">
                     <label for="resultado">Resultado al finalizar</label>
-                    <select class="form-control" id="resultado" name="resultado">
+                    <select class="form-control" id="resultado" name="resultado" data-consultation-outcome data-referral-toggle data-referral-value="DERIVACION">
                         <option value="">Selecciona al finalizar</option>
                         @foreach ($outcomes as $value => $label)
                             <option value="{{ $value }}" @selected(old('resultado', $consultation->resultado) === $value)>{{ $label }}</option>
@@ -143,14 +151,14 @@
                     </select>
                     @error('resultado')<small class="field-error">{{ $message }}</small>@enderror
                 </div>
-                <div class="form-group">
+                <div class="form-group" data-consultation-followup-date @if (old('resultado', $consultation->resultado) !== 'SEGUIMIENTO') hidden @endif>
                     <label for="fecha-seguimiento">Fecha de seguimiento, si corresponde</label>
-                    <input class="form-control" id="fecha-seguimiento" name="fecha_seguimiento" type="date" min="{{ now()->toDateString() }}" value="{{ old('fecha_seguimiento', $consultation->fecha_seguimiento) }}">
+                    <input class="form-control" id="fecha-seguimiento" name="fecha_seguimiento" type="date" min="{{ now()->toDateString() }}" value="{{ old('fecha_seguimiento', $consultation->fecha_seguimiento) }}" @disabled(old('resultado', $consultation->resultado) !== 'SEGUIMIENTO')>
                     @error('fecha_seguimiento')<small class="field-error">{{ $message }}</small>@enderror
                 </div>
-                <div class="form-group form-span">
+                <div class="form-group form-span" data-referral-site-group @if (old('resultado', $consultation->resultado) !== 'DERIVACION') hidden @endif>
                     <label for="sede-derivacion">Sede de derivación, si corresponde</label>
-                    <select class="form-control" id="sede-derivacion" name="sede_derivacion_id">
+                    <select class="form-control" id="sede-derivacion" name="sede_derivacion_id" data-referral-site-select @disabled(old('resultado', $consultation->resultado) !== 'DERIVACION')>
                         <option value="">Selecciona al derivar</option>
                         @foreach ($referralSites as $site)
                             <option value="{{ $site->sede_id }}" @selected((string) old('sede_derivacion_id', $consultation->sede_derivacion_id) === (string) $site->sede_id)>{{ $site->nombre }}</option>
@@ -166,4 +174,25 @@
             </div>
         </section>
     </form>
+
+    @if ($canCreateTreatment)
+        <div class="notice notice-info" role="status" data-treatment-plan-create-status hidden></div>
+        <dialog class="delivery-order-dialog" data-treatment-plan-dialog aria-labelledby="treatment-plan-dialog-title">
+            <header class="delivery-order-dialog-header">
+                <div>
+                    <h2 id="treatment-plan-dialog-title">Crear plan de tratamiento</h2>
+                    <p>Paciente e ingreso asociados a esta consulta</p>
+                </div>
+                <form method="dialog">
+                    <button class="delivery-order-dialog-close" type="submit" aria-label="Cerrar formulario de plan de tratamiento">
+                        <i class="fa-solid fa-xmark"></i>
+                    </button>
+                </form>
+            </header>
+            <div class="delivery-order-dialog-body">
+                <p class="notice notice-warning" role="alert" data-treatment-plan-dialog-feedback hidden></p>
+                <div data-treatment-plan-form-host></div>
+            </div>
+        </dialog>
+    @endif
 @endsection

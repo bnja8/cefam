@@ -1,5 +1,9 @@
 @extends(request()->boolean('vista_previa') ? 'layouts.prescription-preview' : 'layouts.app')
 @section('content')
+    <style>
+        /* Mantiene A4 también en lectores móviles que no aplican la página con nombre. */
+        @page { size: A4 portrait; margin: 0; }
+    </style>
     <article class="prescription-print-sheet">
         <header class="prescription-print-header">
             <div class="prescription-print-brand">

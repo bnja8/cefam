@@ -8,7 +8,7 @@
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     @endunless
 </head>
-<body class="prescription-preview-page">
+<body class="prescription-preview-page print-prescription">
     <main id="main-content">
         @yield('content')
     </main>

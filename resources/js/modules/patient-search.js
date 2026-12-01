@@ -150,7 +150,9 @@ export const initializePatientSearch = () /* Callback que procesa el paso actual
             event.preventDefault();
             activeIndex = (activeIndex + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
             options.forEach((option, index)  => option.setAttribute('aria-selected', String(index === activeIndex)));
-            input.setAttribute('aria-activedescendant', options[activeIndex].id);
+            const activeOption = options[activeIndex];
+            input.setAttribute('aria-activedescendant', activeOption.id);
+            activeOption.scrollIntoView({ block: 'nearest' });
         });
 
         document.addEventListener('click', (event)  => {

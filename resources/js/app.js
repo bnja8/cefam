@@ -31,6 +31,8 @@ import { initializePrescriptionTreatmentPlan } from './modules/prescription-trea
 import { initializeUnidosisForm } from './modules/unidosis-form';
 import { initializeSupplyReceiptForms } from './modules/supply-receipt';
 import { initializeLoginCooldown } from './modules/login-cooldown';
+import { initializeConsultationTreatmentPlan } from './modules/consultation-treatment-plan';
+import { initializeConsultationFollowUpToggle } from './modules/consultation-followup-toggle';
 
 initializeLoginCooldown();
 initializeDateInputs();
@@ -64,3 +66,5 @@ initializeTreatmentPlanForm();
 initializePrescriptionTreatmentPlan();
 initializeUnidosisForm();
 initializeSupplyReceiptForms();
+initializeConsultationTreatmentPlan();
+initializeConsultationFollowUpToggle();
