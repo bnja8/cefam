@@ -1,6 +1,5 @@
 <?php
 
-
 namespace App\Http\Controllers\AuthorizedPeople;
 
 use App\Http\Controllers\Controller;
@@ -9,8 +8,8 @@ use App\Services\Audit\AuditLogger;
 use App\Services\Records\RecordAccessService;
 use App\Support\People\PersonName;
 use App\Support\People\Rut;
-use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -25,7 +24,6 @@ class AuthorizedPersonController extends Controller
         $user = Auth::user();
         abort_unless($user instanceof Usuario, 401);
         /** @var Usuario $user */
-
         $screen = $request->route('screen', 'list');
         if ($screen === 'create') {
             abort_unless($user->hasPermission('authorized-people.manage'), 403);
@@ -62,20 +60,19 @@ class AuthorizedPersonController extends Controller
 
         $authorizedPeople = DB::table('personas_autorizadas')
             ->join('pacientes', 'pacientes.rut', '=', 'personas_autorizadas.paciente_rut')
-            ->when($filters['paciente_rut'] ?? null,  fn ($query, $patientRut) => $query->where('pacientes.rut', $patientRut))
-            ->when(($filters['estado'] ?? null) === 'activo',  fn ($query) => $query->where('personas_autorizadas.activo', true))
-            ->when(($filters['estado'] ?? null) === 'inactivo',  fn ($query) => $query->where('personas_autorizadas.activo', false))
-            ->when($filters['buscar'] ?? null,  function ($query, string $search) {
+            ->when($filters['paciente_rut'] ?? null, fn ($query, $patientRut) => $query->where('pacientes.rut', $patientRut))
+            ->when(($filters['estado'] ?? null) === 'activo', fn ($query) => $query->where('personas_autorizadas.activo', true))
+            ->when(($filters['estado'] ?? null) === 'inactivo', fn ($query) => $query->where('personas_autorizadas.activo', false))
+            ->when($filters['buscar'] ?? null, function ($query, string $search) {
                 $term = '%'.$search.'%';
-                $rutTerm = '%'.Rut::limpiarRut($search).'%';
-                $query->where( function ($query) use ($search, $term, $rutTerm) {
-                    $query->where('personas_autorizadas.rut', 'like', $rutTerm)
-                        ->orWhere('pacientes.rut', 'like', $rutTerm)
+                $query->where(function ($query) use ($search, $term) {
+                    $query->where(fn ($rutQuery) => Rut::whereMatches($rutQuery, 'personas_autorizadas.rut', $search))
+                        ->orWhere(fn ($rutQuery) => Rut::whereMatches($rutQuery, 'pacientes.rut', $search))
                         ->orWhere('personas_autorizadas.vinculo', 'like', $term)
-                        ->orWhere( function ($nameQuery) use ($search) {
+                        ->orWhere(function ($nameQuery) use ($search) {
                             PersonName::whereMatches($nameQuery, 'personas_autorizadas', $search);
                         })
-                        ->orWhere( function ($nameQuery) use ($search) {
+                        ->orWhere(function ($nameQuery) use ($search) {
                             PersonName::whereMatches($nameQuery, 'pacientes', $search);
                         });
                 });
@@ -198,6 +195,7 @@ class AuthorizedPersonController extends Controller
             $routeName = $request->routeIs('api.v1.*')
                 ? 'api.v1.authorized-people.edit'
                 : 'authorized-people.edit';
+
             return response()->json([
                 'message' => 'Persona autorizada registrada.',
                 'data' => [
@@ -234,8 +232,7 @@ class AuthorizedPersonController extends Controller
         AuditLogger $audit,
         Request $request,
         RecordAccessService $recordAccess
-    ): View|JsonResponse
-    {
+    ): View|JsonResponse {
         $authorizedPerson = DB::table('personas_autorizadas')->where('public_id', $authorizedPersonPublicId)->first();
         abort_unless($authorizedPerson, 404);
         $authorizedPersonId = (int) $authorizedPerson->persona_autorizada_id;

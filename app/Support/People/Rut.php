@@ -1,7 +1,9 @@
 <?php
 
-
 namespace App\Support\People;
+
+use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 
 class Rut
 {
@@ -52,5 +54,35 @@ class Rut
         };
 
         return $verifier === $expectedVerifier;
+    }
+
+    public static function whereMatches(QueryBuilder|EloquentBuilder $query, string $column, string $term): void
+    {
+        $normalizedTerm = self::limpiarRut($term);
+        if ($normalizedTerm === '') {
+            $query->whereRaw('1 = 0');
+
+            return;
+        }
+
+        $query->whereRaw(
+            "REPLACE(REPLACE(REPLACE(UPPER({$column}), '.', ''), '-', ''), ' ', '') LIKE ?",
+            ['%'.$normalizedTerm.'%']
+        );
+    }
+
+    public static function whereEquals(QueryBuilder|EloquentBuilder $query, string $column, string $term): void
+    {
+        $normalizedTerm = self::limpiarRut($term);
+        if ($normalizedTerm === '') {
+            $query->whereRaw('1 = 0');
+
+            return;
+        }
+
+        $query->whereRaw(
+            "REPLACE(REPLACE(REPLACE(UPPER({$column}), '.', ''), '-', ''), ' ', '') = ?",
+            [$normalizedTerm]
+        );
     }
 }

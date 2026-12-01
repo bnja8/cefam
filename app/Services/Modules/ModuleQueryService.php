@@ -53,9 +53,8 @@ class ModuleQueryService
                 ->when($filters['rol_id'], fn ($query, $roleId) => $query->where('roles.rol_id', $roleId))
                 ->when($filters['buscar'], function ($query, string $search) {
                     $term = '%'.$search.'%';
-                    $rutTerm = '%'.Rut::limpiarRut($search).'%';
-                    $query->where(function ($query) use ($search, $term, $rutTerm) {
-                        $query->where('usuarios.rut', 'like', $rutTerm)
+                    $query->where(function ($query) use ($search, $term) {
+                        $query->where(fn ($rutQuery) => Rut::whereMatches($rutQuery, 'usuarios.rut', $search))
                             ->orWhere('usuarios.telefono', 'like', $term)
                             ->orWhere('roles.nombre', 'like', $term)
                             ->orWhere(function ($nameQuery) use ($search) {

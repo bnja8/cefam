@@ -1,27 +1,30 @@
 <?php
 
-
 namespace Tests\Feature;
 
-use App\Models\Usuario;
+use App\Http\Controllers\Modules\ModuleHubController;
 use App\Models\Rol;
+use App\Models\Usuario;
 use App\Providers\AppServiceProvider;
 use App\Services\Alerts\StockAlertService;
-use App\Services\Dispensations\DispensationStoreAction;
 use App\Services\Inventory\InventoryOperationService;
+use App\Services\Patients\PatientFileService;
 use App\Services\Records\RecordAccessService;
 use App\Support\Formatting\NumberFormat;
+use App\Support\People\PersonName;
 use App\Support\People\Rut;
+use Database\Seeders\AdministratorSeeder;
 use Database\Seeders\DemoDataSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
-use Illuminate\Http\UploadedFile;
 use Tests\TestCase;
 
 class FarmaciaFlowsTest extends TestCase
@@ -37,7 +40,7 @@ class FarmaciaFlowsTest extends TestCase
         config(['app.administrator_initial_password' => self::ADMIN_TEST_PASSWORD]);
         $this->seed();
         $testAdministratorRoleId = DB::table('roles')->insertGetId([
-            'public_id' => (string) \Illuminate\Support\Str::uuid(),
+            'public_id' => (string) Str::uuid(),
             'nombre' => 'admin_sistema',
             'descripcion' => 'Administrador de pruebas',
             'slug' => 'admin_sistema',
@@ -182,7 +185,7 @@ class FarmaciaFlowsTest extends TestCase
         $patientRut = '123456785';
         $timestamp = now()->toDateTimeString();
         $intakeId = DB::table('ingresos_pacientes')->insertGetId([
-            'public_id' => (string) \Illuminate\Support\Str::uuid(),
+            'public_id' => (string) Str::uuid(),
             'numero_ingreso' => 'ING-TEST-TREATMENT-CONTEXT',
             'sede_id' => $siteId,
             'paciente_rut' => $patientRut,
@@ -375,13 +378,13 @@ class FarmaciaFlowsTest extends TestCase
             'migration' => '2026_09_08_000000_prepare_farmacia_schema',
         ]);
 
-        \Illuminate\Support\Facades\Schema::dropIfExists('farmacia_migration_ownership');
+        Schema::dropIfExists('farmacia_migration_ownership');
 
         $migration = require database_path('migrations/2026_09_08_000000_prepare_farmacia_schema.php');
         $migration->down();
 
-        $this->assertTrue(\Illuminate\Support\Facades\Schema::hasTable('pacientes'));
-        $this->assertTrue(\Illuminate\Support\Facades\Schema::hasTable('usuarios'));
+        $this->assertTrue(Schema::hasTable('pacientes'));
+        $this->assertTrue(Schema::hasTable('usuarios'));
     }
 
     public function test_unused_product_and_prescription_columns_are_removed_from_schema(): void
@@ -909,7 +912,7 @@ class FarmaciaFlowsTest extends TestCase
 
     public function test_sidebar_does_not_repeat_routes_between_menu_groups(): void
     {
-        $navigation = app(\App\Http\Controllers\Modules\ModuleHubController::class)
+        $navigation = app(ModuleHubController::class)
             ->navigationFor(auth()->user());
 
         $routes = collect($navigation['principal_items'])
@@ -969,7 +972,7 @@ class FarmaciaFlowsTest extends TestCase
             ->assertSee('name="motivo_consulta"', false);
 
         $timestamp = now()->toDateTimeString();
-        $intakePublicId = (string) \Illuminate\Support\Str::uuid();
+        $intakePublicId = (string) Str::uuid();
         $intakeId = DB::table('ingresos_pacientes')->insertGetId([
             'public_id' => $intakePublicId,
             'numero_ingreso' => 'ING-TEST-ADMIN-001',
@@ -1129,6 +1132,105 @@ class FarmaciaFlowsTest extends TestCase
             ->assertSee('Plan de prueba');
     }
 
+    public function test_intake_rut_lookup_finds_existing_patients_with_formatted_ruts(): void
+    {
+        $patientPublicId = (string) Str::uuid();
+        DB::table('pacientes')->insert([
+            'rut' => '36.001.500-9',
+            'public_id' => $patientPublicId,
+            'nombre' => 'Paciente',
+            'apellidoPaterno' => 'Con RUT',
+            'apellidoMaterno' => 'Formateado',
+            'fecha_nacimiento' => '1990-01-01',
+            'activo' => true,
+        ]);
+
+        $this->getJson(route('patients.intakes.lookup-rut', ['rut' => '360015009']))
+            ->assertOk()
+            ->assertJsonPath('status', 'found')
+            ->assertJsonPath('prefill_url', fn (string $url): bool => str_contains($url, $patientPublicId));
+    }
+
+    public function test_person_lookup_finds_existing_professional_with_formatted_rut(): void
+    {
+        $formattedRut = '35.100.003-1';
+        DB::table('personal_salud')->insert([
+            'rut' => $formattedRut,
+            'public_id' => (string) Str::uuid(),
+            'nombre' => 'Profesional',
+            'apellidoPaterno' => 'RUT Guardado',
+            'apellidoMaterno' => 'Formateado',
+            'tipo_profesional' => 'Técnico Farmacéutico',
+            'creado_at' => now(),
+            'activo' => true,
+            'sede_id' => DB::table('sedes')->where('nombre', 'CESFAM Nueva Imperial')->value('sede_id'),
+        ]);
+
+        $adminRut = '12345674';
+        $adminRoleId = DB::table('usuario_rol')->where('usuario_rut', $adminRut)->value('rol_id');
+        $managementRoleId = DB::table('roles')->where('slug', 'gerencia')->value('rol_id');
+        DB::table('usuario_rol')->where('usuario_rut', $adminRut)->update(['rol_id' => $managementRoleId]);
+        $this->actingAs(Usuario::query()->findOrFail($adminRut));
+
+        $this->getJson(route('people.lookup', [
+            'rut' => '351000031',
+            'tipo' => 'personal_salud',
+        ]))
+            ->assertOk()
+            ->assertJsonPath('records.personal_salud.rut', $formattedRut)
+            ->assertJsonPath('records.personal_salud.nombre', 'Profesional');
+
+        DB::table('usuario_rol')->where('usuario_rut', $adminRut)->update(['rol_id' => $adminRoleId]);
+        $this->actingAs(Usuario::query()->findOrFail($adminRut));
+
+        $this->from(route('professionals.create'))
+            ->post(route('professionals.store'), [
+                'rut' => '351000031',
+                'nombre' => 'Duplicado',
+                'apellidoPaterno' => 'No guardar',
+                'apellidoMaterno' => 'Prueba',
+                'tipo_profesional' => 'Técnico Farmacéutico',
+            ])
+            ->assertSessionHasErrors('rut');
+    }
+
+    public function test_patient_and_professional_tables_match_ruts_with_or_without_separators(): void
+    {
+        $formattedRut = '36.001.500-9';
+        DB::table('pacientes')->insert([
+            'rut' => $formattedRut,
+            'public_id' => (string) Str::uuid(),
+            'nombre' => 'Paciente',
+            'apellidoPaterno' => 'RUT Formateado',
+            'apellidoMaterno' => 'Prueba',
+            'fecha_nacimiento' => '1990-01-01',
+            'activo' => true,
+        ]);
+        DB::table('personal_salud')->insert([
+            'rut' => $formattedRut,
+            'public_id' => (string) Str::uuid(),
+            'nombre' => 'Profesional',
+            'apellidoPaterno' => 'RUT Formateado',
+            'apellidoMaterno' => 'Prueba',
+            'tipo_profesional' => 'Técnico Farmacéutico',
+            'creado_at' => now(),
+            'activo' => true,
+            'sede_id' => DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id'),
+        ]);
+
+        foreach ([$formattedRut, '360015009'] as $search) {
+            $this->get(route('patients.index', ['buscar' => $search]))
+                ->assertOk()
+                ->assertViewHas('patients', fn ($patients): bool => $patients->getCollection()
+                    ->contains(fn ($patient): bool => $patient->rut === $formattedRut));
+
+            $this->get(route('professionals.index', ['buscar' => $search]))
+                ->assertOk()
+                ->assertViewHas('professionals', fn ($professionals): bool => $professionals->getCollection()
+                    ->contains(fn ($professional): bool => $professional->rut === $formattedRut));
+        }
+    }
+
     public function test_registering_an_intake_does_not_update_patient_demographics(): void
     {
         $adminRut = '12345674';
@@ -1226,7 +1328,7 @@ class FarmaciaFlowsTest extends TestCase
         $sedeId = (int) DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
         $patientRut = '123456785';
         $now = now();
-        $intakePublicId = (string) \Illuminate\Support\Str::uuid();
+        $intakePublicId = (string) Str::uuid();
         $intakeId = DB::table('ingresos_pacientes')->insertGetId([
             'public_id' => $intakePublicId,
             'numero_ingreso' => 'ING-TEST-FOLLOWUP-001',
@@ -1240,7 +1342,7 @@ class FarmaciaFlowsTest extends TestCase
             'created_at' => $now,
             'updated_at' => $now,
         ]);
-        $consultationPublicId = (string) \Illuminate\Support\Str::uuid();
+        $consultationPublicId = (string) Str::uuid();
         $consultationId = DB::table('consultas_medicas')->insertGetId([
             'public_id' => $consultationPublicId,
             'ingreso_id' => $intakeId,
@@ -1329,7 +1431,7 @@ class FarmaciaFlowsTest extends TestCase
         $patientRut = '123456785';
         $timestamp = now()->toDateTimeString();
         $unclassifiedId = DB::table('ingresos_pacientes')->insertGetId([
-            'public_id' => (string) \Illuminate\Support\Str::uuid(),
+            'public_id' => (string) Str::uuid(),
             'numero_ingreso' => 'ING-TEST-UNCLASSIFIED',
             'sede_id' => $sedeId,
             'paciente_rut' => $patientRut,
@@ -1342,7 +1444,7 @@ class FarmaciaFlowsTest extends TestCase
             'updated_at' => $timestamp,
         ]);
         $classifiedId = DB::table('ingresos_pacientes')->insertGetId([
-            'public_id' => (string) \Illuminate\Support\Str::uuid(),
+            'public_id' => (string) Str::uuid(),
             'numero_ingreso' => 'ING-TEST-CLASSIFIED',
             'sede_id' => $sedeId,
             'paciente_rut' => $patientRut,
@@ -1355,7 +1457,7 @@ class FarmaciaFlowsTest extends TestCase
             'updated_at' => $timestamp,
         ]);
         $pendingClassificationId = DB::table('ingresos_pacientes')->insertGetId([
-            'public_id' => (string) \Illuminate\Support\Str::uuid(),
+            'public_id' => (string) Str::uuid(),
             'numero_ingreso' => 'ING-TEST-PENDING-CLASSIFICATION',
             'sede_id' => $sedeId,
             'paciente_rut' => $patientRut,
@@ -1397,7 +1499,7 @@ class FarmaciaFlowsTest extends TestCase
         $patientRut = '123456785';
         $sedeId = (int) DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
         $timestamp = now();
-        $intakePublicId = (string) \Illuminate\Support\Str::uuid();
+        $intakePublicId = (string) Str::uuid();
         DB::table('ingresos_pacientes')->insert([
             'public_id' => $intakePublicId,
             'numero_ingreso' => 'ING-TEST-CLASSIFICATION',
@@ -1908,7 +2010,7 @@ class FarmaciaFlowsTest extends TestCase
         ]);
         DB::table('usuario_rol')->insert(['usuario_rut' => $oldRut, 'rol_id' => $adminRoleId]);
 
-        $this->seed(\Database\Seeders\AdministratorSeeder::class);
+        $this->seed(AdministratorSeeder::class);
 
         $this->assertDatabaseMissing('usuarios', ['rut' => $oldRut]);
         $this->assertDatabaseHas('usuarios', ['rut' => $newRut, 'password_hash' => $passwordHash]);
@@ -2138,7 +2240,7 @@ class FarmaciaFlowsTest extends TestCase
     {
         $patientId = DB::table('pacientes')->where('rut', '123456785')->value('rut');
         DB::table('personas_autorizadas')->insert([
-            'public_id' => (string) \Illuminate\Support\Str::uuid(),
+            'public_id' => (string) Str::uuid(),
             'paciente_rut' => $patientId,
             'rut' => '109876543',
             'nombre' => 'Representante',
@@ -2863,19 +2965,19 @@ class FarmaciaFlowsTest extends TestCase
         $patientRut = '77888999';
         DB::table('pacientes')->insert([
             'rut' => $patientRut,
-            'public_id' => (string) \Illuminate\Support\Str::uuid(),
+            'public_id' => (string) Str::uuid(),
             'nombre' => 'Paciente',
             'apellidoPaterno' => 'Reciente',
             'apellidoMaterno' => 'Prueba',
             'fecha_nacimiento' => '1990-01-01',
             'activo' => true,
         ]);
-        app(\App\Services\Patients\PatientFileService::class)->ensureForPatient($patientRut);
+        app(PatientFileService::class)->ensureForPatient($patientRut);
 
         $professionalRut = '77888001';
         DB::table('personal_salud')->insert([
             'rut' => $professionalRut,
-            'public_id' => (string) \Illuminate\Support\Str::uuid(),
+            'public_id' => (string) Str::uuid(),
             'nombre' => 'Profesional',
             'apellidoPaterno' => 'Reciente',
             'apellidoMaterno' => 'Prueba',
@@ -2884,7 +2986,7 @@ class FarmaciaFlowsTest extends TestCase
         ]);
 
         $programId = DB::table('programas_salud')->insertGetId([
-            'public_id' => (string) \Illuminate\Support\Str::uuid(),
+            'public_id' => (string) Str::uuid(),
             'nombre' => 'Programa reciente de prueba',
             'descripcion' => 'Creado para verificar el orden de la lista.',
             'activo' => true,
@@ -3480,7 +3582,7 @@ class FarmaciaFlowsTest extends TestCase
             ],
         ]);
 
-        $prescriptionPublicId = (string) \Illuminate\Support\Str::uuid();
+        $prescriptionPublicId = (string) Str::uuid();
         DB::table('recetas')->where('receta_id', $recipeId)->update(['public_id' => $prescriptionPublicId]);
         $this->get($this->signedRecordUrl('recipes.print', 'recetas', 'prescriptionPublicId', $prescriptionPublicId))
             ->assertOk()
@@ -3504,7 +3606,7 @@ class FarmaciaFlowsTest extends TestCase
 
         $orderId = DB::table('ordenes_entrega')->insertGetId([
             'entrega_id' => $deliveryId,
-            'public_id' => (string) \Illuminate\Support\Str::uuid(),
+            'public_id' => (string) Str::uuid(),
             'numero_orden' => 'ORD-RECENT-001',
             'fecha_generacion' => now(),
             'plantilla' => 'standard',
@@ -3522,7 +3624,7 @@ class FarmaciaFlowsTest extends TestCase
             ->assertDontSee('<table class="data-table">', false);
 
         $orderPublicId = DB::table('ordenes_entrega')->where('orden_entrega_id', $orderId)->value('public_id');
-        $receiptUrl = app(\App\Services\Records\RecordAccessService::class)->signedRoute(
+        $receiptUrl = app(RecordAccessService::class)->signedRoute(
             'delivery-orders.receipt',
             'entregas',
             $orderPublicId,
@@ -3645,7 +3747,7 @@ class FarmaciaFlowsTest extends TestCase
         );
         $this->getJson($apiUrl)
             ->assertOk()
-            ->assertJsonStructure(['data' => ['remesa' => ['codigo_remesa'], 'detalles' => [['producto']] ]]);
+            ->assertJsonStructure(['data' => ['remesa' => ['codigo_remesa'], 'detalles' => [['producto']]]]);
     }
 
     public function test_shipment_receipt_rejects_dates_with_years_longer_than_four_digits(): void
@@ -3857,7 +3959,7 @@ class FarmaciaFlowsTest extends TestCase
         $requesterRut = '99999999';
         $requesterData['rut'] = $requesterRut;
         if (Schema::hasColumn('usuarios', 'public_id')) {
-            $requesterData['public_id'] = (string) \Illuminate\Support\Str::uuid();
+            $requesterData['public_id'] = (string) Str::uuid();
         }
         DB::table('usuarios')->insert($requesterData);
         DB::table('solicitudes_reposicion')->where('solicitud_id', $requestId)->update(['usuario_rut' => $requesterRut]);
@@ -5767,7 +5869,7 @@ class FarmaciaFlowsTest extends TestCase
             'activo' => true,
         ]);
 
-        $notificationPublicId = (string) \Illuminate\Support\Str::uuid();
+        $notificationPublicId = (string) Str::uuid();
         $notificationId = DB::table('notificaciones')->insertGetId([
             'public_id' => $notificationPublicId,
             'usuario_rut' => Auth::id(),
@@ -5778,7 +5880,7 @@ class FarmaciaFlowsTest extends TestCase
             'accion_url' => route('alerts.index', [], false),
             'created_at' => now(),
         ]);
-        $otherNotificationPublicId = (string) \Illuminate\Support\Str::uuid();
+        $otherNotificationPublicId = (string) Str::uuid();
         $otherNotificationId = DB::table('notificaciones')->insertGetId([
             'public_id' => $otherNotificationPublicId,
             'usuario_rut' => $otherUserRut,
@@ -5805,7 +5907,7 @@ class FarmaciaFlowsTest extends TestCase
         $this->assertNull(DB::table('notificaciones')->where('notificacion_id', $otherNotificationId)->value('leida_at'));
 
         $unreadId = DB::table('notificaciones')->insertGetId([
-            'public_id' => (string) \Illuminate\Support\Str::uuid(),
+            'public_id' => (string) Str::uuid(),
             'usuario_rut' => Auth::id(),
             'tipo' => 'ALERTA_RESUELTA',
             'titulo' => 'Alerta resuelta',
@@ -5890,7 +5992,7 @@ class FarmaciaFlowsTest extends TestCase
     public function test_alert_list_filters_and_paginates_beyond_the_old_result_cap(): void
     {
         foreach (array_chunk(range(1, 210), 100) as $batch) {
-            DB::table('alertas')->insert(array_map( fn ($index) => [
+            DB::table('alertas')->insert(array_map(fn ($index) => [
                 'tipo_alerta' => 'DESCUADRE_CONTROLADO',
                 'mensaje' => 'alert-page-'.str_pad((string) $index, 3, '0', STR_PAD_LEFT),
                 'atendida' => false,
@@ -6750,7 +6852,7 @@ class FarmaciaFlowsTest extends TestCase
         $orderId = DB::table('ordenes_entrega')->where('entrega_id', $deliveryId)->value('orden_entrega_id');
         $this->assertDatabaseHas('entregas', [
             'entrega_id' => $deliveryId,
-            'paciente_nombre_snapshot' => \App\Support\People\PersonName::format(
+            'paciente_nombre_snapshot' => PersonName::format(
                 DB::table('pacientes')->where('rut', $patientRut)->first()
             ),
             'persona_autorizada_nombre_snapshot' => 'Ana Ejemplo Prueba',

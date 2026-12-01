@@ -46,6 +46,18 @@ class InstitutionalManagementAccessTest extends TestCase
         $this->assertPharmacyRolesExistForSite($siteId);
     }
 
+    public function test_site_administrator_phone_field_has_a_fixed_mobile_prefix(): void
+    {
+        $this->actingAs(Usuario::query()->findOrFail('12345674'))
+            ->get(route('sedes.create'))
+            ->assertOk()
+            ->assertSee('<span aria-hidden="true">+56 9</span>', false)
+            ->assertSee('id="admin-sede-telefono"', false)
+            ->assertSee('placeholder="12345678"', false)
+            ->assertSee('maxlength="8"', false)
+            ->assertDontSee('placeholder="+56 9 12345678"');
+    }
+
     public function test_gerencia_can_create_sites_and_enter_audited_site_admin_mode(): void
     {
         $gerencia = Usuario::query()->findOrFail('12345674');

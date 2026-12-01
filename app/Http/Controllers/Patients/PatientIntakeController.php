@@ -138,7 +138,17 @@ class PatientIntakeController extends Controller
                 fn ($attribute, $value, $fail) => Rut::validarRut($value) ?: $fail('El RUT ingresado no es válido.'),
             ],
         ]);
-        $patient = DB::table('pacientes')->where('rut', $data['rut'])->first(['public_id', 'activo']);
+        $patients = DB::table('pacientes')
+            ->whereRaw(
+                "REPLACE(REPLACE(REPLACE(UPPER(pacientes.rut), '.', ''), '-', ''), ' ', '') = ?",
+                [$data['rut']]
+            )
+            ->limit(2)
+            ->get(['public_id', 'activo']);
+        if ($patients->count() > 1) {
+            return response()->json(['status' => 'ambiguous']);
+        }
+        $patient = $patients->first();
         if (! $patient) {
             return response()->json([
                 'status' => 'not_found',

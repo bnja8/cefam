@@ -2,9 +2,9 @@
 
 namespace App\Services\Prescriptions;
 
+use App\Services\Sedes\SedeContext;
 use App\Support\People\PersonName;
 use App\Support\People\Rut;
-use App\Services\Sedes\SedeContext;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -16,8 +16,7 @@ class PrescriptionQueryService
         bool $activeProfessionals,
         ?string $selectedPatientRut = null,
         ?string $selectedProfessionalRut = null
-    ): array
-    {
+    ): array {
         $activeSedeId = $this->sedeContext->currentSedeId();
 
         return [
@@ -66,7 +65,7 @@ class PrescriptionQueryService
                 $query->where(function ($query) use ($term, $search) {
                     $query->where('recetas.numero_receta', 'like', $term)
                         ->orWhere('recetas.estado', 'like', $term)
-                        ->orWhere('pacientes.rut', 'like', '%'.Rut::limpiarRut($search).'%')
+                        ->orWhere(fn ($rutQuery) => Rut::whereMatches($rutQuery, 'pacientes.rut', $search))
                         ->orWhere(fn ($nameQuery) => PersonName::whereMatches($nameQuery, 'pacientes', $search))
                         ->orWhere(fn ($nameQuery) => PersonName::whereMatches($nameQuery, 'personal_salud', $search));
                 });

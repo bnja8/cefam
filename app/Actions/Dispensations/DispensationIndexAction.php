@@ -4,11 +4,11 @@ namespace App\Actions\Dispensations;
 
 use App\Rules\FourDigitDate;
 use App\Services\DeliveryOrders\DeliveryOrderData;
-use App\Services\Records\RecordAccessService;
 use App\Services\Patients\PatientRecordArchiver;
+use App\Services\Records\RecordAccessService;
+use App\Services\Sedes\SedeContext;
 use App\Support\People\PersonName;
 use App\Support\People\Rut;
-use App\Services\Sedes\SedeContext;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -23,8 +23,7 @@ class DispensationIndexAction
         DeliveryOrderData $deliveryOrderData,
         PatientRecordArchiver $recordArchiver,
         RecordAccessService $recordAccess
-    ): View|JsonResponse
-    {
+    ): View|JsonResponse {
         $screen = $request->route('screen', 'create');
         if ($screen === 'create') {
             $detailRows = old('detalles', []);
@@ -88,9 +87,9 @@ class DispensationIndexAction
         $recordArchiver->archiveExpired();
         $filters = $request->validate([
             'buscar' => ['nullable', 'string', 'max:100'],
-            'fecha' => ['nullable', 'bail', new FourDigitDate()],
-            'desde' => ['nullable', 'bail', new FourDigitDate()],
-            'hasta' => ['nullable', 'bail', new FourDigitDate(), 'after_or_equal:desde'],
+            'fecha' => ['nullable', 'bail', new FourDigitDate],
+            'desde' => ['nullable', 'bail', new FourDigitDate],
+            'hasta' => ['nullable', 'bail', new FourDigitDate, 'after_or_equal:desde'],
             'estado' => ['nullable', Rule::in(['PENDIENTE', 'CONFIRMADA', 'RECHAZADA', 'ANULADA'])],
         ]);
         $filters += ['estado' => 'CONFIRMADA'];
@@ -121,9 +120,8 @@ class DispensationIndexAction
             ->when($filters['hasta'] ?? null, fn ($query, $date) => $query->whereDate('entregas.fecha_hora', '<=', $date))
             ->when($filters['buscar'] ?? null, function ($query, string $search) {
                 $term = '%'.$search.'%';
-                $rutTerm = '%'.Rut::limpiarRut($search).'%';
-                $query->where(function ($query) use ($search, $term, $rutTerm) {
-                    $query->where('pacientes.rut', 'like', $rutTerm)
+                $query->where(function ($query) use ($search, $term) {
+                    $query->where(fn ($rutQuery) => Rut::whereMatches($rutQuery, 'pacientes.rut', $search))
                         ->orWhere(function ($nameQuery) use ($search) {
                             PersonName::whereMatches($nameQuery, 'pacientes', $search);
                         })

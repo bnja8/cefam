@@ -1,6 +1,5 @@
 <?php
 
-
 namespace App\Http\Controllers\Professionals;
 
 use App\Http\Controllers\Controller;
@@ -11,9 +10,10 @@ use App\Services\Sedes\SedeContext;
 use App\Services\Sedes\SedeManagementLinkService;
 use App\Support\People\PersonName;
 use App\Support\People\Rut;
-use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -52,15 +52,13 @@ class ProfessionalController extends Controller
         Request $request,
         RecordAccessService $recordAccess,
         SedeManagementLinkService $siteLinks
-    ): View|JsonResponse
-    {
+    ): View|JsonResponse {
         $user = Auth::user();
         abort_unless(
             $user instanceof Usuario && $user->hasPermission('personal.view'),
             403
         );
         /** @var Usuario $user */
-
         $screen = $request->boolean('mostrar_formulario') ? 'create' : $request->route('screen', 'list');
         if ($screen === 'create') {
             abort_unless($user->hasPermission('personal.create'), 403);
@@ -111,16 +109,15 @@ class ProfessionalController extends Controller
             ->leftJoin('sedes', 'sedes.sede_id', '=', 'personal_salud.sede_id')
             ->select('personal_salud.*', 'sedes.nombre as sede_nombre', PersonName::expression('personal_salud', 'nombre_completo'))
             ->when($filters['sede_id'] ?? null, fn ($query, int $siteId) => $query->where('personal_salud.sede_id', $siteId))
-            ->when(($filters['estado'] ?? null) === 'activo',  fn ($query) => $query->where('personal_salud.activo', true))
-            ->when(($filters['estado'] ?? null) === 'inactivo',  fn ($query) => $query->where('personal_salud.activo', false))
-            ->when($filters['tipo_profesional'] ?? null,  fn ($query, string $type) => $query->where('tipo_profesional', $type))
-            ->when($filters['buscar'] ?? null,  function ($query, string $search) {
+            ->when(($filters['estado'] ?? null) === 'activo', fn ($query) => $query->where('personal_salud.activo', true))
+            ->when(($filters['estado'] ?? null) === 'inactivo', fn ($query) => $query->where('personal_salud.activo', false))
+            ->when($filters['tipo_profesional'] ?? null, fn ($query, string $type) => $query->where('tipo_profesional', $type))
+            ->when($filters['buscar'] ?? null, function ($query, string $search) {
                 $term = '%'.$search.'%';
-                $rutTerm = '%'.Rut::limpiarRut($search).'%';
-                $query->where( function ($query) use ($search, $term, $rutTerm) {
-                    $query->where('personal_salud.rut', 'like', $rutTerm)
+                $query->where(function ($query) use ($search, $term) {
+                    $query->where(fn ($rutQuery) => Rut::whereMatches($rutQuery, 'personal_salud.rut', $search))
                         ->orWhere('personal_salud.tipo_profesional', 'like', $term)
-                        ->orWhere( fn ($nameQuery) => PersonName::whereMatches($nameQuery, 'personal_salud', $search));
+                        ->orWhere(fn ($nameQuery) => PersonName::whereMatches($nameQuery, 'personal_salud', $search));
                 });
             })
             ->orderByDesc('personal_salud.creado_at')
@@ -185,8 +182,7 @@ class ProfessionalController extends Controller
         Request $request,
         AuditLogger $audit,
         RecordAccessService $recordAccess
-    ): RedirectResponse|JsonResponse
-    {
+    ): RedirectResponse|JsonResponse {
         $user = Auth::user();
         if (! $user instanceof Usuario || ! $user->hasPermission('personal.create')) {
             $audit->record('ACCESO_DENEGADO', 'personal_salud', null, 'RECHAZADO');
@@ -204,6 +200,15 @@ class ProfessionalController extends Controller
                 'regex:/^\d{7,8}[0-9K]$/',
                 fn ($attribute, $value, $fail) => Rut::validarRut($value) ?: $fail('El RUT ingresado no es válido.'),
                 Rule::unique('personal_salud', 'rut'),
+                function ($attribute, $value, $fail): void {
+                    $query = DB::table('personal_salud');
+                    Rut::whereEquals($query, 'personal_salud.rut', $value);
+                    $storedRut = $query->value('rut');
+
+                    if (is_string($storedRut) && $storedRut !== $value) {
+                        $fail('Ya existe un registro de personal de salud con este RUT.');
+                    }
+                },
             ],
             'nombre' => ['required', 'string', 'max:50'],
             'apellidoPaterno' => ['required', 'string', 'max:50'],
@@ -283,8 +288,7 @@ class ProfessionalController extends Controller
         AuditLogger $audit,
         Request $request,
         RecordAccessService $recordAccess
-    ): View|JsonResponse
-    {
+    ): View|JsonResponse {
         $this->authorizeManagement($audit, $professionalPublicId, 'personal.edit');
         $professional = app(SedeContext::class)->scope(DB::table('personal_salud'), 'personal_salud.sede_id')->where('public_id', $professionalPublicId)->first();
         abort_unless($professional, 404);
@@ -302,6 +306,7 @@ class ProfessionalController extends Controller
                 ['professionalPublicId' => $professional->public_id],
                 $request
             );
+
             return response()->json([
                 'data' => $professional,
                 'options' => [
@@ -422,7 +427,7 @@ class ProfessionalController extends Controller
         }
     }
 
-    private function siteOptions(bool $canChooseAnySite, ?int $currentSedeId): \Illuminate\Support\Collection
+    private function siteOptions(bool $canChooseAnySite, ?int $currentSedeId): Collection
     {
         return DB::table('sedes')
             ->where('activa', true)

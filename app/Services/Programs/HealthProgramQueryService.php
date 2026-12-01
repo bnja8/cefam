@@ -2,10 +2,10 @@
 
 namespace App\Services\Programs;
 
+use App\Services\Sedes\SedeContext;
 use App\Support\People\PersonName;
 use App\Support\People\Rut;
 use Illuminate\Support\Facades\DB;
-use App\Services\Sedes\SedeContext;
 
 class HealthProgramQueryService
 {
@@ -58,9 +58,8 @@ class HealthProgramQueryService
             ->when($filters['hasta_afiliacion'] ?? null, fn ($query, $date) => $query->whereDate('paciente_programa.fecha_inicio', '<=', $date))
             ->when($filters['buscar_afiliacion'] ?? null, function ($query, string $search) {
                 $term = '%'.$search.'%';
-                $rutTerm = '%'.Rut::limpiarRut($search).'%';
-                $query->where(function ($query) use ($search, $term, $rutTerm) {
-                    $query->where('pacientes.rut', 'like', $rutTerm)
+                $query->where(function ($query) use ($search, $term) {
+                    $query->where(fn ($rutQuery) => Rut::whereMatches($rutQuery, 'pacientes.rut', $search))
                         ->orWhere('programas_salud.nombre', 'like', $term)
                         ->orWhere('paciente_programa.cobertura', 'like', $term)
                         ->orWhere(function ($nameQuery) use ($search) {

@@ -2,8 +2,9 @@
 
 namespace App\Services\Reports;
 
-use App\Support\People\PersonName;
 use App\Services\Sedes\SedeContext;
+use App\Support\People\PersonName;
+use App\Support\People\Rut;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -35,6 +36,7 @@ class ReportQueryService
                         ->orWhere('productos.numero_serie', 'like', $term)
                         ->orWhere('lotes.numero_lote', 'like', $term)
                         ->orWhere('entregas.entrega_id', 'like', $term)
+                        ->orWhere(fn ($rutQuery) => Rut::whereMatches($rutQuery, 'pacientes.rut', $search))
                         ->orWhere(function ($nameQuery) use ($search) {
                             PersonName::whereMatches($nameQuery, 'pacientes', $search);
                         });

@@ -10,6 +10,7 @@ use App\Services\Patients\MedicalProfessionalService;
 use App\Services\Records\RecordAccessService;
 use App\Services\Sedes\SedeContext;
 use App\Support\People\PersonName;
+use App\Support\People\Rut;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -39,7 +40,7 @@ class TreatmentController extends Controller
                 $query->where(function ($query) use ($like, $search): void {
                     $query->where('tratamientos.nombre', 'like', $like)
                         ->orWhere('tratamientos.objetivo', 'like', $like)
-                        ->orWhere('pacientes.rut', 'like', '%'.str_replace(['.', '-'], '', $search).'%')
+                        ->orWhere(fn ($rutQuery) => Rut::whereMatches($rutQuery, 'pacientes.rut', $search))
                         ->orWhere(fn ($nameQuery) => PersonName::whereMatches($nameQuery, 'pacientes', $search));
                 });
             })
@@ -306,8 +307,7 @@ class TreatmentController extends Controller
         Request $request,
         AuditLogger $audit,
         MedicalProfessionalService $professionals
-    ): RedirectResponse|JsonResponse
-    {
+    ): RedirectResponse|JsonResponse {
         $this->authorizePermission('recipes.create', $audit, 'tratamientos');
         $this->save($request, null, $audit, $professionals);
 
@@ -345,21 +345,21 @@ class TreatmentController extends Controller
             'nombre' => ['required', 'string', 'max:500'],
             'tipo_tratamiento' => ['required', Rule::in(['FARMACOLOGICO', 'NO_FARMACOLOGICO', 'MIXTO', 'SEGUIMIENTO'])],
             'objetivo' => ['required', 'string', 'max:4000'],
-            'fecha_inicio' => ['required', 'bail', new FourDigitDate()],
-            'fecha_termino' => ['nullable', 'bail', new FourDigitDate(), 'after_or_equal:fecha_inicio'],
+            'fecha_inicio' => ['required', 'bail', new FourDigitDate],
+            'fecha_termino' => ['nullable', 'bail', new FourDigitDate, 'after_or_equal:fecha_inicio'],
             'estado' => [$treatmentPublicId ? 'required' : 'nullable', Rule::in(['ACTIVO', 'SUSPENDIDO', 'FINALIZADO', 'CANCELADO'])],
             'medicamentos' => ['nullable', 'array', 'max:30'],
             'medicamentos.*.producto_id' => ['required_if:tipo_tratamiento,FARMACOLOGICO,MIXTO', 'integer', 'distinct'],
             'medicamentos.*.unidades_por_toma' => ['required_if:tipo_tratamiento,FARMACOLOGICO,MIXTO', 'numeric', 'decimal:0,2', 'gt:0'],
             'medicamentos.*.via_administracion' => ['required_if:tipo_tratamiento,FARMACOLOGICO,MIXTO', 'string', Rule::in(array_keys(config('pharmacy.administration_routes')))],
             'medicamentos.*.frecuencia' => ['required_if:tipo_tratamiento,FARMACOLOGICO,MIXTO', 'string', 'max:100'],
-            'medicamentos.*.fecha_inicio' => ['nullable', 'bail', new FourDigitDate()],
-            'medicamentos.*.fecha_termino' => ['nullable', 'bail', new FourDigitDate()],
+            'medicamentos.*.fecha_inicio' => ['nullable', 'bail', new FourDigitDate],
+            'medicamentos.*.fecha_termino' => ['nullable', 'bail', new FourDigitDate],
             'medicamentos.*.indicaciones' => ['nullable', 'string', 'max:1000'],
             'indicaciones' => ['nullable', 'array', 'max:30'],
             'indicaciones.*.indicacion' => ['required_if:tipo_tratamiento,NO_FARMACOLOGICO,MIXTO', 'string', 'max:2000'],
             'frecuencia_seguimiento' => ['nullable', 'string', 'max:120'],
-            'proximo_control' => ['nullable', 'bail', new FourDigitDate()],
+            'proximo_control' => ['nullable', 'bail', new FourDigitDate],
             'observaciones' => ['nullable', 'string', 'max:4000'],
         ], [
             'paciente_rut.exists' => 'El paciente seleccionado no está activo o dejó de estar disponible. Búscalo nuevamente y selecciónalo.',

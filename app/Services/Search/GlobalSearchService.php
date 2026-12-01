@@ -1,13 +1,12 @@
 <?php
 
-
 namespace App\Services\Search;
 
 use App\Models\Paciente;
 use App\Models\Producto;
+use App\Services\Sedes\SedeContext;
 use App\Support\People\PersonName;
 use App\Support\People\Rut;
-use App\Services\Sedes\SedeContext;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -18,19 +17,18 @@ class GlobalSearchService
     public function search(string $term): array
     {
         $like = '%'.$term.'%';
-        $rutLike = '%'.Rut::limpiarRut($term).'%';
 
         $patients = Paciente::query()
             ->active()
-            ->where( fn ($query) => $query
-                ->where('rut', 'like', $rutLike)
-                ->orWhere( fn ($nameQuery) => PersonName::whereMatches($nameQuery, 'pacientes', $term)))
+            ->where(fn ($query) => $query
+                ->where(fn ($rutQuery) => Rut::whereMatches($rutQuery, 'pacientes.rut', $term))
+                ->orWhere(fn ($nameQuery) => PersonName::whereMatches($nameQuery, 'pacientes', $term)))
             ->orderBy('apellidoPaterno')
             ->orderBy('apellidoMaterno')
             ->orderBy('nombre')
             ->limit(4)
             ->get(['rut', 'public_id', 'nombre', 'apellidoPaterno', 'apellidoMaterno'])
-            ->map( fn (Paciente $patient) => [
+            ->map(fn (Paciente $patient) => [
                 'type' => 'patient',
                 'title' => $patient->nombre_completo,
                 'detail' => $patient->rut,
@@ -40,16 +38,16 @@ class GlobalSearchService
 
         $products = Producto::query()
             ->active()
-            ->where( fn ($query) => $query
+            ->where(fn ($query) => $query
                 ->where('numero_serie', 'like', $like)
                 ->orWhere('nombre', 'like', $like)
-                ->orWhereHas('codigosBarra',  fn ($barcodeQuery) => $barcodeQuery
+                ->orWhereHas('codigosBarra', fn ($barcodeQuery) => $barcodeQuery
                     ->where('activo', true)
                     ->where('codigo_barra', 'like', $like)))
             ->orderBy('nombre')
             ->limit(4)
             ->get(['producto_id', 'numero_serie', 'nombre'])
-            ->map( fn (Producto $product) => [
+            ->map(fn (Producto $product) => [
                 'type' => 'product',
                 'title' => $product->nombre,
                 'detail' => $product->numero_serie,
@@ -62,7 +60,7 @@ class GlobalSearchService
             ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id')
             ->where('ubicaciones.sede_id', $this->sedeContext->currentSedeId())
             ->where('productos.activo', true)
-            ->where( fn ($query) => $query
+            ->where(fn ($query) => $query
                 ->where('lotes.numero_lote', 'like', $like)
                 ->orWhere('productos.nombre', 'like', $like)
                 ->orWhere('productos.numero_serie', 'like', $like))
@@ -76,7 +74,7 @@ class GlobalSearchService
                 'productos.nombre',
                 'ubicaciones.nombre as ubicacion',
             ])
-            ->map( fn (object $lot) => [
+            ->map(fn (object $lot) => [
                 'type' => 'lot',
                 'title' => $lot->numero_lote.' · '.$lot->nombre,
                 'detail' => $lot->codigo_producto.' · Vence '.Carbon::parse($lot->fecha_vencimiento)->format('d/m/Y').' · '.$lot->ubicacion,

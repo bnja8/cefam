@@ -1,6 +1,5 @@
 <?php
 
-
 namespace App\Http\Controllers\Patients;
 
 use App\Http\Controllers\Controller;
@@ -8,8 +7,9 @@ use App\Rules\PatientBirthDate;
 use App\Services\Audit\AuditLogger;
 use App\Services\Patients\PatientFileService;
 use App\Services\Records\RecordAccessService;
-use App\Support\People\PersonName;
+use App\Services\Sedes\SedeContext;
 use App\Support\People\ChileanMobilePhone;
+use App\Support\People\PersonName;
 use App\Support\People\Rut;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -46,21 +46,11 @@ class PatientController extends Controller
             'q' => ['required', 'string', 'min:2', 'max:100'],
         ]);
         $term = $filters['q'];
-        $cleanRut = Rut::limpiarRut($term);
-        $rutTerm = $cleanRut === '' ? null : '%'.$cleanRut.'%';
-
         $patients = DB::table('pacientes')
             ->where('activo', true)
-            ->where( function ($query) use ($rutTerm, $term) {
-                if ($rutTerm !== null) {
-                    $query->whereRaw(
-                        "REPLACE(REPLACE(REPLACE(UPPER(pacientes.rut), '.', ''), '-', ''), ' ', '') LIKE ?",
-                        [$rutTerm]
-                    )
-                        ->orWhere( fn ($nameQuery) => PersonName::whereMatches($nameQuery, 'pacientes', $term));
-                } else {
-                    PersonName::whereMatches($query, 'pacientes', $term);
-                }
+            ->where(function ($query) use ($term) {
+                $query->where(fn ($rutQuery) => Rut::whereMatches($rutQuery, 'pacientes.rut', $term))
+                    ->orWhere(fn ($nameQuery) => PersonName::whereMatches($nameQuery, 'pacientes', $term));
             })
             ->orderBy('apellidoPaterno')
             ->orderBy('apellidoMaterno')
@@ -122,8 +112,7 @@ class PatientController extends Controller
     public function index(
         Request $request,
         RecordAccessService $recordAccess
-    ): View|JsonResponse
-    {
+    ): View|JsonResponse {
         $screen = $request->boolean('mostrar_formulario') ? 'create' : $request->route('screen', 'list');
         if ($screen === 'create') {
             abort_unless(auth()->user()?->hasPermission('patients.create'), 403);
@@ -149,7 +138,7 @@ class PatientController extends Controller
             'programa_estado' => ['nullable', Rule::in(['todos', 'con_programa', 'sin_programa'])],
         ]);
         $today = now()->toDateString();
-        $activeProgramEnrollment =  fn ($query) => $query
+        $activeProgramEnrollment = fn ($query) => $query
             ->selectRaw('1')
             ->from('paciente_programa')
             ->join('programas_salud', 'programas_salud.programa_id', '=', 'paciente_programa.programa_id')
@@ -157,11 +146,11 @@ class PatientController extends Controller
             ->where('paciente_programa.activo', true)
             ->where('programas_salud.activo', true)
             ->whereDate('paciente_programa.fecha_inicio', '<=', $today)
-            ->where( function ($query) use ($today) {
+            ->where(function ($query) use ($today) {
                 $query->whereNull('paciente_programa.fecha_termino')
                     ->orWhereDate('paciente_programa.fecha_termino', '>=', $today);
             });
-        $activePrograms = app(\App\Services\Sedes\SedeContext::class)->scope(DB::table('programas_salud'))
+        $activePrograms = app(SedeContext::class)->scope(DB::table('programas_salud'))
             ->where('activo', true)
             ->orderBy('nombre')
             ->get(['programa_id', 'nombre']);
@@ -170,19 +159,18 @@ class PatientController extends Controller
             ->leftJoin('fichas_pacientes', 'fichas_pacientes.paciente_rut', '=', 'pacientes.rut')
             ->select('pacientes.*', PersonName::expression('pacientes', 'nombre_completo'))
             ->addSelect('fichas_pacientes.public_id as ficha_public_id')
-            ->when(($filters['estado'] ?? 'todos') === 'activo',  fn ($query) => $query->where('pacientes.activo', true))
-            ->when(($filters['estado'] ?? 'todos') === 'inactivo',  fn ($query) => $query->where('pacientes.activo', false))
-            ->when(($filters['programa_estado'] ?? 'todos') === 'con_programa' || ($filters['programa_id'] ?? null),  function ($query) use ($activeProgramEnrollment, $filters) {
-                $query->whereExists( fn ($activeEnrollment) => $activeProgramEnrollment($activeEnrollment)
-                    ->when($filters['programa_id'] ?? null,  fn ($programQuery, $programId) => $programQuery->where('programas_salud.programa_id', $programId)));
+            ->when(($filters['estado'] ?? 'todos') === 'activo', fn ($query) => $query->where('pacientes.activo', true))
+            ->when(($filters['estado'] ?? 'todos') === 'inactivo', fn ($query) => $query->where('pacientes.activo', false))
+            ->when(($filters['programa_estado'] ?? 'todos') === 'con_programa' || ($filters['programa_id'] ?? null), function ($query) use ($activeProgramEnrollment, $filters) {
+                $query->whereExists(fn ($activeEnrollment) => $activeProgramEnrollment($activeEnrollment)
+                    ->when($filters['programa_id'] ?? null, fn ($programQuery, $programId) => $programQuery->where('programas_salud.programa_id', $programId)));
             })
-            ->when(($filters['programa_estado'] ?? 'todos') === 'sin_programa',  fn ($query) => $query->whereNotExists($activeProgramEnrollment))
-            ->when($filters['buscar'] ?? null,  function ($query, string $search) {
+            ->when(($filters['programa_estado'] ?? 'todos') === 'sin_programa', fn ($query) => $query->whereNotExists($activeProgramEnrollment))
+            ->when($filters['buscar'] ?? null, function ($query, string $search) {
                 $term = '%'.$search.'%';
-                $rutTerm = '%'.Rut::limpiarRut($search).'%';
-                $query->where( function ($query) use ($search, $term, $rutTerm) {
-                    $query->where('pacientes.rut', 'like', $rutTerm)
-                        ->orWhere( fn ($nameQuery) => PersonName::whereMatches($nameQuery, 'pacientes', $search));
+                $query->where(function ($query) use ($search) {
+                    $query->where(fn ($rutQuery) => Rut::whereMatches($rutQuery, 'pacientes.rut', $search))
+                        ->orWhere(fn ($nameQuery) => PersonName::whereMatches($nameQuery, 'pacientes', $search));
                 });
             })
             ->orderByDesc('fichas_pacientes.ficha_id')
@@ -193,11 +181,11 @@ class PatientController extends Controller
         $patientRuts = $patients->getCollection()->pluck('rut')->filter()->values()->all();
         $activeEnrollments = DB::table('paciente_programa')
             ->join('programas_salud', 'programas_salud.programa_id', '=', 'paciente_programa.programa_id')
-            ->when($patientRuts !== [],  fn ($query) => $query->whereIn('paciente_programa.paciente_rut', $patientRuts))
+            ->when($patientRuts !== [], fn ($query) => $query->whereIn('paciente_programa.paciente_rut', $patientRuts))
             ->where('paciente_programa.activo', true)
             ->where('programas_salud.activo', true)
             ->whereDate('paciente_programa.fecha_inicio', '<=', now()->toDateString())
-            ->where( function ($query) {
+            ->where(function ($query) {
                 $query->whereNull('paciente_programa.fecha_termino')
                     ->orWhereDate('paciente_programa.fecha_termino', '>=', now()->toDateString());
             })
@@ -216,7 +204,7 @@ class PatientController extends Controller
                 'activo',
             ]);
         $authorizedPeopleByPatient = $authorizedPeople->groupBy('paciente_rut');
-        $patients->getCollection()->transform( function ($patient) use ($programsByPatient, $authorizedPeopleByPatient) {
+        $patients->getCollection()->transform(function ($patient) use ($programsByPatient, $authorizedPeopleByPatient) {
             $patient->programas = $programsByPatient->get($patient->rut, collect());
             $patient->personas_autorizadas = $authorizedPeopleByPatient->get($patient->rut, collect());
 
@@ -281,8 +269,7 @@ class PatientController extends Controller
         AuditLogger $audit,
         PatientFileService $patientFiles,
         RecordAccessService $recordAccess
-    ): RedirectResponse|JsonResponse
-    {
+    ): RedirectResponse|JsonResponse {
         $this->authorizePermission('patients.create', $audit, 'pacientes');
         $request->merge([
             'rut' => Rut::limpiarRut((string) $request->input('rut', '')),
@@ -300,7 +287,7 @@ class PatientController extends Controller
             'nombre' => ['required', 'string', 'max:50'],
             'apellidoPaterno' => ['required', 'string', 'max:50'],
             'apellidoMaterno' => ['required', 'string', 'max:50'],
-            'fecha_nacimiento' => ['required', 'bail', new PatientBirthDate()],
+            'fecha_nacimiento' => ['required', 'bail', new PatientBirthDate],
             'telefono' => ['nullable', 'string', 'regex:/^\+56 9 \d{8}$/'],
             'direccion' => ['nullable', 'string', 'max:180'],
             'comuna' => ['nullable', 'string', 'max:100'],
@@ -353,8 +340,7 @@ class PatientController extends Controller
         AuditLogger $audit,
         Request $request,
         RecordAccessService $recordAccess
-    ): View|JsonResponse
-    {
+    ): View|JsonResponse {
         $this->authorizePermission('patients.edit', $audit, 'pacientes');
         $patient = DB::table('pacientes')->where('public_id', $patientPublicId)->first();
         abort_unless($patient, 404);
@@ -384,8 +370,7 @@ class PatientController extends Controller
         string $patientPublicId,
         AuditLogger $audit,
         RecordAccessService $recordAccess
-    ): RedirectResponse|JsonResponse
-    {
+    ): RedirectResponse|JsonResponse {
         $this->authorizePermission('patients.edit', $audit, 'pacientes');
         $patient = DB::table('pacientes')->where('public_id', $patientPublicId)->first();
         abort_unless($patient, 404);
@@ -403,7 +388,7 @@ class PatientController extends Controller
             'nombre' => ['required', 'string', 'max:50'],
             'apellidoPaterno' => ['required', 'string', 'max:50'],
             'apellidoMaterno' => ['required', 'string', 'max:50'],
-            'fecha_nacimiento' => ['nullable', 'bail', new PatientBirthDate()],
+            'fecha_nacimiento' => ['nullable', 'bail', new PatientBirthDate],
             'telefono' => ['nullable', 'string', 'regex:/^\+56 9 \d{8}$/'],
             'direccion' => ['nullable', 'string', 'max:180'],
             'comuna' => ['nullable', 'string', 'max:100'],

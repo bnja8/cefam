@@ -59,11 +59,7 @@
                             <input class="form-control" id="admin-sede-apellido-materno" name="apellido_materno_administrador" value="{{ old('apellido_materno_administrador') }}" maxlength="50" required>
                             @error('apellido_materno_administrador')<small class="field-error">{{ $message }}</small>@enderror
                         </div>
-                        <div class="form-group">
-                            <label for="admin-sede-telefono">Teléfono</label>
-                            <input class="form-control" id="admin-sede-telefono" name="telefono" value="{{ old('telefono') }}" placeholder="+56 9 12345678">
-                            @error('telefono')<small class="field-error">{{ $message }}</small>@enderror
-                        </div>
+                        <x-phone-input id="admin-sede-telefono" />
                         <div class="form-group">
                             <label for="admin-sede-password">Contraseña temporal * (mínimo 12 caracteres)</label>
                             <input class="form-control" id="admin-sede-password" type="password" name="password_administrador" minlength="12" required autocomplete="new-password">

@@ -247,6 +247,13 @@ export const initializePatientIntakeForm = () => {
                 status.textContent = 'Este RUT tiene una ficha desactivada. Contacta a un administrador para reactivarla.';
                 return;
             }
+            if (result.status === 'ambiguous') {
+                patientPublicId.value = '';
+                setPatientMode('empty');
+                setActive(false);
+                status.textContent = 'Hay más de una ficha con este RUT. Contacta a un administrador para corregir los registros antes de continuar.';
+                return;
+            }
 
             activateNewPatient(preserveFormValues, result.can_create === true);
         } catch (error) {

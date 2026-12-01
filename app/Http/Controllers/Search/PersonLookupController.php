@@ -57,7 +57,8 @@ class PersonLookupController extends Controller
                 continue;
             }
 
-            $query = DB::table($table)->where('rut', $rut);
+            $query = DB::table($table);
+            Rut::whereEquals($query, "{$table}.rut", $rut);
             if ($table === 'usuarios' && $type === 'personal_salud') {
                 $siteId = app(SedeContext::class)->currentSedeId($user);
                 if ($siteId === null) {
@@ -65,14 +66,20 @@ class PersonLookupController extends Controller
                 }
                 $query->where('usuarios.sede_id', $siteId);
             }
+            $staffLookupSedeId = null;
             if ($table === 'personal_salud') {
-                $siteId = $type === 'usuarios'
-                    ? $this->accountLookupSiteId($user, $data['sede_id'] ?? null)
-                    : app(SedeContext::class)->currentSedeId($user);
-                if ($siteId === null) {
+                if ($type === 'usuarios') {
+                    $staffLookupSedeId = $this->accountLookupSiteId($user, $data['sede_id'] ?? null);
+                } elseif (! ($type === 'personal_salud' && ($user->isSystemAdmin() || $user->isGerencia()))) {
+                    $staffLookupSedeId = app(SedeContext::class)->currentSedeId($user);
+                }
+
+                if ($staffLookupSedeId === null && ! ($type === 'personal_salud' && ($user->isSystemAdmin() || $user->isGerencia()))) {
                     continue;
                 }
-                $query->where('personal_salud.sede_id', $siteId);
+                if ($staffLookupSedeId !== null) {
+                    $query->where('personal_salud.sede_id', $staffLookupSedeId);
+                }
                 if ($type === 'usuarios') {
                     // Las cuentas solo se vinculan a fichas activas de la sede administrada.
                     $query->where('personal_salud.activo', true);
@@ -84,13 +91,23 @@ class PersonLookupController extends Controller
             $record = $table === 'personal_salud'
                 ? $query->first(array_merge($columns, ['usuario_rut']))
                 : $query->first($columns);
+            if ($table === 'personal_salud'
+                && $type === 'personal_salud'
+                && $record === null
+                && $staffLookupSedeId !== null) {
+                $globalQuery = DB::table('personal_salud');
+                Rut::whereEquals($globalQuery, 'personal_salud.rut', $rut);
+                $record = $globalQuery->first(['rut']);
+            }
             if ($table === 'personal_salud' && $record) {
                 // No se expone el RUT vinculado; basta un indicador para mostrar el estado de asociación.
-                $record->tiene_cuenta = $record->usuario_rut !== null;
+                $record->tiene_cuenta = isset($record->usuario_rut) && $record->usuario_rut !== null;
                 unset($record->usuario_rut);
             }
             if ($table === 'pacientes' && $record && is_string($record->public_id) && $record->public_id !== '') {
-                $fichaPublicId = DB::table('fichas_pacientes')->where('paciente_rut', $rut)->value('public_id');
+                $fichaPublicId = DB::table('fichas_pacientes')
+                    ->where('paciente_rut', $record->rut)
+                    ->value('public_id');
                 if (is_string($fichaPublicId) && $fichaPublicId !== '') {
                     $record->file_url = $recordAccess->signedRoute(
                         'patients.file', 'fichas', $fichaPublicId,

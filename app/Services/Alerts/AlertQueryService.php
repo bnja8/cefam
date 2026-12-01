@@ -2,10 +2,11 @@
 
 namespace App\Services\Alerts;
 
-use App\Support\People\PersonName;
 use App\Services\Sedes\SedeContext;
-use Illuminate\Support\Carbon;
+use App\Support\People\PersonName;
+use App\Support\People\Rut;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 class AlertQueryService
@@ -174,10 +175,10 @@ class AlertQueryService
                         ->orWhere('historial_alertas.tipo_evento', 'like', $term)
                         ->orWhere('alertas.tipo_alerta', 'like', $term)
                         ->orWhere('historial_alertas.descripcion', 'like', $term)
-                        ->orWhere('historial_alertas.usuario_rut', 'like', $term)
-                        ->orWhere('historial_alertas.responsable_anterior_rut', 'like', $term)
-                        ->orWhere('historial_alertas.responsable_nuevo_rut', 'like', $term)
-                        ->orWhere('alertas.responsable_rut', 'like', $term);
+                        ->orWhere(fn ($rutQuery) => Rut::whereMatches($rutQuery, 'historial_alertas.usuario_rut', $search))
+                        ->orWhere(fn ($rutQuery) => Rut::whereMatches($rutQuery, 'historial_alertas.responsable_anterior_rut', $search))
+                        ->orWhere(fn ($rutQuery) => Rut::whereMatches($rutQuery, 'historial_alertas.responsable_nuevo_rut', $search))
+                        ->orWhere(fn ($rutQuery) => Rut::whereMatches($rutQuery, 'alertas.responsable_rut', $search));
 
                     if (ctype_digit($search)) {
                         $searchQuery->orWhere('alertas.alerta_id', (int) $search);
