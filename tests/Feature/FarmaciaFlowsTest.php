@@ -221,6 +221,53 @@ class FarmaciaFlowsTest extends TestCase
         ]);
     }
 
+    public function test_treatment_options_and_creation_resolve_a_formatted_patient_rut(): void
+    {
+        $formattedRut = '35.100.003-1';
+        DB::table('pacientes')->insert([
+            'rut' => $formattedRut,
+            'public_id' => (string) Str::uuid(),
+            'nombre' => 'Paciente',
+            'apellidoPaterno' => 'RUT Formateado',
+            'apellidoMaterno' => 'Tratamiento',
+            'fecha_nacimiento' => '1990-01-01',
+            'activo' => true,
+        ]);
+        $siteId = (int) DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
+        $timestamp = now()->toDateTimeString();
+        $intakeId = DB::table('ingresos_pacientes')->insertGetId([
+            'public_id' => (string) Str::uuid(),
+            'numero_ingreso' => 'ING-TEST-FORMATTED-RUT',
+            'sede_id' => $siteId,
+            'paciente_rut' => $formattedRut,
+            'tipo_atencion' => 'PRIMERA_CONSULTA',
+            'motivo_consulta' => 'Consulta de prueba',
+            'estado' => 'EN_CONSULTA',
+            'registrado_por_rut' => '12345674',
+            'fecha_hora_ingreso' => $timestamp,
+            'created_at' => $timestamp,
+            'updated_at' => $timestamp,
+        ]);
+
+        $this->getJson(route('treatments.patient-options', ['paciente_rut' => '351000031']))
+            ->assertOk()
+            ->assertJsonPath('episodios.0.ingreso_id', $intakeId);
+
+        $this->postJson(route('treatments.store'), [
+            'paciente_rut' => '351000031',
+            'nombre' => 'Plan para RUT heredado',
+            'tipo_tratamiento' => 'NO_FARMACOLOGICO',
+            'objetivo' => 'Verificar que el RUT heredado se resuelva correctamente.',
+            'fecha_inicio' => now()->toDateString(),
+            'indicaciones' => [['indicacion' => 'Mantener seguimiento.']],
+        ])->assertCreated();
+
+        $this->assertDatabaseHas('tratamientos', [
+            'paciente_rut' => $formattedRut,
+            'nombre' => 'Plan para RUT heredado',
+        ]);
+    }
+
     private function supplyReceiptMetadata(bool $linkedToRequest = false): array
     {
         $metadata = [
@@ -1072,8 +1119,14 @@ class FarmaciaFlowsTest extends TestCase
             ->assertSee('data-referral-value="DERIVACION"', false)
             ->assertSee('data-referral-site-group', false)
             ->assertSee('data-referral-site-select', false)
-            ->assertSee('Crear receta para este episodio')
+            ->assertSee('Registrar receta de esta atención')
+            ->assertSee('href="'.route('treatments.create', ['ingreso_id' => $intakeId]).'"', false)
+            ->assertSee('data-open-treatment-plan', false)
             ->assertSee('name="diagnostico"', false);
+        $this->get(route('treatments.create', ['ingreso_id' => $intakeId]))
+            ->assertOk()
+            ->assertSee('data-treatment-plan-form', false)
+            ->assertSee('value="'.$intakeId.'"', false);
         $prescriptionUrl = app(RecordAccessService::class)->signedRoute(
             'recipes.consultation.create',
             'ingresos_pacientes',

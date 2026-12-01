@@ -3,12 +3,12 @@
     <x-page-header title="Consulta médica" description="Registra la atención y las recetas que el profesional emite para este episodio.">
         <x-slot:actions>
             @if ($canCreateTreatment)
-                <button
+                <a
                     class="btn btn-outline"
-                    type="button"
+                    href="{{ route('treatments.create', ['ingreso_id' => $intake->ingreso_id]) }}"
                     data-open-treatment-plan
                     data-treatment-form-url="{{ route('treatments.create', ['ingreso_id' => $intake->ingreso_id]) }}"
-                >Crear plan de tratamiento</button>
+                >Crear plan de tratamiento</a>
             @endif
             @if ($prescriptionUrl)<a class="btn btn-primary" href="{{ $prescriptionUrl }}">Registrar receta de esta atención</a>@endif
             <a class="btn btn-outline" href="{{ route('patients.consultations.queue') }}">Volver a la cola médica</a>

@@ -2,12 +2,12 @@ import { initializeDynamicForms } from './forms';
 import { initializeTreatmentPlanForm } from './treatment-plan-form';
 
 export const initializeConsultationTreatmentPlan = () => {
-    const button = document.querySelector('[data-open-treatment-plan]');
+    const actionLink = document.querySelector('[data-open-treatment-plan]');
     const dialog = document.querySelector('[data-treatment-plan-dialog]');
     const host = dialog?.querySelector('[data-treatment-plan-form-host]');
     const feedback = dialog?.querySelector('[data-treatment-plan-dialog-feedback]');
     const success = document.querySelector('[data-treatment-plan-create-status]');
-    if (!button || !dialog || !host || !feedback || !success) return;
+    if (!actionLink || !dialog || !host || !feedback || !success) return;
 
     let loaded = false;
     let loading = false;
@@ -21,11 +21,10 @@ export const initializeConsultationTreatmentPlan = () => {
         if (loaded || loading) return;
 
         loading = true;
-        button.disabled = true;
         host.textContent = 'Cargando formulario…';
         feedback.hidden = true;
         try {
-            const response = await fetch(button.dataset.treatmentFormUrl, {
+            const response = await fetch(actionLink.dataset.treatmentFormUrl, {
                 headers: { Accept: 'text/html' },
             });
             if (!response.ok) {
@@ -83,12 +82,15 @@ export const initializeConsultationTreatmentPlan = () => {
             showFeedback(error.message || 'No fue posible cargar el formulario del plan.');
         } finally {
             loading = false;
-            button.disabled = false;
         }
     };
 
-    button.addEventListener('click', () => {
-        dialog.showModal();
+    actionLink.addEventListener('click', (event) => {
+        if (!dialog.open) {
+            if (typeof dialog.showModal !== 'function') return;
+            dialog.showModal();
+        }
+        event.preventDefault();
         loadForm();
     });
 };

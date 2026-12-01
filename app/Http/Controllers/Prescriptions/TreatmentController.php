@@ -239,11 +239,16 @@ class TreatmentController extends Controller
     {
         $this->authorizePermission('recipes.create', $audit, 'tratamientos');
         $data = $request->validate([
-            'paciente_rut' => ['required', 'string', 'max:12', Rule::exists('pacientes', 'rut')->where('activo', true)],
+            'paciente_rut' => ['required', 'string', 'max:12'],
             'exclude_tratamiento_id' => ['nullable', 'integer'],
-        ], [
-            'paciente_rut.exists' => 'El paciente seleccionado no está activo o dejó de estar disponible. Búscalo nuevamente y selecciónalo.',
         ]);
+        $patientRut = $this->resolvePatientRut($data['paciente_rut'], true);
+        if ($patientRut === null) {
+            throw ValidationException::withMessages([
+                'paciente_rut' => 'El paciente seleccionado no está activo o dejó de estar disponible. Búscalo nuevamente y selecciónalo.',
+            ]);
+        }
+        $data['paciente_rut'] = $patientRut;
         $sedeContext = app(SedeContext::class);
         $sedeId = $sedeContext->writeSedeId();
         $today = now()->toDateString();
@@ -339,7 +344,7 @@ class TreatmentController extends Controller
         $sedeContext = app(SedeContext::class);
         $sedeId = $sedeContext->writeSedeId();
         $data = $request->validate([
-            'paciente_rut' => ['required', 'string', 'max:12', Rule::exists('pacientes', 'rut')],
+            'paciente_rut' => ['required', 'string', 'max:12'],
             'ingreso_id' => ['nullable', 'integer'],
             'tratamiento_origen_id' => ['nullable', 'integer'],
             'nombre' => ['required', 'string', 'max:500'],
@@ -361,9 +366,14 @@ class TreatmentController extends Controller
             'frecuencia_seguimiento' => ['nullable', 'string', 'max:120'],
             'proximo_control' => ['nullable', 'bail', new FourDigitDate],
             'observaciones' => ['nullable', 'string', 'max:4000'],
-        ], [
-            'paciente_rut.exists' => 'El paciente seleccionado no está activo o dejó de estar disponible. Búscalo nuevamente y selecciónalo.',
         ]);
+        $patientRut = $this->resolvePatientRut($data['paciente_rut']);
+        if ($patientRut === null) {
+            throw ValidationException::withMessages([
+                'paciente_rut' => 'El paciente seleccionado no está activo o dejó de estar disponible. Búscalo nuevamente y selecciónalo.',
+            ]);
+        }
+        $data['paciente_rut'] = $patientRut;
         $hasMedicationPlan = in_array($data['tipo_tratamiento'], ['FARMACOLOGICO', 'MIXTO'], true);
         $hasNonPharmacologicalPlan = in_array($data['tipo_tratamiento'], ['NO_FARMACOLOGICO', 'MIXTO'], true);
         $medications = array_values(array_filter($data['medicamentos'] ?? [], fn ($row) => ! empty($row['producto_id'])));
@@ -573,5 +583,25 @@ class TreatmentController extends Controller
             ->where('rut', $patientRut)
             ->where('activo', true)
             ->first(['rut', 'public_id', PersonName::expression('pacientes', 'nombre_completo')]);
+    }
+
+    private function resolvePatientRut(string $rut, bool $requireActive = false): ?string
+    {
+        $query = DB::table('pacientes');
+        Rut::whereEquals($query, 'pacientes.rut', $rut);
+        $patients = $query->get(['rut', 'activo']);
+
+        if ($patients->count() > 1) {
+            throw ValidationException::withMessages([
+                'paciente_rut' => 'Hay más de un registro para este RUT. Contacta a un administrador para revisar la ficha.',
+            ]);
+        }
+
+        $patient = $patients->first();
+        if (! $patient || ($requireActive && ! $patient->activo)) {
+            return null;
+        }
+
+        return (string) $patient->rut;
     }
 }
