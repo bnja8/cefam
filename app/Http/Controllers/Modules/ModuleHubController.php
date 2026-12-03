@@ -433,6 +433,15 @@ class ModuleHubController extends Controller
                 'active_routes' => ['sedes.*', 'facilities.*'],
             ],
             [
+                'key' => 'programas-salud',
+                'title' => 'Programas de Salud',
+                'items' => $user->hasPermission('programs.view')
+                    ? [$item('Programas', 'Consulta y administra los programas de salud.', 'fa-heart-pulse', 'programs.index')]
+                    : [],
+                'subsections' => [],
+                'active_routes' => ['programs.*'],
+            ],
+            [
                 'key' => 'usuarios-personal',
                 'title' => 'Usuarios y personal',
                 'items' => array_values(array_filter([

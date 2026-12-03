@@ -506,6 +506,24 @@ class InstitutionalManagementAccessTest extends TestCase
         ]);
     }
 
+    public function test_gerencia_can_open_health_programs_from_the_institutional_sidebar(): void
+    {
+        $gerencia = Usuario::query()->findOrFail('12345674');
+
+        $this->actingAs($gerencia)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('Programas de Salud')
+            ->assertSee('Programas')
+            ->assertDontSee('Consultar programas')
+            ->assertSee('href="'.route('programs.index').'"', false)
+            ->assertSeeInOrder(['Red de establecimientos', 'Sedes', 'Programas de Salud', 'Programas', 'Usuarios y personal'], false);
+
+        $this->get(route('programs.index'))
+            ->assertOk()
+            ->assertSee(route('programs.create'), false);
+    }
+
     public function test_gerencia_can_manage_a_site_without_entering_its_operational_context(): void
     {
         $gerencia = Usuario::query()->findOrFail('12345674');
