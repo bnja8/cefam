@@ -135,6 +135,7 @@ class InventoryStockQueryService
                 'productos.public_id',
                 'productos.numero_serie as codigo_producto',
                 'productos.nombre as producto',
+                'productos.imagen_producto',
                 'productos.activo',
                 'productos.es_controlado',
                 'productos.tipo_control_legal',

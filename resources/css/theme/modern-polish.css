@@ -7,6 +7,9 @@
     --border-strong: #cbd8e1;
     --primary: #0b5578;
     --primary-dark: #083f5a;
+    --button-primary: #003B7A;
+    --button-primary-hover: #002F62;
+    --button-secondary: #FFFFFF;
     --success: #237a52;
     --warning: #9a6419;
     --danger: #b23a45;
@@ -147,6 +150,30 @@ body {
     box-shadow: 0 4px 12px rgba(11, 85, 120, .12);
 }
 
+.btn-primary {
+    color: #fff;
+    background: var(--button-primary);
+    border-color: var(--button-primary);
+}
+
+.btn-primary:hover:not(:disabled) {
+    background: var(--button-primary-hover);
+    border-color: var(--button-primary-hover);
+    box-shadow: 0 7px 16px rgba(0, 59, 122, .18);
+}
+
+.btn-outline {
+    color: var(--text);
+    background: var(--button-secondary);
+    border-color: var(--border-strong);
+}
+
+.btn-outline:hover:not(:disabled) {
+    color: var(--button-primary);
+    background: var(--button-secondary);
+    border-color: var(--button-primary);
+}
+
 .btn-primary:hover {
     box-shadow: 0 7px 16px rgba(11, 85, 120, .18);
     transform: translateY(-1px);
@@ -182,24 +209,41 @@ textarea:focus {
     align-items: start;
 }
 
-.report-movement-filters {
-    grid-template-columns: minmax(240px, 1.4fr) minmax(190px, 1.1fr) minmax(130px, .75fr) minmax(130px, .75fr);
+.form-grid.report-filter-form {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 230px));
     align-items: end;
+    gap: 10px;
 }
 
-.report-movement-filters .form-actions {
-    grid-column: 1 / -1;
+.form-grid.report-filter-form .form-group {
+    min-width: 0;
 }
 
-.report-kardex-filters,
-.report-delivery-filters {
-    grid-template-columns: minmax(260px, 1.5fr) minmax(130px, .75fr) minmax(130px, .75fr);
+.form-grid.report-filter-form .form-group label {
+    margin-bottom: 4px;
+    font-size: 11px;
+}
+
+.form-grid.report-filter-form .form-control {
+    min-height: 37px;
+    padding: 6px 9px;
+    font-size: 12px;
+}
+
+.form-grid.report-filter-form .form-actions {
+    grid-column: auto;
+    display: flex;
     align-items: end;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 7px;
+    justify-self: start;
+    align-self: end;
 }
 
-.report-kardex-filters .form-actions,
-.report-delivery-filters .form-actions {
-    grid-column: 1 / -1;
+.form-grid.report-filter-form .form-actions .btn {
+    min-height: 37px;
+    padding: 7px 10px;
 }
 
 .inventory-adjustment-detail-row {
@@ -218,13 +262,8 @@ textarea:focus {
 .adjustment-request-item + .adjustment-request-item { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
 
 @media (max-width: 920px) {
-    .report-movement-filters {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .report-kardex-filters,
-    .report-delivery-filters {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+    .form-grid.report-filter-form {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
     }
 }
 
@@ -240,12 +279,12 @@ textarea:focus {
 }
 
 @media (max-width: 540px) {
-    .report-movement-filters {
+    .form-grid.report-filter-form {
         grid-template-columns: minmax(0, 1fr);
     }
 
-    .report-kardex-filters {
-        grid-template-columns: minmax(0, 1fr);
+    .form-grid.report-filter-form .form-actions {
+        grid-column: 1 / -1;
     }
 
     .detail-row.inventory-adjustment-detail-row:not(.prescription-detail-row):not(.supply-detail-row) {

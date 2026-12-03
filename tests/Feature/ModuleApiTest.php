@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Usuario;
+use App\Services\Records\RecordAccessService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -60,38 +61,61 @@ class ModuleApiTest extends TestCase
     {
         $this->actingAs(Usuario::where('rut', '12345674')->firstOrFail());
         $productId = DB::table('productos')->where('numero_serie', 'MED-001')->value('producto_id');
+        $productPublicId = (string) DB::table('productos')->where('producto_id', $productId)->value('public_id');
+        $productDetailUrl = $this->signedRecordUrl(
+            'api.v1.inventory.show',
+            'productos',
+            $productPublicId,
+            'productPublicId'
+        );
 
         $this->getJson('/api/v1/inventory?buscar=Paracetamol')
             ->assertOk()
             ->assertJsonStructure(['data', 'current_page', 'last_page'])
             ->assertJsonPath('data.0.medicamento_id', (int) $productId);
 
-        $this->getJson("/api/v1/inventory/{$productId}")
+        $this->getJson($productDetailUrl)
             ->assertOk()
             ->assertJsonStructure(['data' => ['producto', 'lotes', 'stock_por_ubicacion', 'stock_disponible']])
             ->assertJsonPath('data.producto.producto_id', $productId);
     }
 
-    public function test_prescription_can_register_a_treatment_for_the_same_patient_atomically(): void
+    public function test_prescription_can_link_an_existing_treatment_for_the_same_patient_atomically(): void
     {
         $this->actingAs(Usuario::where('rut', '12345674')->firstOrFail());
         $patientRut = DB::table('pacientes')->where('rut', '123456785')->value('rut');
+        $patientPublicId = (string) DB::table('pacientes')->where('rut', $patientRut)->value('public_id');
+        $prescriptionStoreUrl = $this->signedRecordUrl(
+            'api.v1.prescriptions.store',
+            'pacientes',
+            $patientPublicId,
+            'patientPublicId'
+        );
         $professionalRut = DB::table('personal_salud')->value('rut');
         $productId = DB::table('productos')->where('numero_serie', 'MED-001')->value('producto_id');
+        $treatmentId = DB::table('tratamientos')->insertGetId([
+            'paciente_rut' => $patientRut,
+            'descripcion' => 'Tratamiento para receta API',
+            'nombre' => 'Plan de prueba API',
+            'tipo_tratamiento' => 'FARMACOLOGICO',
+            'objetivo' => 'Seguimiento farmacológico de prueba.',
+            'fecha_inicio' => now()->toDateString(),
+            'fecha_termino' => now()->addMonth()->toDateString(),
+            'activo' => true,
+            'estado' => 'ACTIVO',
+            'sede_id' => DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id'),
+        ]);
         $startDate = now()->toDateString();
         $endDate = now()->addMonth()->toDateString();
 
-        $response = $this->postJson('/api/v1/prescriptions', [
+        $response = $this->postJson($prescriptionStoreUrl, [
             'paciente_rut' => $patientRut,
             'profesional_rut' => $professionalRut,
             'numero_receta' => 'REC-TREATMENT-API-001',
             'fecha_emision' => $startDate,
             'fecha_vencimiento' => $endDate,
             'tipo_receta' => 'ESTANDAR',
-            'indicar_tratamiento' => true,
-            'tratamiento' => [
-                'descripcion' => 'Tratamiento indicado desde la receta',
-            ],
+            'tratamiento_id' => $treatmentId,
             'detalles' => [[
                 'producto_id' => $productId,
                 'cantidad_indicada' => 14,
@@ -102,14 +126,12 @@ class ModuleApiTest extends TestCase
         ]);
 
         $response->assertCreated()
-            ->assertJsonPath('data.message', 'Receta registrada y tratamiento vinculado al paciente.')
-            ->assertJsonStructure(['data' => ['receta_id', 'tratamiento_id']]);
-        $this->assertDatabaseHas('tratamientos', [
-            'tratamiento_id' => $response->json('data.tratamiento_id'),
+            ->assertJsonPath('data.message', 'Receta registrada y vinculada al plan seleccionado.')
+            ->assertJsonPath('data.tratamiento_id', $treatmentId);
+        $this->assertDatabaseHas('recetas', [
+            'receta_id' => $response->json('data.receta_id'),
             'paciente_rut' => $patientRut,
-            'descripcion' => 'Tratamiento indicado desde la receta',
-            'fecha_inicio' => $startDate,
-            'fecha_termino' => $endDate,
+            'tratamiento_id' => $treatmentId,
         ]);
     }
 
@@ -117,6 +139,13 @@ class ModuleApiTest extends TestCase
     {
         $this->actingAs(Usuario::where('rut', '12345674')->firstOrFail());
         $productId = DB::table('productos')->where('numero_serie', 'MED-001')->value('producto_id');
+        $productPublicId = (string) DB::table('productos')->where('producto_id', $productId)->value('public_id');
+        $catalogProductUrl = $this->signedRecordUrl(
+            'api.v1.inventory.catalog.show',
+            'productos',
+            $productPublicId,
+            'productPublicId'
+        );
 
         $this->getJson('/api/v1/inventory/catalog')
             ->assertOk()
@@ -124,7 +153,7 @@ class ModuleApiTest extends TestCase
         $this->getJson('/api/v1/inventory/catalog/options')
             ->assertOk()
             ->assertJsonStructure(['data' => ['categorias', 'dosageForms', 'measurementUnits']]);
-        $this->getJson("/api/v1/inventory/catalog/{$productId}")
+        $this->getJson($catalogProductUrl)
             ->assertOk()
             ->assertJsonStructure(['data' => ['product', 'categories', 'ingredients', 'presentations']]);
         $catalogCategoryId = DB::table('categorias_producto')->value('categoria_id');
@@ -145,11 +174,24 @@ class ModuleApiTest extends TestCase
             'descripcion_categoria' => 'Prueba de catálogo',
         ])->assertCreated();
         $categoryId = $categoryResponse->json('categoria_id');
+        $categoryPublicId = (string) DB::table('categorias_producto')->where('categoria_id', $categoryId)->value('public_id');
+        $categoryShowUrl = $this->signedRecordUrl(
+            'api.v1.inventory.categories.show',
+            'catalogo',
+            $categoryPublicId,
+            'categoryPublicId'
+        );
+        $categoryUpdateUrl = $this->signedRecordUrl(
+            'api.v1.inventory.categories.update',
+            'catalogo',
+            $categoryPublicId,
+            'categoryPublicId'
+        );
         $this->getJson('/api/v1/inventory/categories')->assertOk()->assertJsonStructure(['data' => ['data']]);
-        $this->getJson("/api/v1/inventory/categories/{$categoryId}")
+        $this->getJson($categoryShowUrl)
             ->assertOk()
             ->assertJsonPath('data.nombre', 'Categoría API');
-        $this->putJson("/api/v1/inventory/categories/{$categoryId}", [
+        $this->putJson($categoryUpdateUrl, [
             'nombre_categoria' => 'Categoría API editada',
             'descripcion_categoria' => 'Actualizada',
         ])->assertOk();
@@ -160,11 +202,24 @@ class ModuleApiTest extends TestCase
             'descripcion' => 'Prueba de ubicaciones',
         ])->assertCreated();
         $locationId = $locationResponse->json('ubicacion_id');
+        $locationPublicId = (string) DB::table('ubicaciones')->where('ubicacion_id', $locationId)->value('public_id');
+        $locationShowUrl = $this->signedRecordUrl(
+            'api.v1.inventory.locations.show',
+            'catalogo',
+            $locationPublicId,
+            'locationPublicId'
+        );
+        $locationUpdateUrl = $this->signedRecordUrl(
+            'api.v1.inventory.locations.update',
+            'catalogo',
+            $locationPublicId,
+            'locationPublicId'
+        );
         $this->getJson('/api/v1/inventory/locations')->assertOk()->assertJsonStructure(['data' => ['data'], 'types']);
-        $this->getJson("/api/v1/inventory/locations/{$locationId}")
+        $this->getJson($locationShowUrl)
             ->assertOk()
             ->assertJsonPath('data.typeLocked', false);
-        $this->putJson("/api/v1/inventory/locations/{$locationId}", [
+        $this->putJson($locationUpdateUrl, [
             'nombre' => 'Ubicación API editada',
             'tipo' => 'BODEGA',
             'descripcion' => 'Actualizada',
@@ -244,5 +299,20 @@ class ModuleApiTest extends TestCase
             ->assertJsonPath('recepcion_url', route('api.v1.supplies.shipments.store'));
 
         $this->assertDatabaseMissing('lotes', ['numero_lote' => $lotNumber]);
+    }
+
+    private function signedRecordUrl(string $routeName, string $section, string $publicId, string $parameter): string
+    {
+        $request = request();
+        $request->setUserResolver(static fn () => auth()->user());
+        $request->setLaravelSession(app('session.store'));
+
+        return app(RecordAccessService::class)->signedRoute(
+            $routeName,
+            $section,
+            $publicId,
+            [$parameter => $publicId],
+            $request
+        );
     }
 }

@@ -16,10 +16,12 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use RuntimeException;
 use Throwable;
 
 class SupplyReceiptAction
@@ -485,8 +487,16 @@ class SupplyReceiptAction
             return $shipmentId;
             });
         } catch (Throwable $exception) {
-            if ($storedDocumentPaths !== []) {
-                Storage::disk('local')->delete($storedDocumentPaths);
+            if ($storedDocumentPaths !== []
+                && ! Storage::disk('local')->delete($storedDocumentPaths)) {
+                Log::critical('Receipt rollback could not remove all partially uploaded documents.', [
+                    'paths' => $storedDocumentPaths,
+                ]);
+                throw new RuntimeException(
+                    'La recepción fue revertida, pero no se pudieron eliminar los documentos parciales; se requiere recuperación operativa.',
+                    0,
+                    $exception
+                );
             }
 
             throw $exception;

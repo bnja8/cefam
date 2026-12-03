@@ -43,6 +43,7 @@ const resolveBarcode = async (target, barcode) /* Callback que procesa el paso a
             }));
         }
     } catch (error) {
+        console.error('Falló la búsqueda por código de barras.', error);
         status.textContent = error instanceof Error ? error.message : 'Ocurrió un error al buscar el código.';
     }
 };
@@ -80,7 +81,8 @@ const refreshFefoPreview = async (productSelect) => {
 
         const requested = Number(quantityInput?.value || 0);
         let remaining = requested;
-        const lots = Array.isArray(result.lotes) ? result.lotes : [];
+        const lots = result?.lotes;
+        if (!Array.isArray(lots)) throw new Error('La respuesta no contiene la disponibilidad por lote.');
         const availability = lots
             .map((lot)  => `(vence ${formatDate(lot.fecha_vencimiento)}; ${formatQuantity(lot.cantidad_disponible)} disp.)`)
             .join(' ');
@@ -109,6 +111,7 @@ const refreshFefoPreview = async (productSelect) => {
         }
         status.dataset.state = remaining > 0 ? 'warning' : 'success';
     } catch (error) {
+        console.error('Falló la consulta de disponibilidad FEFO.', error);
         if (requestId === productSelect.dataset.fefoRequest) {
             status.dataset.state = 'error';
             status.textContent = error instanceof Error ? error.message : 'No se pudo consultar la disponibilidad FEFO.';

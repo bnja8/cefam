@@ -15,21 +15,27 @@
                 @if ($canManageCatalog)
                     <a class="btn btn-outline" href="{{ $editUrl }}"><i class="fa-solid fa-pen" aria-hidden="true"></i> Editar producto</a>
                 @endif
+            </x-slot:actions>
             </x-page-header>
 
             <div class="product-stock-navigation">
                 <a class="btn btn-outline" href="{{ route('inventory.index') }}"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Volver al inventario</a>
             </div>
 
-            <div class="product-stock-context">
-                <span class="product-stock-code"><i class="fa-solid fa-barcode" aria-hidden="true"></i>{{ $product->codigo_producto }}</span>
-                <span>{{ $product->categoria }}</span>
-                <span>Unidad base: <strong>{{ $product->unidad_base_codigo }}</strong></span>
-                @if ($criticalLocationCount > 0)
-                    <span class="badge badge-warning"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> {{ $criticalLocationCount }} {{ $criticalLocationCount === 1 ? 'ubicación bajo mínimo' : 'ubicaciones bajo mínimo' }}</span>
-                @else
-                    <span class="badge badge-success"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Ubicaciones dentro de rango</span>
+            <div class="product-stock-identity">
+                @if ($product->imagen_producto)
+                    <img class="product-stock-image" src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($product->imagen_producto) }}" alt="Imagen de {{ $product->nombre }}">
                 @endif
+                <div class="product-stock-context">
+                    <span class="product-stock-code"><i class="fa-solid fa-barcode" aria-hidden="true"></i>{{ $product->codigo_producto }}</span>
+                    <span>{{ $product->categoria }}</span>
+                    <span>Unidad base: <strong>{{ $product->unidad_base_codigo }}</strong></span>
+                    @if ($criticalLocationCount > 0)
+                        <span class="badge badge-warning"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> {{ $criticalLocationCount }} {{ $criticalLocationCount === 1 ? 'ubicación bajo mínimo' : 'ubicaciones bajo mínimo' }}</span>
+                    @else
+                        <span class="badge badge-success"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Ubicaciones dentro de rango</span>
+                    @endif
+                </div>
             </div>
 
             <section class="product-stock-summary" aria-label="Resumen de existencias del producto">

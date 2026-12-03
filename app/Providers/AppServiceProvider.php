@@ -10,6 +10,7 @@ use App\Models\Producto;
 use App\Models\Usuario;
 use App\Models\RecordAccessRecord;
 use App\Policies\RecordAccessPolicy;
+use App\Services\Patients\MedicalProfessionalService;
 use App\View\Composers\AppLayoutComposer;
 use App\View\Composers\TopbarComposer;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -38,6 +39,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Producto::class, RecordAccessPolicy::class);
         Gate::policy(Usuario::class, RecordAccessPolicy::class);
         Gate::policy(RecordAccessRecord::class, RecordAccessPolicy::class);
+        Gate::define('view-medical-queue', [MedicalProfessionalService::class, 'canViewQueue']);
 
         View::composer('layouts.app', AppLayoutComposer::class);
         View::composer('partials.topbar', TopbarComposer::class);

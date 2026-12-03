@@ -7,8 +7,10 @@ use App\Rules\FourDigitDate;
 use App\Models\Usuario;
 use App\Services\Audit\AuditLogger;
 use App\Services\Patients\PatientFileService;
+use App\Services\Patients\ClinicalHistoryAccessService;
 use App\Services\Patients\MedicalProfessionalService;
 use App\Services\Patients\PatientRecordArchiver;
+use App\Services\Notifications\PatientEmailNotificationService;
 use App\Services\Prescriptions\PrescriptionQueryService;
 use App\Services\Records\RecordAccessService;
 use App\Services\Sedes\SedeContext;
@@ -76,11 +78,15 @@ class PrescriptionController extends Controller
                 return;
             }
 
+            $printParameters = ['prescriptionPublicId' => $prescription->public_id];
+            if (! $request->routeIs('api.v1.*')) {
+                $printParameters['vista_previa'] = '1';
+            }
             $prescription->print_url = $recordAccess->signedRoute(
                 $printRoute,
                 'recetas',
                 $prescription->public_id,
-                ['prescriptionPublicId' => $prescription->public_id],
+                $printParameters,
                 $request
             );
         });
@@ -89,6 +95,12 @@ class PrescriptionController extends Controller
             ? DB::table('recetas')->where('receta_id', $confirmedPrescriptionId)->value('public_id')
             : null;
         $canPrintConfirmedPrescription = $request->user()?->hasPermission('recipes.print') ?? false;
+        $confirmedPrescriptionPrintParameters = $confirmedPrescriptionPublicId
+            ? ['prescriptionPublicId' => $confirmedPrescriptionPublicId]
+            : [];
+        if (! $request->routeIs('api.v1.*') && $confirmedPrescriptionPublicId) {
+            $confirmedPrescriptionPrintParameters['vista_previa'] = '1';
+        }
         $data = [
             'screen' => 'list',
             'prescriptions' => $prescriptions,
@@ -100,7 +112,7 @@ class PrescriptionController extends Controller
                     $printRoute,
                     'recetas',
                     $confirmedPrescriptionPublicId,
-                    ['prescriptionPublicId' => $confirmedPrescriptionPublicId],
+                    $confirmedPrescriptionPrintParameters,
                     $request
                 )
                 : null,
@@ -165,7 +177,8 @@ class PrescriptionController extends Controller
         MedicalProfessionalService $professionals,
         AuditLogger $audit,
         PatientFileService $patientFiles,
-        RecordAccessService $recordAccess
+        RecordAccessService $recordAccess,
+        PatientEmailNotificationService $patientEmails
     ): RedirectResponse|JsonResponse {
         $this->authorizePermission('recipes.create', $audit, 'recetas');
         $context = $this->consultationContext(
@@ -182,7 +195,15 @@ class PrescriptionController extends Controller
             'usuario_rut' => (string) $context->usuario_rut,
         ]);
 
-        return $this->store($request, $patientPublicId, $audit, $patientFiles, $recordAccess, $professionals);
+        return $this->store(
+            $request,
+            $patientPublicId,
+            $audit,
+            $patientFiles,
+            $recordAccess,
+            $professionals,
+            $patientEmails
+        );
     }
 
     public function searchProducts(Request $request, PrescriptionQueryService $queries): JsonResponse
@@ -198,7 +219,13 @@ class PrescriptionController extends Controller
         return response()->json($queries->searchProducts($term));
     }
 
-    public function print(Request $request, string $prescriptionPublicId, PrescriptionQueryService $queries, AuditLogger $audit): View|JsonResponse
+    public function print(
+        Request $request,
+        string $prescriptionPublicId,
+        PrescriptionQueryService $queries,
+        ClinicalHistoryAccessService $clinicalHistory,
+        AuditLogger $audit
+    ): View|JsonResponse
     {
         $this->authorizePermission('recipes.print', $audit, 'recetas');
         $prescriptionId = DB::table('recetas')
@@ -207,6 +234,26 @@ class PrescriptionController extends Controller
         abort_unless($prescriptionId !== null, 404);
         $prescriptionId = (int) $prescriptionId;
         ['prescription' => $prescription, 'details' => $details] = $queries->printable($prescriptionId);
+        $user = $request->user();
+        abort_unless($user instanceof Usuario, 403);
+        $scope = $clinicalHistory->scopeForPatient($user, (string) $prescription->paciente_rut);
+        if (! $clinicalHistory->allowsRecordRead($user, (string) $prescription->paciente_rut, (int) $prescription->sede_id)) {
+            $clinicalHistory->recordDenied(
+                $user,
+                'recetas',
+                $prescriptionId,
+                (int) ($scope['active_sede_id'] ?? 0),
+                (int) $prescription->sede_id,
+                $audit
+            );
+        }
+        if ($scope['can_view_inter_site'] && (int) $prescription->sede_id !== $scope['active_sede_id']) {
+            $audit->record('CONSULTA_DOCUMENTO_CLINICO_INTERSEDE', 'recetas', $prescriptionId, 'EXITOSO', [
+                'sede_contexto_id' => $scope['active_sede_id'],
+                'sede_origen_id' => (int) $prescription->sede_id,
+                'contexto_ingreso_id' => $scope['context_intake_id'],
+            ]);
+        }
 
         return ($request->routeIs('api.v1.*') || $request->expectsJson())
             ? response()->json(['data' => compact('prescription', 'details')])
@@ -220,7 +267,8 @@ class PrescriptionController extends Controller
         AuditLogger $audit,
         PatientFileService $patientFiles,
         RecordAccessService $recordAccess,
-        MedicalProfessionalService $medicalProfessionals
+        MedicalProfessionalService $medicalProfessionals,
+        PatientEmailNotificationService $patientEmails
     ): RedirectResponse|JsonResponse
     {
         $this->authorizePermission('recipes.create', $audit, 'recetas');
@@ -265,6 +313,10 @@ class PrescriptionController extends Controller
         if ($prescriptionContext !== null && ! is_array($prescriptionContext)) {
             abort(403);
         }
+        $user = $request->user();
+        abort_unless($user instanceof Usuario, 403);
+        $creatorRut = (string) $user->getAuthIdentifier();
+        $request->merge(['fecha_emision' => now()->toDateString()]);
 
         $data = $request->validate([
             'paciente_rut' => ['required', 'string', 'max:12', 'exists:pacientes,rut,activo,1'],
@@ -274,7 +326,6 @@ class PrescriptionController extends Controller
                 'max:12',
                 Rule::exists('personal_salud', 'rut')->where(fn ($query) => $query->where('activo', true)->where('sede_id', $sedeId)),
             ],
-            'numero_receta' => ['required', 'string', 'max:100', Rule::unique('recetas', 'numero_receta')->where('sede_id', $sedeId)],
             'fecha_emision' => ['required', 'bail', new FourDigitDate(), 'before_or_equal:today'],
             'fecha_vencimiento' => ['required', 'bail', new FourDigitDate(), 'after_or_equal:fecha_emision'],
             'tipo_receta' => ['required', 'in:ESTANDAR,RETENIDA'],
@@ -304,8 +355,6 @@ class PrescriptionController extends Controller
             ]);
         }
 
-        $user = $request->user();
-        $userId = $user instanceof Usuario ? (string) $user->getAuthIdentifier() : null;
         $result = DB::transaction(function () use (
             $data,
             $audit,
@@ -313,7 +362,7 @@ class PrescriptionController extends Controller
             $medicalProfessionals,
             $prescriptionContext,
             $user,
-            $userId,
+            $creatorRut,
             $sedeId
         ) {
             $patientIsActive = DB::table('pacientes')
@@ -342,14 +391,13 @@ class PrescriptionController extends Controller
             }
             $fichaId = $patientFiles->ensureForPatient($data['paciente_rut']);
             if (is_array($prescriptionContext)) {
-                abort_unless($user instanceof Usuario && is_string($userId), 403);
                 $professional = $medicalProfessionals->forAttendingUser($user, $sedeId, true);
                 $intake = DB::table('ingresos_pacientes')
                     ->where('ingreso_id', $prescriptionContext['ingreso_id'])
                     ->where('paciente_rut', $data['paciente_rut'])
                     ->where('sede_id', $sedeId)
                     ->where('estado', 'EN_CONSULTA')
-                    ->where('atendido_por_rut', $userId)
+                    ->where('atendido_por_rut', $creatorRut)
                     ->lockForUpdate()
                     ->first(['ingreso_id']);
                 $consultation = DB::table('consultas_medicas')
@@ -361,7 +409,7 @@ class PrescriptionController extends Controller
                         fn ($query) => $query->where('profesional_rut', $professional->rut),
                         fn ($query) => $query->whereNull('profesional_rut')
                     )
-                    ->where('usuario_rut', $userId)
+                    ->where('usuario_rut', $creatorRut)
                     ->where('estado', 'BORRADOR')
                     ->lockForUpdate()
                     ->first(['consulta_id']);
@@ -419,6 +467,7 @@ class PrescriptionController extends Controller
                     fn ($ingredient) => rtrim(rtrim(number_format((float) $ingredient->concentracion_cantidad, 4, '.', ''), '0'), '.').' '.$ingredient->unidad.' '.$ingredient->nombre
                 )->implode('; '));
 
+            $folio = 'REC-'.now()->format('Y').'-'.Str::upper((string) Str::uuid());
             $prescriptionId = DB::table('recetas')->insertGetId([
                 'public_id' => (string) Str::uuid(),
                 'paciente_rut' => $data['paciente_rut'],
@@ -426,9 +475,10 @@ class PrescriptionController extends Controller
                 'ingreso_id' => is_array($prescriptionContext) ? $prescriptionContext['ingreso_id'] : null,
                 'consulta_id' => is_array($prescriptionContext) ? $prescriptionContext['consulta_id'] : null,
                 'profesional_rut' => $data['profesional_rut'],
+                'creado_por_rut' => $creatorRut,
                 'sede_id' => $sedeId,
                 'tratamiento_id' => $data['tratamiento_id'] ?? null,
-                'numero_receta' => $data['numero_receta'],
+                'numero_receta' => $folio,
                 'fecha_emision' => $data['fecha_emision'],
                 'fecha_vencimiento' => $data['fecha_vencimiento'],
                 'tipo_receta' => $data['tipo_receta'],
@@ -464,7 +514,8 @@ class PrescriptionController extends Controller
             }
 
             $audit->record('CREACION', 'recetas', $prescriptionId, 'EXITOSO', [
-                'numero_receta' => $data['numero_receta'],
+                'numero_receta' => $folio,
+                'creado_por_rut' => $creatorRut,
                 'paciente_rut' => $data['paciente_rut'],
                 'detalle_count' => count($data['detalles']),
                 'ingreso_id' => is_array($prescriptionContext) ? $prescriptionContext['ingreso_id'] : null,
@@ -472,8 +523,13 @@ class PrescriptionController extends Controller
                 'tratamiento_id' => $data['tratamiento_id'] ?? null,
             ]);
 
-            return ['receta_id' => $prescriptionId, 'tratamiento_id' => $data['tratamiento_id'] ?? null];
+            return [
+                'receta_id' => $prescriptionId,
+                'numero_receta' => $folio,
+                'tratamiento_id' => $data['tratamiento_id'] ?? null,
+            ];
         });
+        $patientEmails->prescriptionCreated($patientRut, (int) $result['receta_id']);
 
         if ($request->routeIs('api.v1.*') || $request->expectsJson()) {
             $publicId = DB::table('recetas')->where('receta_id', $result['receta_id'])->value('public_id');
@@ -509,7 +565,7 @@ class PrescriptionController extends Controller
 
         return redirect()->route('recipes.index')
                 ->with('recipe_prescription_id', $result['receta_id'])
-                ->with('status', 'Receta registrada correctamente.');
+                ->with('status', 'Receta '.$result['numero_receta'].' registrada correctamente.');
     }
 
     private function consultationContext(

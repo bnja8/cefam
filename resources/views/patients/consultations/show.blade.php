@@ -12,6 +12,9 @@
             @endif
             @if ($prescriptionUrl)<a class="btn btn-primary" href="{{ $prescriptionUrl }}">Registrar receta de esta atención</a>@endif
             <a class="btn btn-outline" href="{{ route('patients.consultations.queue') }}">Volver a la cola médica</a>
+            @if ($canEnrollProgram)
+                <a class="btn btn-outline" href="#afiliar-programa">Afiliar a programa</a>
+            @endif
         </x-slot:actions>
     </x-page-header>
 
@@ -35,9 +38,66 @@
         </div>
     </section>
 
+    @if ($canEnrollProgram)
+        <section class="card" id="afiliar-programa" aria-labelledby="program-enrollment-title">
+            <div class="card-header">
+                <div>
+                    <h2 class="card-title" id="program-enrollment-title">Afiliar a un programa de salud</h2>
+                    <p class="muted">Paciente e ingreso asociados a esta consulta</p>
+                </div>
+            </div>
+            <div class="card-body">
+                @if ($enrollmentPrograms->isEmpty())
+                    <div class="notice notice-info" role="status">No hay programas vigentes o próximos configurados para esta sede.</div>
+                @else
+                    <form
+                        action="{{ $programEnrollmentUrl }}"
+                        method="post"
+                        class="stack-form"
+                        data-program-enrollment
+                        data-options-url-template="{{ $programOptionsUrlTemplate }}"
+                        data-today="{{ now()->toDateString() }}"
+                    >
+                        @csrf
+                        <div class="form-group">
+                            <label for="programa-afiliacion">Programa *</label>
+                            <select class="form-control" id="programa-afiliacion" name="programa_public_id" required data-enrollment-program>
+                                <option value="">Selecciona un programa</option>
+                                @foreach ($enrollmentPrograms as $program)
+                                    <option value="{{ $program->public_id }}">{{ $program->nombre }} · {{ \Illuminate\Support\Carbon::parse($program->fecha_inicio)->format('d/m/Y') }} al {{ \Illuminate\Support\Carbon::parse($program->fecha_termino)->format('d/m/Y') }}</option>
+                                @endforeach
+                            </select>
+                            @error('programa_public_id')<small class="field-error">{{ $message }}</small>@enderror
+                        </div>
+                        <div class="form-grid">
+                            <div class="form-group">
+                                <label for="programa-afiliacion-inicio">Afiliación desde *</label>
+                                <input class="form-control" id="programa-afiliacion-inicio" name="fecha_inicio" type="date" required disabled data-enrollment-start>
+                                @error('fecha_inicio')<small class="field-error">{{ $message }}</small>@enderror
+                            </div>
+                            <div class="form-group">
+                                <label for="programa-afiliacion-termino">Afiliación hasta *</label>
+                                <input class="form-control" id="programa-afiliacion-termino" name="fecha_termino" type="date" required disabled data-enrollment-end>
+                                @error('fecha_termino')<small class="field-error">{{ $message }}</small>@enderror
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label for="programa-afiliacion-cobertura">Cobertura u observación</label>
+                            <input class="form-control" id="programa-afiliacion-cobertura" name="cobertura" maxlength="255">
+                        </div>
+                        <div data-enrollment-feedback class="notice notice-info" role="status" aria-live="polite" hidden></div>
+                        <div class="stack-form" data-enrollment-products></div>
+                        @error('detalles')<div class="notice notice-warning" role="alert">{{ $message }}</div>@enderror
+                        <button class="btn btn-primary" type="submit">Guardar afiliación del paciente</button>
+                    </form>
+                @endif
+            </div>
+        </section>
+    @endif
+
     @if ($background)
         <section class="card" aria-labelledby="consultation-background-title">
-            <div class="card-header"><h2 class="card-title" id="consultation-background-title">Antecedentes clínicos registrados</h2><span class="muted">Consulta de apoyo; conserva el historial original</span></div>
+            <div class="card-header"><h2 class="card-title" id="consultation-background-title">Antecedentes clínicos registrados</h2><span class="muted">{{ \Illuminate\Support\Carbon::parse($background->created_at)->format('d/m/Y H:i') }} · {{ $background->sede_nombre }} · Registró {{ $background->registrado_por }}</span></div>
             <div class="card-body form-grid">
                 @foreach ([
                     'enfermedades_cronicas' => 'Enfermedades crónicas',

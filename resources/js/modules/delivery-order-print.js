@@ -186,6 +186,19 @@ export const initializeDeliveryOrderPrint = () => {
             }
             return;
         }
+        const mobilePrintPreview = typeof window.matchMedia === 'function'
+            && window.matchMedia('(pointer: coarse), (max-width: 760px)').matches;
+        if (mobilePrintPreview) {
+            const printTab = window.open(printUrl, '_blank');
+            if (printTab) {
+                printTab.opener = null;
+                setPrintStatusForMobile(status, printOrder, printPrescription, printUnidosis);
+            } else if (status) {
+                status.hidden = false;
+                status.textContent = 'El navegador bloqueó la vista imprimible. Permite ventanas emergentes e inténtalo nuevamente.';
+            }
+            return;
+        }
         const frame = document.createElement('iframe');
         frame.title = printPrescription
             ? 'Receta médica para imprimir'
@@ -284,4 +297,16 @@ export const initializeDeliveryOrderPrint = () => {
         frame.src = printUrl;
         document.body.append(frame);
     });
+};
+
+const setPrintStatusForMobile = (status, printOrder, printPrescription, printUnidosis) => {
+    if (!status) return;
+    status.hidden = false;
+    status.textContent = printPrescription
+        ? 'Se abrió una vista previa en otra pestaña. Desde allí puedes imprimir o guardar como PDF.'
+        : printOrder
+            ? 'Se abrió el comprobante en otra pestaña. Desde allí puedes imprimir o guardar como PDF.'
+            : printUnidosis
+                ? 'Se abrió la preparación Unidosis en otra pestaña. Desde allí puedes imprimir o guardar como PDF.'
+                : 'Se abrió la etiqueta en otra pestaña. Desde allí puedes imprimir o guardar como PDF.';
 };

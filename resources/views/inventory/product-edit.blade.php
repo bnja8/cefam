@@ -3,7 +3,7 @@
     <x-page-header title="Editar producto" description="Actualiza los datos del catálogo sin alterar los lotes ni el historial de movimientos." />
     <section class="card">
         <div class="card-body">
-            <form action="{{ $updateUrl }}" method="post" class="form-grid" data-product-catalog-form>
+            <form action="{{ $updateUrl }}" method="post" enctype="multipart/form-data" class="form-grid" data-product-catalog-form>
                 @csrf
                 @method('put')
                 @include('inventory.partials.product-form-fields', ['ingredients' => $ingredients])

@@ -1,7 +1,7 @@
 @php
     $notification = null;
     $messages = $errors->all();
-    $stockShortageMessage = 'Stock insuficiente para la dispensación.';
+    $stockShortageMessage = 'No hay suficientes unidades disponibles para completar la entrega.';
 
     if ($errors->any()) {
         $notification = in_array($stockShortageMessage, $messages, true)

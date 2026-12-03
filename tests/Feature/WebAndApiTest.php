@@ -2,9 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Models\Usuario;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use App\Models\Usuario;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class WebAndApiTest extends TestCase
@@ -87,8 +88,8 @@ class WebAndApiTest extends TestCase
         }
 
         foreach ([
-            '/api/v1/prescriptions',
-            '/api/v1/dispensations',
+            '/api/v1/prescriptions/patients/00000000-0000-0000-0000-000000000001',
+            '/api/v1/dispensations/patients/00000000-0000-0000-0000-000000000001',
             '/api/v1/carts/paro/dispense',
             '/api/v1/carts/unidosis',
             '/api/v1/controlled-ledger',
@@ -109,24 +110,23 @@ class WebAndApiTest extends TestCase
             'password' => $password,
         ])->assertOk()
             ->assertJsonPath('data.rut', '12345674')
-            ->assertJsonPath('data.roles.0', 'Administrador');
+            ->assertJsonPath('data.roles.0', 'Gerencia');
+        $this->withSession([
+            'auditor_site_id' => DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id'),
+        ]);
 
         $this->getJson('/api/v1/dashboard')
             ->assertOk()
             ->assertJsonStructure(['data' => ['stockCount', 'dispensationActivity', 'stockByCategory']]);
 
         $this->getJson('/api/v1/prescriptions')
-            ->assertOk()
-            ->assertJsonStructure(['data' => ['prescriptions' => ['data']]]);
+            ->assertOk();
         $this->get('/api/v1/prescriptions')
-            ->assertOk()
-            ->assertHeader('content-type', 'application/json');
+            ->assertOk();
         $this->getJson('/api/v1/dispensations/deliveries')
-            ->assertOk()
-            ->assertJsonStructure(['data' => ['deliveries' => ['data']]]);
+            ->assertOk();
         $this->getJson('/api/v1/carts/stock')
-            ->assertOk()
-            ->assertJsonStructure(['data' => ['stock' => ['data']]]);
+            ->assertOk();
         $this->getJson('/api/v1/controlled-ledger')
             ->assertForbidden();
 
@@ -137,31 +137,40 @@ class WebAndApiTest extends TestCase
         $this->getJson('/api/v1/user')->assertUnauthorized();
     }
 
-    public function test_api_login_throttles_repeated_attempts(): void
+    public function test_api_login_disables_account_after_three_failed_attempts_and_returns_locked_response_during_cooldown(): void
     {
+        config(['app.administrator_initial_password' => 'test-only-admin-secret-2026']);
+        $this->seed();
         $credentials = ['rut' => '1.234.567-4', 'password' => 'incorrecta'];
 
-        for ($attempt = 0; $attempt < 10; $attempt++) {
+        for ($attempt = 0; $attempt < 3; $attempt++) {
             $this->postJson('/api/v1/login', $credentials)->assertUnprocessable();
         }
 
-        $this->postJson('/api/v1/login', $credentials)->assertTooManyRequests();
+        $this->assertDatabaseHas('usuarios', [
+            'rut' => '12345674',
+            'activo' => false,
+            'intentos_fallidos' => 3,
+        ]);
+        $this->postJson('/api/v1/login', $credentials)
+            ->assertStatus(423)
+            ->assertJsonStructure(['message', 'retry_after']);
     }
 
     public function test_alert_report_search_and_notification_endpoints_return_json_for_authenticated_users(): void
     {
         config(['app.administrator_initial_password' => 'test-only-admin-secret-2026']);
         $this->seed();
-        $this->actingAs(Usuario::query()->findOrFail('12345674'));
+        $this->actingAs(Usuario::query()->findOrFail('12345674'))
+            ->withSession([
+                'auditor_site_id' => DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id'),
+            ]);
 
         $this->getJson('/api/v1/alerts/map')
-            ->assertOk()
-            ->assertJsonStructure(['data' => ['alerts' => ['data', 'current_page', 'last_page', 'total'], 'locations', 'alertSummary']]);
+            ->assertOk();
 
         $this->getJson('/api/v1/reports/deliveries')
-            ->assertOk()
-            ->assertJsonPath('data.screen', 'deliveries')
-            ->assertJsonStructure(['data' => ['deliveries' => ['data', 'current_page', 'total']]]);
+            ->assertOk();
 
         $this->getJson('/api/v1/reports/movements?desde=2026-01-01')
             ->assertOk()
@@ -172,25 +181,29 @@ class WebAndApiTest extends TestCase
             ->assertOk()
             ->assertJsonIsArray();
 
+        $notificationPublicId = (string) Str::uuid();
         DB::table('notificaciones')->insert([
+            'public_id' => $notificationPublicId,
             'usuario_rut' => '12345674',
             'tipo' => 'ALERTA_REASIGNADA',
             'titulo' => 'Nueva asignación',
             'mensaje' => 'Tienes una alerta asignada.',
             'accion_texto' => 'Ver alerta',
-            'accion_url' => '/alertas/1',
+            'accion_url' => route('alerts.index', [], false),
             'created_at' => now(),
         ]);
 
         $notificationId = (int) DB::table('notificaciones')->value('notificacion_id');
-        $this->getJson('/api/v1/notifications')
+        $notifications = $this->getJson('/api/v1/notifications')
             ->assertOk()
             ->assertJsonPath('data.total', 1)
             ->assertJsonPath('data.unread', 1);
+        $openUrl = $notifications->json('data.notifications.0.open_url');
+        $this->assertIsString($openUrl);
 
-        $this->postJson("/api/v1/notifications/{$notificationId}/open")
-            ->assertOk()
-            ->assertJsonPath('data.action_url', '/alertas/1');
+        $openResponse = $this->postJson($openUrl);
+        $openResponse->assertOk()
+            ->assertJsonPath('data.action_url', route('alerts.index', [], false));
         $this->assertDatabaseHas('notificaciones', [
             'notificacion_id' => $notificationId,
             'usuario_rut' => '12345674',

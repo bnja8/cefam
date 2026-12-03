@@ -89,7 +89,7 @@ class StockAlertService
         $this->expiryAlerts->refreshExpiringAlerts();
     }
 
-    public function checkForReplenishment(int $productId, string $userRut, ?int $locationId = null): void
+    public function checkForReplenishment(int $productId, string $userRut, int $locationId): void
     {
         $this->replenishment->checkForReplenishment($productId, $userRut, $locationId);
     }

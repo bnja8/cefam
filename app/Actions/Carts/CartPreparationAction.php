@@ -3,9 +3,9 @@
 namespace App\Actions\Carts;
 
 use App\Rules\FourDigitDate;
+use App\Services\Alerts\StockAlertService;
 use App\Services\Audit\AuditLogger;
 use App\Services\Inventory\FefoInventoryAllocator;
-use App\Services\Alerts\StockAlertService;
 use App\Services\Records\RecordAccessService;
 use App\Services\Sedes\SedeContext;
 use App\Support\Inventory\InventoryQuantitySnapshot;
@@ -42,7 +42,7 @@ class CartPreparationAction
         $data = $request->validate([
             'tratamiento_id' => ['required', 'integer', 'exists:tratamientos,tratamiento_id'],
             'receta_id' => ['required', 'integer', 'exists:recetas,receta_id'],
-            'fecha_preparacion' => ['required', 'bail', new FourDigitDate(), 'after_or_equal:today'],
+            'fecha_preparacion' => ['required', 'bail', new FourDigitDate, 'after_or_equal:today'],
             'periodo' => ['required', 'string', 'max:50'],
             'detalles' => ['required', 'array', 'min:1', 'max:30'],
             'detalles.*.incluir' => ['required', 'accepted'],
@@ -88,7 +88,19 @@ class CartPreparationAction
         }
 
         $preparationId = DB::transaction(function () use ($data, $audit, $allocator, $alerts, $prescription, $cart, $sedeId) {
-            $lockedRecipe = DB::table('recetas')
+            $activePatient = DB::table('pacientes')
+                ->where('rut', $prescription->paciente_rut)
+                ->where('activo', true)
+                ->lockForUpdate()
+                ->first(['rut']);
+            $lockedTreatment = $activePatient ? DB::table('tratamientos')->where('tratamiento_id', $data['tratamiento_id'])
+                ->where('paciente_rut', $activePatient->rut)
+                ->where('sede_id', $sedeId)
+                ->where('estado', 'ACTIVO')
+                ->whereDate('fecha_inicio', '<=', $data['fecha_preparacion'])
+                ->where(fn ($query) => $query->whereNull('fecha_termino')->orWhereDate('fecha_termino', '>=', $data['fecha_preparacion']))
+                ->lockForUpdate()->first() : null;
+            $lockedRecipe = $lockedTreatment ? DB::table('recetas')
                 ->where('receta_id', $data['receta_id'])
                 ->where('tratamiento_id', $data['tratamiento_id'])
                 ->where('sede_id', $sedeId)
@@ -96,16 +108,7 @@ class CartPreparationAction
                 ->whereDate('fecha_emision', '<=', $data['fecha_preparacion'])
                 ->whereDate('fecha_vencimiento', '>=', $data['fecha_preparacion'])
                 ->lockForUpdate()
-                ->first();
-            $lockedTreatment = $lockedRecipe ? DB::table('tratamientos')->where('tratamiento_id', $data['tratamiento_id'])
-                ->where('sede_id', $sedeId)
-                ->where('estado', 'ACTIVO')
-                ->whereDate('fecha_inicio', '<=', $data['fecha_preparacion'])
-                ->where(fn ($query) => $query->whereNull('fecha_termino')->orWhereDate('fecha_termino', '>=', $data['fecha_preparacion']))
-                ->lockForUpdate()->first() : null;
-            $activePatient = $lockedTreatment && DB::table('pacientes')
-                ->where('rut', $lockedTreatment->paciente_rut)
-                ->where('activo', true)->lockForUpdate()->first(['rut']);
+                ->first() : null;
             if (! $lockedRecipe || ! $lockedTreatment || ! $activePatient) {
                 throw ValidationException::withMessages(['receta_id' => 'El paciente, plan o receta ya no está activo o vigente.']);
             }
@@ -177,7 +180,6 @@ class CartPreparationAction
                 }
                 $product = DB::table('productos')
                     ->where('producto_id', $prescriptionDetail->producto_id)
-                    ->where('sede_id', $sedeId)
                     ->where('activo', true)
                     ->where('es_controlado', false)
                     ->lockForUpdate()
@@ -230,7 +232,7 @@ class CartPreparationAction
                         'observacion' => 'Preparación unidosis para '.$prescription->paciente.' según receta '.$prescription->numero_receta,
                     ]);
                     $alerts->check($lot->lote_id, $lot->ubicacion_id);
-                    $alerts->checkForReplenishment($product->producto_id, (string) Auth::id());
+                    $alerts->checkForReplenishment($product->producto_id, (string) Auth::id(), (int) $lot->ubicacion_id);
                 }
             }
 

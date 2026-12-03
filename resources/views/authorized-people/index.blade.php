@@ -1,6 +1,6 @@
 @extends('layouts.app')
 @section('content')
-    <x-page-header :title="$screen === 'create' ? 'Registrar persona autorizada' : 'Personas autorizadas'" description="Personas habilitadas para retirar medicamentos por un paciente">
+    <x-page-header :title="$screen === 'create' ? 'Registrar persona autorizada' : 'Personas Autorizadas'" description="Personas habilitadas para retirar medicamentos por un paciente">
         <x-slot:actions>
             @if ($screen === 'list' && $canRegister)
                 <a class="btn btn-primary" href="{{ route('authorized-people.create') }}"><i class="fa-solid fa-user-plus"></i> Registrar persona autorizada</a>
@@ -10,7 +10,7 @@
 
     @if ($screen === 'list')
     <section class="card" id="personas-autorizadas">
-        <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-users-gear text-primary"></i> Consultar personas autorizadas</h2></span></div>
+        <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-users-gear text-primary"></i> Personas Autorizadas</h2></span></div>
         <div class="card-body">
             <form action="{{ route('authorized-people.index') }}" method="get" class="form-grid" data-live-search>
                 <div class="form-group"><label for="buscar-autorizacion">Buscar autorización</label><input class="form-control" id="buscar-autorizacion" name="buscar" value="{{ $filters['buscar'] ?? '' }}" placeholder="Nombre, RUT, vínculo o paciente"></div>

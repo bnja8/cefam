@@ -157,7 +157,6 @@ class DispensationProductWriter
         if ($quotaRow) {
             DB::table('cuotas_paciente')->where('cuota_id', $quotaRow->cuota_id)->increment('cantidad_utilizada', $detail['cantidad']);
         }
-        $this->alerts->checkForReplenishment($product->producto_id, $userRut);
         foreach ($allocations->pluck('ubicacion_id')->unique() as $allocationLocationId) {
             $this->alerts->checkForReplenishment($product->producto_id, $userRut, (int) $allocationLocationId);
         }

@@ -29,7 +29,7 @@ class ModuleHubController extends Controller
         'inventario' => ['inventory.*', 'categories.*', 'locations.*', 'products.*'],
         'carros' => ['carts.*'],
         'dispensaciones' => ['dispensations.*', 'delivery-orders.*'],
-        'reportes' => ['reports.*'],
+        'reportes' => ['reports.*', 'alerts.history'],
         'libro-digital' => ['controlled-ledger.*'],
         'administracion' => ['modules.show', 'users.*', 'roles.*', 'permissions.*'],
         'sedes' => ['sedes.*', 'facilities.*'],
@@ -42,7 +42,7 @@ class ModuleHubController extends Controller
             'description' => 'Consulta y gestiona las fichas de pacientes.',
             'icon' => 'fa-hospital-user',
             'cards' => [
-                ['title' => 'Consultar pacientes', 'description' => 'Busca fichas y revisa programas activos.', 'icon' => 'fa-magnifying-glass', 'route' => 'patients.index', 'tone' => 'blue'],
+                ['title' => 'Paciente', 'description' => 'Busca fichas y revisa programas activos.', 'icon' => 'fa-user', 'route' => 'patients.index', 'tone' => 'blue'],
                 ['title' => 'Cola de evaluación inicial', 'description' => 'Registra la evaluación inicial y prioriza los episodios ingresados.', 'icon' => 'fa-clipboard-check', 'route' => 'patients.queue.index', 'tone' => 'green'],
                 ['title' => 'Cola de atención médica', 'description' => 'Gestiona episodios evaluados, asignados e iniciados.', 'icon' => 'fa-user-doctor', 'route' => 'patients.consultations.queue', 'tone' => 'violet'],
                 ['title' => 'Seguimientos y controles', 'description' => 'Revisa controles vencidos y registra nuevos episodios vinculados.', 'icon' => 'fa-calendar-check', 'route' => 'patients.followups.index', 'tone' => 'teal'],
@@ -55,7 +55,7 @@ class ModuleHubController extends Controller
             'icon' => 'fa-user-doctor',
             'roles' => ['Administrador', 'Químico Farmacéutico', 'Técnico Farmacéutico'],
             'cards' => [
-                ['title' => 'Consultar personal', 'description' => 'Busca profesionales y revisa sus registros.', 'icon' => 'fa-magnifying-glass', 'route' => 'professionals.index', 'tone' => 'blue'],
+                ['title' => 'Personal', 'description' => 'Busca profesionales y revisa sus registros.', 'icon' => 'fa-user-doctor', 'route' => 'professionals.index', 'tone' => 'blue'],
                 ['title' => 'Registrar personal', 'description' => 'Incorpora un profesional de salud al sistema.', 'icon' => 'fa-user-plus', 'route' => 'professionals.create', 'tone' => 'green', 'roles' => ['Administrador', 'Químico Farmacéutico']],
             ],
         ],
@@ -64,29 +64,25 @@ class ModuleHubController extends Controller
             'description' => 'Gestiona planes terapéuticos y recetas médicas.',
             'icon' => 'fa-file-prescription',
             'cards' => [
-                ['title' => 'Planes de tratamiento', 'description' => 'Consulta los planes farmacológicos y no farmacológicos.', 'icon' => 'fa-notes-medical', 'route' => 'treatments.index', 'tone' => 'blue'],
-                ['title' => 'Consultar recetas', 'description' => 'Revisa las prescripciones registradas.', 'icon' => 'fa-list-check', 'route' => 'recipes.index', 'tone' => 'blue'],
+                ['title' => 'Recetas', 'description' => 'Revisa las prescripciones registradas.', 'icon' => 'fa-list-check', 'route' => 'recipes.index', 'tone' => 'blue'],
                 ['title' => 'Registrar receta', 'description' => 'Ingresa una receta con sus medicamentos.', 'icon' => 'fa-file-circle-plus', 'route' => 'recipes.create', 'tone' => 'green'],
+                ['title' => 'Planes de tratamiento', 'description' => 'Consulta los planes farmacológicos y no farmacológicos.', 'icon' => 'fa-notes-medical', 'route' => 'treatments.index', 'tone' => 'blue'],
             ],
         ],
         'programas' => [
-            'title' => 'Programas de salud',
-            'description' => 'Administra programas, afiliaciones y cobertura de pacientes.',
+            'title' => 'Programas de Salud',
+            'description' => 'Consulta los programas de salud y su cobertura vigente.',
             'icon' => 'fa-heart-pulse',
             'cards' => [
-                ['title' => 'Consultar programas', 'description' => 'Revisa los programas de salud disponibles.', 'icon' => 'fa-list-check', 'route' => 'programs.index', 'tone' => 'blue'],
-                ['title' => 'Pacientes inscritos', 'description' => 'Revisa la cobertura y afiliaciones registradas.', 'icon' => 'fa-users', 'route' => 'programs.affiliations.index', 'tone' => 'violet'],
-                ['title' => 'Afiliar paciente', 'description' => 'Inscribe un paciente y define su cobertura.', 'icon' => 'fa-user-plus', 'route' => 'programs.enroll.create', 'tone' => 'green'],
-                ['title' => 'Crear programa', 'description' => 'Agrega un programa de salud al catálogo.', 'icon' => 'fa-folder-plus', 'route' => 'programs.create', 'tone' => 'violet', 'roles' => ['Administrador', 'Químico Farmacéutico']],
+                ['title' => 'Programas de Salud', 'description' => 'Revisa los programas de salud disponibles.', 'icon' => 'fa-list-check', 'route' => 'programs.index', 'tone' => 'blue'],
             ],
         ],
         'personas-autorizadas' => [
-            'title' => 'Personas autorizadas',
+            'title' => 'Personas Autorizadas',
             'description' => 'Consulta y administra las autorizaciones de retiro.',
             'icon' => 'fa-users-gear',
             'cards' => [
-                ['title' => 'Consultar personas autorizadas', 'description' => 'Revisa las personas autorizadas por paciente.', 'icon' => 'fa-list-check', 'route' => 'authorized-people.index', 'tone' => 'blue'],
-                ['title' => 'Registrar persona autorizada', 'description' => 'Registra a una persona autorizada para retirar medicamentos.', 'icon' => 'fa-user-plus', 'route' => 'authorized-people.create', 'tone' => 'green', 'roles' => ['Administrador', 'Técnico Farmacéutico']],
+                ['title' => 'Personas Autorizadas', 'description' => 'Revisa las personas autorizadas por paciente.', 'icon' => 'fa-user', 'route' => 'authorized-people.index', 'tone' => 'blue'],
             ],
         ],
         'remesas' => [
@@ -94,8 +90,10 @@ class ModuleHubController extends Controller
             'description' => 'Gestiona solicitudes de reposición y recepción de remesas.',
             'icon' => 'fa-truck-ramp-box',
             'cards' => [
-                ['title' => 'Consultar remesas', 'description' => 'Revisa las remesas recibidas.', 'icon' => 'fa-list-check', 'route' => 'supplies.index', 'tone' => 'blue'],
+                ['title' => 'Remesas', 'description' => 'Revisa las remesas recibidas.', 'icon' => 'fa-list-check', 'route' => 'supplies.index', 'tone' => 'blue'],
                 ['title' => 'Consultar solicitudes', 'description' => 'Revisa el estado de las solicitudes de reposición.', 'icon' => 'fa-clipboard-list', 'route' => 'supplies.requests.index', 'tone' => 'violet'],
+                ['title' => 'Crear solicitud de reposición', 'description' => 'Solicita productos para reponer las existencias de la sede.', 'icon' => 'fa-file-circle-plus', 'route' => 'supplies.requests.create', 'tone' => 'green'],
+                ['title' => 'Registrar recepción de remesa', 'description' => 'Ingresa los productos y lotes recibidos en la sede.', 'icon' => 'fa-truck-ramp-box', 'route' => 'supplies.receive.form', 'tone' => 'amber'],
             ],
         ],
         'inventario' => [
@@ -103,11 +101,13 @@ class ModuleHubController extends Controller
             'description' => 'Consulta existencias y accede a las operaciones de inventario.',
             'icon' => 'fa-boxes-stacked',
             'cards' => [
-                ['title' => 'Consultar existencias', 'description' => 'Busca productos y revisa stock por lote.', 'icon' => 'fa-magnifying-glass-chart', 'route' => 'inventory.index', 'tone' => 'blue'],
+                ['title' => 'Existencias', 'description' => 'Busca productos y revisa stock por lote.', 'icon' => 'fa-boxes-stacked', 'route' => 'inventory.index', 'tone' => 'blue'],
                 ['title' => 'Medicamentos e insumos', 'description' => 'Revisa los productos y sus datos de catálogo.', 'icon' => 'fa-capsules', 'route' => 'inventory.catalog', 'tone' => 'violet', 'roles' => ['Administrador']],
-                ['title' => 'Consultar categorías', 'description' => 'Revisa las categorías disponibles en el catálogo.', 'icon' => 'fa-list', 'route' => 'categories.index', 'tone' => 'blue', 'roles' => ['Administrador', 'Químico Farmacéutico']],
-                ['title' => 'Consultar ubicaciones', 'description' => 'Revisa y administra bodegas, vitrinas y carros.', 'icon' => 'fa-location-dot', 'route' => 'locations.index', 'tone' => 'blue', 'roles' => ['Administrador', 'Químico Farmacéutico']],
+                ['title' => 'Categorías', 'description' => 'Revisa las categorías disponibles en el catálogo.', 'icon' => 'fa-list', 'route' => 'categories.index', 'tone' => 'blue', 'roles' => ['Administrador', 'Químico Farmacéutico']],
+                ['title' => 'Crear categoría', 'description' => 'Agrega una categoría al catálogo de productos.', 'icon' => 'fa-folder-plus', 'route' => 'categories.create', 'tone' => 'green', 'roles' => ['Administrador', 'Químico Farmacéutico']],
+                ['title' => 'Ubicaciones', 'description' => 'Revisa y administra bodegas, vitrinas y carros.', 'icon' => 'fa-location-dot', 'route' => 'locations.index', 'tone' => 'blue', 'roles' => ['Administrador', 'Químico Farmacéutico']],
                 ['title' => 'Traspasar existencias', 'description' => 'Mueve stock entre ubicaciones y consulta su historial.', 'icon' => 'fa-right-left', 'route' => 'inventory.transfers.index', 'tone' => 'amber', 'roles' => ['Administrador', 'Químico Farmacéutico']],
+                ['title' => 'Registrar traspaso', 'description' => 'Registra el traslado de existencias entre ubicaciones.', 'icon' => 'fa-arrow-right-arrow-left', 'route' => 'inventory.transfer.form', 'tone' => 'green', 'roles' => ['Administrador', 'Químico Farmacéutico']],
                 ['title' => 'Solicitudes de ajuste', 'description' => 'Solicita correcciones o mermas y revisa sus autorizaciones.', 'icon' => 'fa-scale-balanced', 'route' => 'inventory.adjustments.index', 'tone' => 'red', 'roles' => ['Administrador', 'Químico Farmacéutico', 'Técnico Farmacéutico']],
             ],
         ],
@@ -121,6 +121,7 @@ class ModuleHubController extends Controller
                 ['title' => 'Registrar uso de Carro de Paro', 'description' => 'Registra una salida de emergencia trazable.', 'icon' => 'fa-kit-medical', 'route' => 'carts.paro.create', 'tone' => 'red'],
                 ['title' => 'Preparar Unidosis', 'description' => 'Prepara medicamentos y dosis para un tratamiento.', 'icon' => 'fa-pills', 'route' => 'carts.unidosis.create', 'tone' => 'violet'],
                 ['title' => 'Consultar preparaciones', 'description' => 'Revisa las preparaciones y sus rótulos.', 'icon' => 'fa-clipboard-check', 'route' => 'carts.unidosis.index', 'tone' => 'blue'],
+                ['title' => 'Crear tratamiento', 'description' => 'Inicia un tratamiento farmacológico para un paciente.', 'icon' => 'fa-notes-medical', 'route' => 'carts.treatments.create', 'tone' => 'green'],
             ],
         ],
         'dispensaciones' => [
@@ -133,26 +134,26 @@ class ModuleHubController extends Controller
             ],
         ],
         'reportes' => [
-            'title' => 'Informes de gestión',
-            'description' => 'Consulta movimientos, existencias y resultados operativos.',
+            'title' => 'Reportes de farmacia e inventario',
+            'description' => 'Consulta entregas, existencias, movimientos de inventario, lotes agotados y medicamentos controlados.',
             'icon' => 'fa-chart-line',
             'roles' => ['Administrador', 'Químico Farmacéutico'],
             'cards' => [
-                ['title' => 'Entregas y dispensaciones', 'description' => 'Consulta las entregas registradas.', 'icon' => 'fa-prescription-bottle-medical', 'route' => 'reports.deliveries', 'tone' => 'teal'],
-                ['title' => 'Existencias por categoría', 'description' => 'Consulta el stock agrupado por categoría.', 'icon' => 'fa-chart-pie', 'route' => 'reports.stock', 'tone' => 'violet'],
-                ['title' => 'Movimientos de inventario', 'description' => 'Revisa el detalle de movimientos registrados.', 'icon' => 'fa-clock-rotate-left', 'route' => 'reports.movements', 'tone' => 'amber'],
-                ['title' => 'Kardex de inventario histórico', 'description' => 'Consulta lotes agotados al dispensar o reponer existencias en la ubicación.', 'icon' => 'fa-box-archive', 'route' => 'reports.kardex', 'tone' => 'teal'],
-                ['title' => 'Movimientos controlados', 'description' => 'Consulta el libro de medicamentos controlados.', 'icon' => 'fa-shield-halved', 'route' => 'reports.controlled', 'tone' => 'red'],
+                ['title' => 'Entregas y dispensaciones confirmadas', 'description' => 'Revisa paciente, producto, lote, cantidad, fecha y responsable de cada entrega.', 'icon' => 'fa-prescription-bottle-medical', 'route' => 'reports.deliveries', 'tone' => 'teal'],
+                ['title' => 'Resumen de existencias por categoría', 'description' => 'Compara productos con o sin existencias y filtra por estado y disponibilidad.', 'icon' => 'fa-chart-pie', 'route' => 'reports.stock', 'tone' => 'violet'],
+                ['title' => 'Historial de movimientos de inventario', 'description' => 'Consulta recepciones, salidas, traspasos y ajustes por producto, lote y ubicación.', 'icon' => 'fa-clock-rotate-left', 'route' => 'reports.movements', 'tone' => 'amber'],
+                ['title' => 'Historial de lotes agotados', 'description' => 'Revisa lotes archivados, su ubicación, documento de recepción y estado histórico.', 'icon' => 'fa-box-archive', 'route' => 'reports.kardex', 'tone' => 'teal'],
+                ['title' => 'Libro de movimientos de medicamentos controlados', 'description' => 'Consulta producto, lote, cantidad, responsables, autorizaciones y firmas.', 'icon' => 'fa-shield-halved', 'route' => 'reports.controlled', 'tone' => 'red'],
             ],
         ],
         'libro-digital' => [
             'title' => 'Libro digital de controlados',
             'description' => 'Consulta movimientos y registra operaciones de medicamentos controlados.',
             'icon' => 'fa-book-bookmark',
-            'roles' => ['Químico Farmacéutico'],
+            'roles' => ['Administrador de sede', 'Químico Farmacéutico'],
             'cards' => [
                 ['title' => 'Consultar movimientos', 'description' => 'Revisa el historial cronológico del libro.', 'icon' => 'fa-clock-rotate-left', 'route' => 'controlled-ledger.index', 'tone' => 'blue'],
-                ['title' => 'Registrar movimiento', 'description' => 'Registra ingresos o salidas con confirmación QF.', 'icon' => 'fa-file-signature', 'route' => 'controlled-ledger.create', 'tone' => 'green'],
+                ['title' => 'Registrar movimiento', 'description' => 'Registra ingresos o salidas con confirmación de identidad.', 'icon' => 'fa-file-signature', 'route' => 'controlled-ledger.create', 'tone' => 'green'],
                 ['title' => 'Conciliar existencias', 'description' => 'Registra el conteo físico de productos controlados.', 'icon' => 'fa-scale-balanced', 'route' => 'controlled-ledger.reconcile.form', 'tone' => 'violet'],
             ],
         ],
@@ -162,7 +163,7 @@ class ModuleHubController extends Controller
             'icon' => 'fa-user-shield',
             'roles' => ['Administrador', 'Químico Farmacéutico'],
             'cards' => [
-                ['title' => 'Consultar usuarios', 'description' => 'Revisa cuentas y estados de acceso.', 'icon' => 'fa-users', 'route' => 'users.index', 'tone' => 'blue'],
+                ['title' => 'Usuarios', 'description' => 'Revisa cuentas y estados de acceso.', 'icon' => 'fa-user', 'route' => 'users.index', 'tone' => 'blue'],
                 ['title' => 'Crear cuenta', 'description' => 'Registra una nueva cuenta de usuario.', 'icon' => 'fa-user-plus', 'route' => 'users.create', 'tone' => 'green', 'roles' => ['Administrador']],
                 ['title' => 'Roles y permisos', 'description' => 'Configura los permisos y módulos disponibles para cada rol.', 'icon' => 'fa-shield-halved', 'route' => 'permissions.index', 'tone' => 'violet'],
             ],
@@ -181,7 +182,7 @@ class ModuleHubController extends Controller
             'description' => 'Administra sedes, edificios y boxes de atención.',
             'icon' => 'fa-hospital',
             'cards' => [
-                ['title' => 'Consultar sedes', 'description' => 'Registra sedes con región, ciudad y dirección.', 'icon' => 'fa-map-location-dot', 'route' => 'sedes.index', 'tone' => 'blue'],
+                ['title' => 'Sedes', 'description' => 'Registra sedes con región, ciudad y dirección.', 'icon' => 'fa-map-location-dot', 'route' => 'sedes.index', 'tone' => 'blue'],
                 ['title' => 'Edificios y boxes', 'description' => 'Administra los edificios y boxes de tu sede.', 'icon' => 'fa-building', 'route' => 'facilities.mine', 'tone' => 'violet'],
             ],
         ],
@@ -259,45 +260,37 @@ class ModuleHubController extends Controller
 
         $authorizedPeopleItems = $items('personas-autorizadas', [
             'authorized-people.index',
-            'authorized-people.create',
         ]);
-        $cartStockItems = $items('carros', ['carts.index']);
-        if ($cartStockItems !== []) {
-            $cartStockItems[0]['title'] = 'Consultar existencias de Carro de Paro y Unidosis';
+        $cartItems = $items('carros', [
+            'carts.index',
+            'carts.usage.index',
+            'carts.paro.create',
+            'carts.unidosis.create',
+            'carts.unidosis.index',
+            'carts.treatments.create',
+        ]);
+        if ($cartItems !== []) {
+            $cartItems[0]['title'] = 'Consultar existencias de Carro de Paro y Unidosis';
         }
         $inventoryAdjustmentItems = $items('inventario', ['inventory.adjustments.index']);
         if ($inventoryAdjustmentItems !== []) {
             $inventoryAdjustmentItems[0]['title'] = 'Ajuste de existencias';
         }
-        $replenishmentItems = $items('remesas', ['supplies.requests.index']);
+        $replenishmentItems = $items('remesas', [
+            'supplies.requests.index',
+        ]);
         if ($replenishmentItems !== []) {
             $replenishmentItems[0]['title'] = 'Reposición';
         }
         $isSiteScopedAdministrator = $user->isSiteAdmin()
-            || ($user->isGerencia() && $this->sedeContext->isAuditingSite($user));
+            || ($this->sedeContext->isAuditingSite($user)
+                && $user->hasAnyPermission(['users.manage', 'roles.manage', 'facilities.manage']));
         $administrationTitle = $isSiteScopedAdministrator
             ? 'Administración de sede'
             : $modules['administracion']['title'];
 
         $groups = [
-            $group('dispensaciones', $modules['dispensaciones']['title'], $items('dispensaciones', [
-                'dispensations.index',
-                'dispensations.deliveries',
-            ]), self::ACTIVE_ROUTE_PATTERNS['dispensaciones']),
-            $group('recetas', $modules['recetas']['title'], $items('recetas', [
-                'recipes.index',
-                'recipes.create',
-                'treatments.index',
-            ]), self::ACTIVE_ROUTE_PATTERNS['recetas']),
-            $group('carro-paro', 'Carro de Paro', $items('carros', [
-                'carts.usage.index',
-                'carts.paro.create',
-            ]), ['carts.usage.*', 'carts.paro.*']),
-            $group('unidosis', 'Unidosis', $items('carros', [
-                'carts.unidosis.create',
-                'carts.unidosis.index',
-            ]), ['carts.unidosis.*']),
-            $group('pacientes', $modules['pacientes']['title'], array_merge(
+            $group('atencion-pacientes', 'Atención de pacientes', array_merge(
                 $items('pacientes', [
                     'patients.index',
                     'patients.queue.index',
@@ -305,63 +298,111 @@ class ModuleHubController extends Controller
                     'patients.followups.index',
                     'patients.intakes.start',
                 ]),
-                $items('programas', ['programs.affiliations.index'])
-            ), ['patients.*', 'authorized-people.*'], $authorizedPeopleItems === [] ? [] : [[
+                $items('programas', [
+                    'programs.index',
+                ])
+            ), ['patients.*', 'programs.*', 'authorized-people.*'], $authorizedPeopleItems === [] ? [] : [[
                 'key' => 'personas-autorizadas',
                 'title' => 'Personas autorizadas',
                 'items' => $authorizedPeopleItems,
             ]]),
-            $group('programas', $modules['programas']['title'], $items('programas', [
-                'programs.index',
-                'programs.enroll.create',
-                'programs.create',
-            ]), self::ACTIVE_ROUTE_PATTERNS['programas']),
-            $group('inventario', $modules['inventario']['title'], array_merge(
-                $cartStockItems,
-                $items('inventario', [
-                    'inventory.index',
-                    'inventory.catalog',
-                    'categories.index',
-                    'locations.index',
-                    'inventory.transfers.index',
-                ])
-            ), ['inventory.index', 'inventory.catalog', 'inventory.transfer.*', 'categories.*', 'locations.*', 'products.*', 'carts.index']),
-            $group('remesas', 'Abastecimiento y Ajustes Farmacéuticos', array_merge(
-                $inventoryAdjustmentItems,
-                $replenishmentItems,
-                $items('remesas', [
-                    'supplies.index',
-                ])
-            ), ['supplies.*', 'inventory.adjustments.*', 'inventory.adjust.form']),
-            $group('libro-digital', $modules['libro-digital']['title'], $items('libro-digital', [
-                'controlled-ledger.index',
-                'controlled-ledger.create',
-                'controlled-ledger.reconcile.form',
-            ]), self::ACTIVE_ROUTE_PATTERNS['libro-digital']),
-            $group('personal', $modules['personal']['title'], $items('personal', [
-                'professionals.index',
-                'professionals.create',
-            ]), self::ACTIVE_ROUTE_PATTERNS['personal']),
-            $group('administracion', $administrationTitle, $items('administracion', [
-                'users.index',
-                'users.create',
-                'permissions.index',
-            ]), self::ACTIVE_ROUTE_PATTERNS['administracion']),
-            $group('sedes', $modules['sedes']['title'], $items('sedes', [
-                'sedes.index',
-                'facilities.mine',
-            ]), self::ACTIVE_ROUTE_PATTERNS['sedes']),
-            $group('reportes', $modules['reportes']['title'], $items('reportes', [
-                'reports.deliveries',
-                'reports.stock',
-                'reports.movements',
-                'reports.kardex',
-                'reports.controlled',
-            ]), self::ACTIVE_ROUTE_PATTERNS['reportes']),
+            $group('farmacia', 'Farmacia y abastecimiento', [], [
+                'dispensations.*',
+                'delivery-orders.*',
+                'recipes.*',
+                'treatments.*',
+                'carts.*',
+                'inventory.*',
+                'categories.*',
+                'locations.*',
+                'products.*',
+                'supplies.*',
+                'controlled-ledger.*',
+            ], [
+                [
+                    'key' => 'prescripciones',
+                    'title' => 'Prescripciones y tratamientos',
+                    'items' => $items('recetas', ['recipes.index', 'treatments.index']),
+                ],
+                [
+                    'key' => 'dispensaciones',
+                    'title' => 'Dispensación',
+                    'items' => $items('dispensaciones', ['dispensations.index', 'dispensations.deliveries']),
+                ],
+                [
+                    'key' => 'carros-unidosis',
+                    'title' => 'Carro de Paro y Unidosis',
+                    'items' => $cartItems,
+                ],
+                [
+                    'key' => 'existencias',
+                    'title' => 'Existencias e inventario',
+                    'items' => $items('inventario', [
+                        'inventory.index',
+                        'inventory.catalog',
+                        'categories.index',
+                        'locations.index',
+                        'inventory.transfers.index',
+                    ]),
+                ],
+                [
+                    'key' => 'abastecimiento',
+                    'title' => 'Abastecimiento y ajustes',
+                    'items' => array_merge(
+                        $inventoryAdjustmentItems,
+                        $replenishmentItems,
+                        $items('remesas', ['supplies.index'])
+                    ),
+                ],
+                [
+                    'key' => 'controlados',
+                    'title' => 'Medicamentos controlados',
+                    'items' => $items('libro-digital', [
+                        'controlled-ledger.index',
+                        'controlled-ledger.create',
+                        'controlled-ledger.reconcile.form',
+                    ]),
+                ],
+            ]),
+            $group('administracion', $administrationTitle, [], [
+                'professionals.*',
+                'modules.show',
+                'users.*',
+                'roles.*',
+                'permissions.*',
+                'sedes.*',
+                'facilities.*',
+            ], [
+                [
+                    'key' => 'personal',
+                    'title' => 'Personal de salud',
+                    'items' => $items('personal', ['professionals.index']),
+                ],
+                [
+                    'key' => 'usuarios-permisos',
+                    'title' => 'Usuarios y permisos',
+                    'items' => $items('administracion', ['users.index', 'permissions.index']),
+                ],
+                [
+                    'key' => 'sedes-dependencias',
+                    'title' => 'Sedes y dependencias',
+                    'items' => $items('sedes', ['sedes.index', 'facilities.mine']),
+                ],
+            ]),
+            $group('reportes', $modules['reportes']['title'], array_merge(
+                $items('reportes', [
+                    'reports.deliveries',
+                    'reports.stock',
+                    'reports.movements',
+                    'reports.kardex',
+                    'reports.controlled',
+                ]),
+                $items('alertas', ['alerts.history'])
+            ), self::ACTIVE_ROUTE_PATTERNS['reportes']),
         ];
 
         return [
-            'principal_items' => $items('alertas', ['alerts.map', 'alerts.history']),
+            'principal_items' => $items('alertas', ['alerts.map']),
             'groups' => collect($groups)
                 ->filter(static fn (array $module): bool => $module['items'] !== []
                     || collect($module['subsections'])->contains(static fn (array $section): bool => $section['items'] !== []))
@@ -386,7 +427,7 @@ class ModuleHubController extends Controller
                 'key' => 'red-establecimientos',
                 'title' => 'Red de establecimientos',
                 'items' => $user->hasPermission('sites.view')
-                    ? [$item('Consultar sedes', 'Estado de establecimientos, edificios y boxes.', 'fa-hospital', 'sedes.index')]
+                    ? [$item('Sedes', 'Estado de establecimientos, edificios y boxes.', 'fa-hospital', 'sedes.index')]
                     : [],
                 'subsections' => [],
                 'active_routes' => ['sedes.*', 'facilities.*'],
@@ -396,7 +437,7 @@ class ModuleHubController extends Controller
                 'title' => 'Usuarios y personal',
                 'items' => array_values(array_filter([
                     $user->hasPermission('users.view')
-                        ? $item('Usuarios y asignaciones', 'Consulta usuarios, roles y sedes asignadas.', 'fa-users', 'users.index')
+                        ? $item('Usuarios y asignaciones', 'Consulta usuarios, roles y sedes asignadas.', 'fa-user', 'users.index')
                         : null,
                     $user->hasPermission('users.security.manage')
                         ? $item('Seguridad de cuentas', 'Administra cuentas bloqueadas y restablece contraseñas.', 'fa-user-lock', 'institutional-account-security.index')
@@ -419,13 +460,13 @@ class ModuleHubController extends Controller
             ],
             [
                 'key' => 'informes-indicadores',
-                'title' => 'Informes e indicadores',
+                'title' => 'Reportes de farmacia e inventario',
                 'items' => $user->hasPermission('reports.view')
                     ? [
-                        $item('Dispensaciones', 'Entregas registradas en la red.', 'fa-prescription-bottle-medical', 'reports.deliveries'),
-                        $item('Inventario', 'Existencias y movimientos.', 'fa-chart-pie', 'reports.stock'),
-                        $item('Movimientos de inventario', 'Trazabilidad de movimientos.', 'fa-clock-rotate-left', 'reports.movements'),
-                        $item('Medicamentos controlados', 'Informes de movimientos controlados.', 'fa-shield-halved', 'reports.controlled'),
+                        $item('Entregas y dispensaciones confirmadas', 'Paciente, producto, lote, cantidad y responsable.', 'fa-prescription-bottle-medical', 'reports.deliveries'),
+                        $item('Resumen de existencias por categoría', 'Productos con o sin existencias, agrupados por categoría.', 'fa-chart-pie', 'reports.stock'),
+                        $item('Historial de movimientos de inventario', 'Recepciones, salidas, traspasos y ajustes.', 'fa-clock-rotate-left', 'reports.movements'),
+                        $item('Libro de movimientos de medicamentos controlados', 'Movimientos con responsables, autorizaciones y firmas.', 'fa-shield-halved', 'reports.controlled'),
                     ]
                     : [],
                 'subsections' => [],
@@ -453,7 +494,17 @@ class ModuleHubController extends Controller
                     return false;
                 }
 
+                if ($card['route'] === 'sedes.index'
+                    && (! $user->isGerencia() || $this->sedeContext->isAuditingSite($user))) {
+                    return false;
+                }
+
                 if (in_array($card['route'], self::SITE_CONTEXT_REQUIRED_ROUTES, true) && ! $hasActiveSede) {
+                    return false;
+                }
+
+                if (in_array($card['route'], ['users.index', 'users.create'], true)
+                    && ! ($user->isSystemAdmin() || $user->isGerencia() || $user->isSiteAdmin())) {
                     return false;
                 }
 
@@ -476,7 +527,7 @@ class ModuleHubController extends Controller
                     }
                 }
 
-                return true;
+                return $card['route'] !== 'patients.consultations.queue' || $user->can('view-medical-queue');
             })
             ->map(static function (array $card): array {
                 $card['url'] = route($card['route'], $card['params'] ?? []);

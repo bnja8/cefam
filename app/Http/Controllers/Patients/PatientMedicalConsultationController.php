@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Patients;
 use App\Actions\Patients\SaveMedicalConsultationAction;
 use App\Http\Controllers\Controller;
 use App\Models\Usuario;
+use App\Rules\FourDigitDate;
 use App\Services\Audit\AuditLogger;
+use App\Services\Patients\ClinicalHistoryAccessService;
 use App\Services\Patients\MedicalProfessionalService;
 use App\Services\Records\RecordAccessService;
 use App\Services\Sedes\SedeContext;
@@ -32,6 +34,7 @@ class PatientMedicalConsultationController extends Controller
         SedeContext $sedeContext,
         MedicalProfessionalService $professionals,
         RecordAccessService $recordAccess,
+        ClinicalHistoryAccessService $clinicalHistory,
         AuditLogger $audit
     ): View {
         $this->authorizePermission('patients.consultations.attend', $audit, 'consultas_medicas');
@@ -101,10 +104,19 @@ class PatientMedicalConsultationController extends Controller
                 'consultas_medicas.fecha_hora_inicio',
                 PersonName::expression('clinician', 'profesional_nombre'),
             ]);
+        $historyScope = $clinicalHistory->scopeForPatient($user, (string) $patient->rut);
         $background = DB::table('antecedentes_pacientes')
-            ->where('paciente_rut', $patient->rut)
+            ->join('sedes', 'sedes.sede_id', '=', 'antecedentes_pacientes.sede_id')
+            ->join('usuarios as background_registrador', 'background_registrador.rut', '=', 'antecedentes_pacientes.registrado_por_rut')
+            ->where('antecedentes_pacientes.paciente_rut', $patient->rut)
+            ->whereIn('antecedentes_pacientes.sede_id', $historyScope['clinical_site_ids'])
             ->orderByDesc('antecedente_id')
             ->first([
+                'antecedentes_pacientes.antecedente_id',
+                'antecedentes_pacientes.sede_id',
+                'sedes.nombre as sede_nombre',
+                'antecedentes_pacientes.created_at',
+                PersonName::expression('background_registrador', 'registrado_por'),
                 'enfermedades_cronicas',
                 'alergias',
                 'medicamentos_habituales',
@@ -112,6 +124,15 @@ class PatientMedicalConsultationController extends Controller
                 'discapacidad_dependencia',
                 'medicamentos_ges',
             ]);
+        if ($background
+            && $historyScope['can_view_inter_site']
+            && (int) $background->sede_id !== $historyScope['active_sede_id']) {
+            $audit->record('CONSULTA_HISTORIAL_CLINICO_INTERSEDE', 'antecedentes_pacientes', (int) $background->antecedente_id, 'EXITOSO', [
+                'sede_contexto_id' => $historyScope['active_sede_id'],
+                'sede_origen_id' => (int) $background->sede_id,
+                'contexto_ingreso_id' => $historyScope['context_intake_id'],
+            ]);
+        }
         $regionId = DB::table('sedes')->where('sede_id', $sedeId)->value('region_id');
         $referralSites = $regionId === null
             ? collect()
@@ -158,6 +179,17 @@ class PatientMedicalConsultationController extends Controller
                 'receta_detalle.dosis',
                 'receta_detalle.frecuencia',
             ])->groupBy('receta_id');
+        $canEnrollProgram = $user->hasPermission('programs.enroll');
+        $enrollmentPrograms = $canEnrollProgram
+            ? DB::table('programas_salud')
+                ->where('sede_id', $sedeId)
+                ->where('activo', true)
+                ->whereNotNull('fecha_inicio')
+                ->whereNotNull('fecha_termino')
+                ->whereDate('fecha_termino', '>=', now()->toDateString())
+                ->orderBy('nombre')
+                ->get(['public_id', 'nombre', 'fecha_inicio', 'fecha_termino'])
+            : collect();
 
         return view('patients.consultations.show', [
             'patient' => $patient,
@@ -170,6 +202,24 @@ class PatientMedicalConsultationController extends Controller
             'prescriptionDetails' => $prescriptionDetails,
             'background' => $background,
             'referralSites' => $referralSites,
+            'canEnrollProgram' => $canEnrollProgram,
+            'enrollmentPrograms' => $enrollmentPrograms,
+            'programEnrollmentUrl' => $canEnrollProgram
+                ? $recordAccess->signedRoute(
+                    'patients.consultations.programs.enroll',
+                    'ingresos_pacientes',
+                    $intakePublicId,
+                    [
+                        'patientPublicId' => $patientPublicId,
+                        'intakePublicId' => $intakePublicId,
+                        'consultationPublicId' => $consultationPublicId,
+                    ],
+                    $request
+                )
+                : null,
+            'programOptionsUrlTemplate' => route('api.v1.programs.enrollment-options', [
+                'programPublicId' => '__PROGRAM__',
+            ]),
             'outcomes' => self::OUTCOMES,
             'canCreateTreatment' => $user->hasPermission('recipes.create'),
             'prescriptionUrl' => $user->hasPermission('recipes.create')
@@ -251,7 +301,7 @@ class PatientMedicalConsultationController extends Controller
             'diagnostico' => ['nullable', 'string', 'max:5000'],
             'plan' => ['nullable', 'string', 'max:10000'],
             'resultado' => ['nullable', Rule::in(array_keys(self::OUTCOMES))],
-            'fecha_seguimiento' => ['nullable', 'date'],
+            'fecha_seguimiento' => ['nullable', 'bail', new FourDigitDate()],
             'sede_derivacion_id' => ['nullable', 'integer'],
         ]);
         if ($data['accion'] === 'FINALIZAR') {
@@ -262,7 +312,7 @@ class PatientMedicalConsultationController extends Controller
             ]);
             if (($data['resultado'] ?? null) === 'SEGUIMIENTO') {
                 $request->validate([
-                    'fecha_seguimiento' => ['required', 'date', 'after_or_equal:today'],
+                    'fecha_seguimiento' => ['required', 'bail', new FourDigitDate(), 'after_or_equal:today'],
                 ]);
             }
         }

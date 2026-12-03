@@ -30,6 +30,8 @@ class TopbarComposer
         $isGerencia = $user instanceof Usuario && $user->isGerencia();
         $isSiteAuditor = $user instanceof Usuario && $this->sedeContext->isAuditingSite($user);
         $activeSedeId = $this->sedeContext->currentSedeId($user instanceof Usuario ? $user : null);
+        $activeAuditorRole = $isSiteAuditor ? $this->sedeContext->currentAuditorRole($user) : null;
+        $auditorRoleOptions = $isSiteAuditor ? $this->sedeContext->auditorRoleOptions($user) : collect();
         $sedeOptions = $systemAdmin
             ? DB::table('sedes')->where('activa', true)->orderBy('nombre')->get(['sede_id', 'nombre'])
             : collect();
@@ -83,6 +85,8 @@ class TopbarComposer
             'activeSedeId' => $activeSedeId,
             'currentSedeName' => $currentSedeName,
             'sedeOptions' => $sedeOptions,
+            'activeAuditorRole' => $activeAuditorRole,
+            'auditorRoleOptions' => $auditorRoleOptions,
         ]);
     }
 }

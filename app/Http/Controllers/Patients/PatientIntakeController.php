@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Patients;
 
 use App\Http\Controllers\Controller;
 use App\Rules\PatientBirthDate;
+use App\Rules\UniquePersonContact;
 use App\Models\Usuario;
 use App\Services\Audit\AuditLogger;
+use App\Services\Patients\ClinicalHistoryAccessService;
 use App\Services\Patients\PatientFileService;
 use App\Services\Records\RecordAccessService;
 use App\Services\Sedes\SedeContext;
@@ -74,7 +76,8 @@ class PatientIntakeController extends Controller
         Request $request,
         SedeContext $sedeContext,
         AuditLogger $audit,
-        RecordAccessService $recordAccess
+        RecordAccessService $recordAccess,
+        ClinicalHistoryAccessService $clinicalHistory
     ): View|RedirectResponse
     {
         $this->authorizePermission('patients.intakes.register', $audit, 'ingresos_pacientes');
@@ -95,7 +98,7 @@ class PatientIntakeController extends Controller
         if (is_string($oldPatientPublicId)
             && Str::isUuid($oldPatientPublicId)
             && DB::table('pacientes')->where('public_id', $oldPatientPublicId)->where('activo', true)->exists()) {
-            $initialPrefill = $this->intakePrefillData($request, $oldPatientPublicId, $recordAccess);
+            $initialPrefill = $this->intakePrefillData($request, $oldPatientPublicId, $recordAccess, $clinicalHistory);
         }
 
         return view('patients.intakes.start', [
@@ -121,11 +124,12 @@ class PatientIntakeController extends Controller
         Request $request,
         string $patientPublicId,
         RecordAccessService $recordAccess,
+        ClinicalHistoryAccessService $clinicalHistory,
         AuditLogger $audit
     ): JsonResponse {
         $this->authorizePermission('patients.intakes.register', $audit, 'ingresos_pacientes');
 
-        return response()->json($this->intakePrefillData($request, $patientPublicId, $recordAccess));
+        return response()->json($this->intakePrefillData($request, $patientPublicId, $recordAccess, $clinicalHistory));
     }
 
     public function lookupByRut(Request $request, RecordAccessService $recordAccess, AuditLogger $audit): JsonResponse
@@ -178,6 +182,7 @@ class PatientIntakeController extends Controller
         SedeContext $sedeContext,
         PatientFileService $patientFiles,
         RecordAccessService $recordAccess,
+        ClinicalHistoryAccessService $clinicalHistory,
         AuditLogger $audit
     ): View|RedirectResponse {
         $this->authorizePermission('patients.intakes.register', $audit, 'ingresos_pacientes');
@@ -195,16 +200,27 @@ class PatientIntakeController extends Controller
         $sedeId = $sedeContext->writeSedeId();
         $sede = DB::table('sedes')->where('sede_id', $sedeId)->first(['sede_id', 'nombre', 'region_id']);
         abort_unless($sede, 404);
-        $canViewClinical = $user instanceof Usuario && $user->hasPermission('patients.clinical.view');
-        $canManageBackgrounds = $user instanceof Usuario && $user->hasPermission('patients.backgrounds.manage');
+        $scope = $user instanceof Usuario
+            ? $clinicalHistory->scopeForPatient($user, (string) $patient->rut)
+            : ['active_sede_id' => null, 'can_view_clinical' => false];
+        $canViewClinical = $scope['can_view_clinical'];
+        $canManageBackgrounds = $user instanceof Usuario
+            && $scope['active_sede_id'] !== null
+            && $user->hasPermission('patients.backgrounds.manage');
         $fichaId = $patientFiles->ensureForPatient((string) $patient->rut);
         $fichaPublicId = DB::table('fichas_pacientes')->where('ficha_id', $fichaId)->value('public_id');
         abort_unless(is_string($fichaPublicId) && $fichaPublicId !== '', 404);
 
         $background = ($canViewClinical || $canManageBackgrounds)
-            ? DB::table('antecedentes_pacientes')->where('paciente_rut', $patient->rut)->orderByDesc('antecedente_id')->first()
+            ? DB::table('antecedentes_pacientes')
+                ->where('paciente_rut', $patient->rut)
+                ->where('sede_id', $sedeId)
+                ->orderByDesc('antecedente_id')
+                ->first()
             : null;
-        $programs = ($canViewClinical || $canManageBackgrounds) ? $this->activeProgramsForPatient((string) $patient->rut) : collect();
+        $programs = ($canViewClinical || $canManageBackgrounds)
+            ? $this->activeProgramsForPatient((string) $patient->rut, $sedeId)
+            : collect();
         $activeProgramNames = $programs->pluck('nombre')->filter()->unique()->implode(', ');
         $backgroundQuestions = $this->buildBackgroundQuestions($background, $activeProgramNames);
 
@@ -248,7 +264,7 @@ class PatientIntakeController extends Controller
         $sedeId = $sedeContext->writeSedeId();
         $user = $request->user();
         $canManageBackgrounds = $user instanceof Usuario && $user->hasPermission('patients.backgrounds.manage');
-        $payload = $this->validatedIntakePayload($request, $canManageBackgrounds, (string) $patient->rut);
+        $payload = $this->validatedIntakePayload($request, $canManageBackgrounds, (string) $patient->rut, $sedeId);
         $result = $this->persistIntake($payload, $patient, $sedeId, $canManageBackgrounds, $audit);
 
         return $this->finishIntakeResponse($request, $result, $user, $patientFiles, $recordAccess);
@@ -278,7 +294,7 @@ class PatientIntakeController extends Controller
             'apellidoPaterno' => ['required', 'string', 'max:50'],
             'apellidoMaterno' => ['required', 'string', 'max:50'],
             'fecha_nacimiento' => ['required', 'bail', new PatientBirthDate()],
-            'telefono' => ['nullable', 'string', 'regex:/^\\+56 9 \\d{8}$/'],
+            'telefono' => ['nullable', 'string', 'regex:/^\\+56 9 \\d{8}$/', new UniquePersonContact('telefono', $request->input('rut'))],
             'direccion' => ['nullable', 'string', 'max:180'],
             'comuna' => ['nullable', 'string', 'max:100'],
             'sexo_registral' => ['nullable', Rule::in(array_keys(self::SEX_OPTIONS))],
@@ -287,11 +303,12 @@ class PatientIntakeController extends Controller
 
         $user = $request->user();
         $canManageBackgrounds = $user instanceof Usuario && $user->hasPermission('patients.backgrounds.manage');
-        $payload = $this->validatedIntakePayload($request, $canManageBackgrounds, $patientData['rut'], true);
+        $sedeId = $sedeContext->writeSedeId();
+        $payload = $this->validatedIntakePayload($request, $canManageBackgrounds, $patientData['rut'], $sedeId, true);
         $result = $this->persistIntake(
             $payload,
             null,
-            $sedeContext->writeSedeId(),
+            $sedeId,
             $canManageBackgrounds,
             $audit,
             $patientData,
@@ -305,6 +322,7 @@ class PatientIntakeController extends Controller
         Request $request,
         bool $canManageBackgrounds,
         string $patientRut,
+        int $sedeId,
         bool $creatingPatient = false
     ): array {
         $symptomYear = now()->year;
@@ -383,7 +401,7 @@ class PatientIntakeController extends Controller
             }
         }
         $programSnapshot = $canManageBackgrounds && ($backgroundData['programas_salud_presentes'] ?? false)
-            ? $this->activeProgramsForPatient($patientRut)
+            ? $this->activeProgramsForPatient($patientRut, $sedeId)
                 ->map(static fn ($program): array => [
                     'nombre' => $program->nombre,
                     'sede' => $program->sede_nombre,
@@ -563,7 +581,7 @@ class PatientIntakeController extends Controller
             : back()->with('status', 'Estado del ingreso actualizado.');
     }
 
-    private function activeProgramsForPatient(string $patientRut)
+    private function activeProgramsForPatient(string $patientRut, int $sedeId)
     {
         $today = now()->toDateString();
 
@@ -571,6 +589,7 @@ class PatientIntakeController extends Controller
             ->join('programas_salud', 'programas_salud.programa_id', '=', 'paciente_programa.programa_id')
             ->leftJoin('sedes', 'sedes.sede_id', '=', 'programas_salud.sede_id')
             ->where('paciente_programa.paciente_rut', $patientRut)
+            ->where('programas_salud.sede_id', $sedeId)
             ->where('paciente_programa.activo', true)
             ->where('programas_salud.activo', true)
             ->whereDate('paciente_programa.fecha_inicio', '<=', $today)
@@ -587,7 +606,8 @@ class PatientIntakeController extends Controller
     private function intakePrefillData(
             Request $request,
             string $patientPublicId,
-            RecordAccessService $recordAccess
+            RecordAccessService $recordAccess,
+            ClinicalHistoryAccessService $clinicalHistory
     ): array {
             $patient = DB::table('pacientes')
                 ->where('public_id', $patientPublicId)
@@ -608,16 +628,23 @@ class PatientIntakeController extends Controller
             abort_unless($patient, 404);
 
             $user = $request->user();
-            $canViewClinical = $user instanceof Usuario && $user->hasPermission('patients.clinical.view');
-            $canManageBackgrounds = $user instanceof Usuario && $user->hasPermission('patients.backgrounds.manage');
+            $scope = $user instanceof Usuario
+                ? $clinicalHistory->scopeForPatient($user, (string) $patient->rut)
+                : ['active_sede_id' => null, 'can_view_clinical' => false];
+            $canViewClinical = $scope['can_view_clinical'];
+            $canManageBackgrounds = $user instanceof Usuario
+                && $scope['active_sede_id'] !== null
+                && $user->hasPermission('patients.backgrounds.manage');
             $background = ($canViewClinical || $canManageBackgrounds)
                 ? DB::table('antecedentes_pacientes')
                     ->where('paciente_rut', $patient->rut)
+                    ->where('sede_id', $scope['active_sede_id'])
                     ->orderByDesc('antecedente_id')
                     ->first()
                 : null;
             $activeProgramNames = ($canViewClinical || $canManageBackgrounds)
-                ? $this->activeProgramsForPatient((string) $patient->rut)->pluck('nombre')->filter()->unique()->implode(', ')
+                ? $this->activeProgramsForPatient((string) $patient->rut, (int) $scope['active_sede_id'])
+                    ->pluck('nombre')->filter()->unique()->implode(', ')
                 : '';
 
             return [

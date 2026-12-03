@@ -11,6 +11,7 @@
                 <div class="form-group"><label for="apellidoPaterno">Apellido paterno *</label><input class="form-control" id="apellidoPaterno" name="apellidoPaterno" value="{{ old('apellidoPaterno', $user->apellidoPaterno) }}" required maxlength="50"></div>
                 <div class="form-group"><label for="apellidoMaterno">Apellido materno *</label><input class="form-control" id="apellidoMaterno" name="apellidoMaterno" value="{{ old('apellidoMaterno', $user->apellidoMaterno) }}" required maxlength="50"></div>
                 <x-phone-input id="telefono" :value="$user->telefono" />
+                <div class="form-group"><label for="email">Correo electrónico</label><input class="form-control" id="email" type="email" name="email" value="{{ old('email', $user->email) }}" maxlength="254" autocomplete="email">@if ($user->email)<small class="muted">{{ $user->email_verified_at ? 'Correo confirmado' : 'Pendiente de confirmación' }}</small>@endif @error('email')<small class="field-error">{{ $message }}</small>@enderror</div>
                 @if ($user->rut !== auth()->id())
                     <div class="form-group"><label for="rol_id">Rol *</label><select class="form-control" id="rol_id" name="rol_id" required>@foreach ($roles as $role)<option value="{{ $role->rol_id }}" @selected(old('rol_id', $user->rol_id) == $role->rol_id)>{{ $role->nombre }}{{ ! $role->activo ? ' (desactivado)' : '' }}</option>@endforeach</select></div>
                 @else

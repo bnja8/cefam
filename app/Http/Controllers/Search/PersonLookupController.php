@@ -16,19 +16,35 @@ class PersonLookupController extends Controller
 {
     public function __invoke(Request $request, RecordAccessService $recordAccess): JsonResponse
     {
+        abort_if($request->query->has('sede_id'), 404);
+
         $data = $request->validate([
             'rut' => ['required', 'string', 'max:12'],
             'tipo' => ['nullable', Rule::in(['usuarios', 'pacientes', 'personal_salud', 'personas_autorizadas'])],
-            'sede_id' => ['nullable', 'integer'],
         ]);
         $rut = Rut::limpiarRut($data['rut']);
         if (! Rut::validarRut($rut)) {
             return response()->json(['message' => 'El RUT ingresado no es válido.'], 422);
         }
 
+        $siteScopeId = null;
+        if ($request->query->has('sede')) {
+            $publicId = $request->query('sede');
+            abort_unless(is_string($publicId), 404);
+            $siteScopeId = DB::table('sedes')
+                ->where('public_id', $publicId)
+                ->where('activa', true)
+                ->value('sede_id');
+            abort_unless($siteScopeId !== null, 404);
+        }
+
         $records = [];
         $user = $request->user();
         $type = $data['tipo'] ?? null;
+        $sedeContext = app(SedeContext::class);
+        $hasInstitutionalPersonnelScope = $user instanceof Usuario
+            && ($user->isSystemAdmin()
+                || ($user->isGerencia() && ! $sedeContext->isAuditingSite($user)));
         $tablePermissions = [
             'usuarios' => 'users.view',
             'pacientes' => 'patients.view',
@@ -66,15 +82,25 @@ class PersonLookupController extends Controller
                 }
                 $query->where('usuarios.sede_id', $siteId);
             }
+            if ($table === 'usuarios' && $type === 'usuarios') {
+                $accountSiteId = $this->accountLookupSiteId($user, $siteScopeId, 'users.view');
+                if ($accountSiteId === null) {
+                    continue;
+                }
+                $query->where('usuarios.sede_id', $accountSiteId);
+            }
             $staffLookupSedeId = null;
             if ($table === 'personal_salud') {
                 if ($type === 'usuarios') {
-                    $staffLookupSedeId = $this->accountLookupSiteId($user, $data['sede_id'] ?? null);
-                } elseif (! ($type === 'personal_salud' && ($user->isSystemAdmin() || $user->isGerencia()))) {
-                    $staffLookupSedeId = app(SedeContext::class)->currentSedeId($user);
+                    $staffLookupSedeId = $this->accountLookupSiteId(
+                        $user,
+                        $siteScopeId
+                    );
+                } elseif (! ($type === 'personal_salud' && $hasInstitutionalPersonnelScope)) {
+                    $staffLookupSedeId = $sedeContext->currentSedeId($user);
                 }
 
-                if ($staffLookupSedeId === null && ! ($type === 'personal_salud' && ($user->isSystemAdmin() || $user->isGerencia()))) {
+                if ($staffLookupSedeId === null && ! ($type === 'personal_salud' && $hasInstitutionalPersonnelScope)) {
                     continue;
                 }
                 if ($staffLookupSedeId !== null) {
@@ -129,10 +155,12 @@ class PersonLookupController extends Controller
         return response()->json(['records' => $records]);
     }
 
-    private function accountLookupSiteId(Usuario $user, mixed $requestedSiteId): ?int
-    {
+    private function accountLookupSiteId(
+        Usuario $user,
+        ?int $requestedSiteId,
+        string $requiredPermission = 'users.manage'
+    ): ?int {
         $context = app(SedeContext::class);
-        $requestedSiteId = $requestedSiteId === null || $requestedSiteId === '' ? null : (int) $requestedSiteId;
 
         if ($requestedSiteId !== null) {
             abort_unless(DB::table('sedes')->where('sede_id', $requestedSiteId)->where('activa', true)->exists(), 404);
@@ -157,7 +185,7 @@ class PersonLookupController extends Controller
             return $requestedSiteId ?? $currentSiteId;
         }
 
-        abort_unless($user->hasPermission('users.manage'), 403);
+        abort_unless($user->hasPermission($requiredPermission), 403);
         abort_unless($currentSiteId !== null && ($requestedSiteId === null || $requestedSiteId === $currentSiteId), 404);
 
         return $currentSiteId;

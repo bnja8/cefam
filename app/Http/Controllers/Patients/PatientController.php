@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Patients;
 
 use App\Http\Controllers\Controller;
 use App\Rules\PatientBirthDate;
+use App\Rules\UniquePersonContact;
 use App\Services\Audit\AuditLogger;
 use App\Services\Patients\PatientFileService;
+use App\Services\Notifications\EmailContactService;
 use App\Services\Records\RecordAccessService;
 use App\Services\Sedes\SedeContext;
 use App\Support\People\ChileanMobilePhone;
@@ -127,15 +129,20 @@ class PatientController extends Controller
                 'activePrograms' => collect(),
                 ...$this->demographicOptions(),
                 'canViewQueue' => false,
-                'canViewMedicalQueue' => false,
             ]);
         }
 
+        $canViewPrograms = $request->user()?->hasPermission('programs.view') ?? false;
+        $canViewAuthorizedPeople = $request->user()?->hasPermission('authorized-people.view') ?? false;
         $filters = $request->validate([
             'buscar' => ['nullable', 'string', 'max:100'],
-            'programa_id' => ['nullable', 'integer', 'exists:programas_salud,programa_id'],
+            'programa_id' => $canViewPrograms
+                ? ['nullable', 'integer', 'exists:programas_salud,programa_id']
+                : ['prohibited'],
             'estado' => ['nullable', Rule::in(['todos', 'activo', 'inactivo'])],
-            'programa_estado' => ['nullable', Rule::in(['todos', 'con_programa', 'sin_programa'])],
+            'programa_estado' => $canViewPrograms
+                ? ['nullable', Rule::in(['todos', 'con_programa', 'sin_programa'])]
+                : ['prohibited'],
         ]);
         $today = now()->toDateString();
         $activeProgramEnrollment = fn ($query) => $query
@@ -150,10 +157,12 @@ class PatientController extends Controller
                 $query->whereNull('paciente_programa.fecha_termino')
                     ->orWhereDate('paciente_programa.fecha_termino', '>=', $today);
             });
-        $activePrograms = app(SedeContext::class)->scope(DB::table('programas_salud'))
-            ->where('activo', true)
-            ->orderBy('nombre')
-            ->get(['programa_id', 'nombre']);
+        $activePrograms = $canViewPrograms
+            ? app(SedeContext::class)->scope(DB::table('programas_salud'))
+                ->where('activo', true)
+                ->orderBy('nombre')
+                ->get(['programa_id', 'nombre'])
+            : collect();
 
         $patients = DB::table('pacientes')
             ->leftJoin('fichas_pacientes', 'fichas_pacientes.paciente_rut', '=', 'pacientes.rut')
@@ -179,30 +188,34 @@ class PatientController extends Controller
             ->withQueryString();
 
         $patientRuts = $patients->getCollection()->pluck('rut')->filter()->values()->all();
-        $activeEnrollments = DB::table('paciente_programa')
-            ->join('programas_salud', 'programas_salud.programa_id', '=', 'paciente_programa.programa_id')
-            ->when($patientRuts !== [], fn ($query) => $query->whereIn('paciente_programa.paciente_rut', $patientRuts))
-            ->where('paciente_programa.activo', true)
-            ->where('programas_salud.activo', true)
-            ->whereDate('paciente_programa.fecha_inicio', '<=', now()->toDateString())
-            ->where(function ($query) {
-                $query->whereNull('paciente_programa.fecha_termino')
-                    ->orWhereDate('paciente_programa.fecha_termino', '>=', now()->toDateString());
-            })
-            ->get(['paciente_programa.paciente_rut', 'programas_salud.nombre']);
+        $activeEnrollments = $canViewPrograms && $patientRuts !== []
+            ? DB::table('paciente_programa')
+                ->join('programas_salud', 'programas_salud.programa_id', '=', 'paciente_programa.programa_id')
+                ->whereIn('paciente_programa.paciente_rut', $patientRuts)
+                ->where('paciente_programa.activo', true)
+                ->where('programas_salud.activo', true)
+                ->whereDate('paciente_programa.fecha_inicio', '<=', now()->toDateString())
+                ->where(function ($query) {
+                    $query->whereNull('paciente_programa.fecha_termino')
+                        ->orWhereDate('paciente_programa.fecha_termino', '>=', now()->toDateString());
+                })
+                ->get(['paciente_programa.paciente_rut', 'programas_salud.nombre'])
+            : collect();
         $programsByPatient = $activeEnrollments->groupBy('paciente_rut');
-        $authorizedPeople = $patientRuts === [] ? collect() : DB::table('personas_autorizadas')
-            ->whereIn('paciente_rut', $patientRuts)
-            ->orderBy('apellidoPaterno')
-            ->orderBy('apellidoMaterno')
-            ->orderBy('nombre')
-            ->get([
-                'paciente_rut',
-                'rut',
-                PersonName::expression('personas_autorizadas', 'nombre_completo'),
-                'vinculo',
-                'activo',
-            ]);
+        $authorizedPeople = $canViewAuthorizedPeople && $patientRuts !== []
+            ? DB::table('personas_autorizadas')
+                ->whereIn('paciente_rut', $patientRuts)
+                ->orderBy('apellidoPaterno')
+                ->orderBy('apellidoMaterno')
+                ->orderBy('nombre')
+                ->get([
+                    'paciente_rut',
+                    'rut',
+                    PersonName::expression('personas_autorizadas', 'nombre_completo'),
+                    'vinculo',
+                    'activo',
+                ])
+            : collect();
         $authorizedPeopleByPatient = $authorizedPeople->groupBy('paciente_rut');
         $patients->getCollection()->transform(function ($patient) use ($programsByPatient, $authorizedPeopleByPatient) {
             $patient->programas = $programsByPatient->get($patient->rut, collect());
@@ -212,6 +225,7 @@ class PatientController extends Controller
         });
 
         $patients->getCollection()->each(function ($patient) use ($request, $recordAccess): void {
+            $patient->intake_url = null;
             $patient->file_url = is_string($patient->ficha_public_id) && $patient->ficha_public_id !== ''
                 ? $recordAccess->signedRoute(
                     'patients.file', 'fichas', $patient->ficha_public_id,
@@ -258,8 +272,9 @@ class PatientController extends Controller
             'patients' => $patients,
             'activePrograms' => $activePrograms,
             'screen' => $screen,
-            'canViewQueue' => auth()->user()?->hasPermission('patients.assessments.evaluate') ?? false,
-            'canViewMedicalQueue' => auth()->user()?->hasPermission('patients.consultations.attend') ?? false,
+            'canViewQueue' => $request->user()->hasRoutePermissions('patients.queue.index'),
+            'canViewPrograms' => $canViewPrograms,
+            'canViewAuthorizedPeople' => $canViewAuthorizedPeople,
         ]);
     }
 
@@ -268,12 +283,15 @@ class PatientController extends Controller
         Request $request,
         AuditLogger $audit,
         PatientFileService $patientFiles,
-        RecordAccessService $recordAccess
+        RecordAccessService $recordAccess,
+        EmailContactService $emailContacts
     ): RedirectResponse|JsonResponse {
         $this->authorizePermission('patients.create', $audit, 'pacientes');
+        $emailInput = $request->input('email');
         $request->merge([
             'rut' => Rut::limpiarRut((string) $request->input('rut', '')),
             'telefono' => ChileanMobilePhone::normalize($request->input('telefono')),
+            'email' => is_string($emailInput) ? mb_strtolower(trim($emailInput)) : $emailInput,
         ]);
         $data = $request->validate([
             'rut' => [
@@ -288,21 +306,30 @@ class PatientController extends Controller
             'apellidoPaterno' => ['required', 'string', 'max:50'],
             'apellidoMaterno' => ['required', 'string', 'max:50'],
             'fecha_nacimiento' => ['required', 'bail', new PatientBirthDate],
-            'telefono' => ['nullable', 'string', 'regex:/^\+56 9 \d{8}$/'],
+            'telefono' => ['nullable', 'string', 'regex:/^\+56 9 \d{8}$/', new UniquePersonContact('telefono', (string) $request->input('rut'))],
+            'email' => ['nullable', 'required_if:email_consent,1', 'email:rfc', 'max:254', new UniquePersonContact('email', (string) $request->input('rut'))],
+            'email_consent' => ['nullable', 'boolean'],
             'direccion' => ['nullable', 'string', 'max:180'],
             'comuna' => ['nullable', 'string', 'max:100'],
             'sexo_registral' => ['nullable', Rule::in(array_keys(self::SEX_OPTIONS))],
             'prevision' => ['nullable', Rule::in(array_keys(self::INSURANCE_OPTIONS))],
         ]);
+        $emailConsent = $request->boolean('email_consent');
+        unset($data['email_consent']);
 
-        DB::transaction(function () use ($data, $audit, $patientFiles) {
+        DB::transaction(function () use ($data, $audit, $patientFiles, $emailConsent) {
             DB::table('pacientes')->insert($data + [
                 'public_id' => (string) Str::uuid(),
                 'activo' => true,
+                'email_verified_at' => null,
+                'email_consent_at' => $emailConsent ? now() : null,
             ]);
             $patientFiles->ensureForPatient($data['rut']);
             $audit->record('CREACION', 'pacientes', $data['rut'], 'EXITOSO', ['rut' => $data['rut']]);
         });
+        if ($emailConsent && ! empty($data['email'])) {
+            $emailContacts->sendVerification('paciente', $data['rut']);
+        }
 
         if ($request->expectsJson()) {
             $patient = DB::table('pacientes')->where('rut', $data['rut'])->first(['public_id']);
@@ -369,14 +396,17 @@ class PatientController extends Controller
         Request $request,
         string $patientPublicId,
         AuditLogger $audit,
-        RecordAccessService $recordAccess
+        RecordAccessService $recordAccess,
+        EmailContactService $emailContacts
     ): RedirectResponse|JsonResponse {
         $this->authorizePermission('patients.edit', $audit, 'pacientes');
         $patient = DB::table('pacientes')->where('public_id', $patientPublicId)->first();
         abort_unless($patient, 404);
+        $emailInput = $request->input('email', $patient->email);
         $request->merge([
             'rut' => Rut::limpiarRut((string) $request->input('rut', '')),
             'telefono' => ChileanMobilePhone::normalize($request->input('telefono')),
+            'email' => is_string($emailInput) ? mb_strtolower(trim($emailInput)) : $emailInput,
         ]);
         $data = $request->validate([
             'rut' => [
@@ -389,14 +419,34 @@ class PatientController extends Controller
             'apellidoPaterno' => ['required', 'string', 'max:50'],
             'apellidoMaterno' => ['required', 'string', 'max:50'],
             'fecha_nacimiento' => ['nullable', 'bail', new PatientBirthDate],
-            'telefono' => ['nullable', 'string', 'regex:/^\+56 9 \d{8}$/'],
+            'telefono' => ['nullable', 'string', 'regex:/^\+56 9 \d{8}$/', new UniquePersonContact('telefono', $patient->rut)],
+            'email' => ['nullable', 'required_if:email_consent,1', 'email:rfc', 'max:254', new UniquePersonContact('email', $patient->rut)],
+            'email_consent' => ['sometimes', 'nullable', 'boolean'],
             'direccion' => ['nullable', 'string', 'max:180'],
             'comuna' => ['nullable', 'string', 'max:100'],
             'sexo_registral' => ['nullable', Rule::in(array_keys(self::SEX_OPTIONS))],
             'prevision' => ['nullable', Rule::in(array_keys(self::INSURANCE_OPTIONS))],
         ]);
+        $emailChanged = mb_strtolower((string) ($patient->email ?? '')) !== mb_strtolower((string) ($data['email'] ?? ''));
+        $emailConsent = $request->has('email_consent')
+            ? $request->boolean('email_consent')
+            : $patient->email_consent_at !== null;
         $data['activo'] = $request->boolean('activo');
+        $data['email_verified_at'] = $emailChanged ? null : $patient->email_verified_at;
+        $data['email_consent_at'] = ! $emailConsent || empty($data['email'])
+            ? null
+            : (($emailChanged || $patient->email_consent_at === null) ? now() : $patient->email_consent_at);
+        unset($data['email_consent']);
+        if ($emailChanged) {
+            DB::table('email_verification_tokens')
+                ->where('subject_type', 'paciente')
+                ->where('subject_rut', $patient->rut)
+                ->delete();
+        }
         DB::table('pacientes')->where('rut', $patient->rut)->update($data);
+        if (! empty($data['email']) && $emailConsent && ($emailChanged || $patient->email_consent_at === null)) {
+            $emailContacts->sendVerification('paciente', $patient->rut);
+        }
         $audit->record('ACTUALIZACION', 'pacientes', null, 'EXITOSO', ['public_id' => $patientPublicId, 'activo' => $data['activo']]);
 
         if ($request->expectsJson()) {

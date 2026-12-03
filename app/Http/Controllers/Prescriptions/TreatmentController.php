@@ -7,6 +7,7 @@ use App\Models\Usuario;
 use App\Rules\FourDigitDate;
 use App\Services\Audit\AuditLogger;
 use App\Services\Patients\MedicalProfessionalService;
+use App\Services\Notifications\PatientEmailNotificationService;
 use App\Services\Records\RecordAccessService;
 use App\Services\Sedes\SedeContext;
 use App\Support\People\PersonName;
@@ -311,10 +312,13 @@ class TreatmentController extends Controller
     public function store(
         Request $request,
         AuditLogger $audit,
-        MedicalProfessionalService $professionals
+        MedicalProfessionalService $professionals,
+        PatientEmailNotificationService $patientEmails
     ): RedirectResponse|JsonResponse {
         $this->authorizePermission('recipes.create', $audit, 'tratamientos');
-        $this->save($request, null, $audit, $professionals);
+        $treatmentId = $this->save($request, null, $audit, $professionals);
+        $patientRut = (string) DB::table('tratamientos')->where('tratamiento_id', $treatmentId)->value('paciente_rut');
+        $patientEmails->treatmentCreated($patientRut, $treatmentId);
 
         if ($request->expectsJson()) {
             return response()->json(['message' => 'Plan de tratamiento registrado.'], 201);
@@ -340,7 +344,7 @@ class TreatmentController extends Controller
         ?string $treatmentPublicId,
         AuditLogger $audit,
         MedicalProfessionalService $professionals
-    ): void {
+    ): int {
         $sedeContext = app(SedeContext::class);
         $sedeId = $sedeContext->writeSedeId();
         $data = $request->validate([
@@ -402,7 +406,7 @@ class TreatmentController extends Controller
         $userRut = (string) $user->getAuthIdentifier();
         $professional = $professionals->findForSite($user, $sedeId);
 
-        DB::transaction(function () use (
+        return DB::transaction(function () use (
             $data,
             $medications,
             $indications,
@@ -412,7 +416,7 @@ class TreatmentController extends Controller
             $treatmentPublicId,
             $audit,
             $sedeContext
-        ): void {
+        ): int {
             $patient = DB::table('pacientes')
                 ->where('rut', $data['paciente_rut'])
                 ->where('activo', true)
@@ -570,6 +574,8 @@ class TreatmentController extends Controller
                 'estado' => $state,
                 'recetas_vinculadas' => DB::table('recetas')->where('tratamiento_id', $treatmentId)->count(),
             ]);
+
+            return $treatmentId;
         });
     }
 

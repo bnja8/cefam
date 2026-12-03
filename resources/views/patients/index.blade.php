@@ -8,9 +8,13 @@
             @if ($screen === 'list' && $canViewQueue)
                 <a class="btn btn-outline" href="{{ route('patients.queue.index') }}"><i class="fa-solid fa-list-ol" aria-hidden="true"></i> Cola de evaluación inicial</a>
             @endif
-            @if ($screen === 'list' && $canViewMedicalQueue)
-                <a class="btn btn-outline" href="{{ route('patients.consultations.queue') }}"><i class="fa-solid fa-user-doctor" aria-hidden="true"></i> Cola de atención médica</a>
-                <a class="btn btn-outline" href="{{ route('patients.followups.index') }}"><i class="fa-solid fa-calendar-check" aria-hidden="true"></i> Seguimientos y controles</a>
+            @if ($screen === 'list')
+                @can('view-medical-queue')
+                    <a class="btn btn-outline" href="{{ route('patients.consultations.queue') }}"><i class="fa-solid fa-user-doctor" aria-hidden="true"></i> Cola de atención médica</a>
+                @endcan
+                @if (auth()->user()->hasRoutePermissions('patients.followups.index'))
+                    <a class="btn btn-outline" href="{{ route('patients.followups.index') }}"><i class="fa-solid fa-calendar-check" aria-hidden="true"></i> Seguimientos y controles</a>
+                @endif
             @endif
         </x-slot:actions>
     </x-page-header>
@@ -25,15 +29,17 @@
                 <label for="buscar-paciente">Paciente</label>
                 <input class="form-control" id="buscar-paciente" name="buscar" value="{{ request('buscar') }}" placeholder="Buscar por RUT o nombre">
             </div>
-            <div class="form-group">
-                <label for="programa-paciente">Programa activo</label>
-                <select class="form-control" id="programa-paciente" name="programa_id">
-                    <option value="">Todos los programas activos</option>
-                    @foreach ($activePrograms as $program)
-                        <option value="{{ $program->programa_id }}" @selected((string) request('programa_id') === (string) $program->programa_id)>{{ $program->nombre }}</option>
-                    @endforeach
-                </select>
-            </div>
+            @if ($canViewPrograms)
+                <div class="form-group">
+                    <label for="programa-paciente">Programa activo</label>
+                    <select class="form-control" id="programa-paciente" name="programa_id">
+                        <option value="">Todos los programas activos</option>
+                        @foreach ($activePrograms as $program)
+                            <option value="{{ $program->programa_id }}" @selected((string) request('programa_id') === (string) $program->programa_id)>{{ $program->nombre }}</option>
+                        @endforeach
+                    </select>
+                </div>
+            @endif
             <div class="form-group">
                 <label for="estado-paciente">Estado del paciente</label>
                 <select class="form-control" id="estado-paciente" name="estado">
@@ -42,14 +48,16 @@
                     <option value="inactivo" @selected(request('estado') === 'inactivo')>Inactivo</option>
                 </select>
             </div>
-            <div class="form-group">
-                <label for="programa-estado-paciente">Afiliación vigente</label>
-                <select class="form-control" id="programa-estado-paciente" name="programa_estado">
-                    <option value="todos" @selected(request('programa_estado', 'todos') === 'todos')>Todos</option>
-                    <option value="con_programa" @selected(request('programa_estado') === 'con_programa')>Con programa activo</option>
-                    <option value="sin_programa" @selected(request('programa_estado') === 'sin_programa')>Sin programa activo</option>
-                </select>
-            </div>
+            @if ($canViewPrograms)
+                <div class="form-group">
+                    <label for="programa-estado-paciente">Afiliación vigente</label>
+                    <select class="form-control" id="programa-estado-paciente" name="programa_estado">
+                        <option value="todos" @selected(request('programa_estado', 'todos') === 'todos')>Todos</option>
+                        <option value="con_programa" @selected(request('programa_estado') === 'con_programa')>Con programa activo</option>
+                        <option value="sin_programa" @selected(request('programa_estado') === 'sin_programa')>Sin programa activo</option>
+                    </select>
+                </div>
+            @endif
             <div class="patient-filter-actions">
                 <button class="btn btn-primary" type="submit"><i class="fa-solid fa-filter"></i> Filtrar</button>
                 <a class="btn btn-outline" href="{{ route('patients.index') }}">Limpiar</a>
@@ -60,35 +68,37 @@
                 <x-person-card
                     :name="$patient->nombre_completo"
                     :subtitle="'RUT '.$patient->rut"
-                    :status="$patient->activo ? 'Activo' : 'Inactivo'"
-                    :active="$patient->activo"
                 >
                     <x-slot:details>
                         <div class="person-card-meta-row">
                             <i class="fa-solid fa-cake-candles" aria-hidden="true"></i>
                             <span>Edad <strong>{{ \App\Rules\PatientBirthDate::ageLabel($patient->fecha_nacimiento, '—') }}</strong></span>
                         </div>
-                        <div class="person-card-programs">
-                            @forelse ($patient->programas as $program)
-                                <span class="badge badge-info">{{ $program->nombre }}</span>
-                            @empty
-                                <span class="muted">Sin programa activo</span>
-                            @endforelse
-                        </div>
-                        <div class="person-card-authorized-people">
-                            <strong class="person-card-authorized-heading">Personas autorizadas</strong>
-                            @forelse ($patient->personas_autorizadas as $authorizedPerson)
-                                <div class="person-card-authorized-person">
-                                    <span class="person-card-authorized-person-copy">
-                                        <strong>{{ $authorizedPerson->nombre_completo }}</strong>
-                                        <small>RUT {{ $authorizedPerson->rut }} · {{ $authorizedPerson->vinculo }}</small>
-                                    </span>
-                                    <span class="badge {{ $authorizedPerson->activo ? 'badge-success' : 'badge-danger' }}">{{ $authorizedPerson->activo ? 'Activo' : 'Inactivo' }}</span>
-                                </div>
-                            @empty
-                                <span class="muted">Sin personas autorizadas</span>
-                            @endforelse
-                        </div>
+                        @if ($canViewPrograms)
+                            <div class="person-card-programs">
+                                @forelse ($patient->programas as $program)
+                                    <span class="badge badge-info">{{ $program->nombre }}</span>
+                                @empty
+                                    <span class="muted">Sin programa activo</span>
+                                @endforelse
+                            </div>
+                        @endif
+                        @if ($canViewAuthorizedPeople)
+                            <div class="person-card-authorized-people">
+                                <strong class="person-card-authorized-heading">Personas autorizadas</strong>
+                                @forelse ($patient->personas_autorizadas as $authorizedPerson)
+                                    <div class="person-card-authorized-person">
+                                        <span class="person-card-authorized-person-copy">
+                                            <strong>{{ $authorizedPerson->nombre_completo }}</strong>
+                                            <small>RUT {{ $authorizedPerson->rut }} · {{ $authorizedPerson->vinculo }}</small>
+                                        </span>
+                                        <span class="badge {{ $authorizedPerson->activo ? 'badge-success' : 'badge-danger' }}">{{ $authorizedPerson->activo ? 'Activo' : 'Inactivo' }}</span>
+                                    </div>
+                                @empty
+                                    <span class="muted">Sin personas autorizadas</span>
+                                @endforelse
+                            </div>
+                        @endif
                     </x-slot:details>
                     <x-slot:actions>
                         @if ($patient->file_url)
@@ -126,6 +136,8 @@
                 <div class="form-group"><label for="apellidoMaterno">Apellido materno</label><input class="form-control" id="apellidoMaterno" name="apellidoMaterno" value="{{ old('apellidoMaterno') }}" maxlength="50" data-patient-identity-field></div>
                 <div class="form-group"><label for="fecha_nacimiento">Fecha de nacimiento *</label><input class="form-control" id="fecha_nacimiento" name="fecha_nacimiento" type="date" min="{{ \App\Rules\PatientBirthDate::MINIMUM_DATE }}" max="{{ now()->toDateString() }}" value="{{ old('fecha_nacimiento') }}" required data-patient-identity-field>@error('fecha_nacimiento')<small class="field-error">{{ $message }}</small>@enderror</div>
                 <x-phone-input id="telefono" :identity-field="true" />
+                <div class="form-group"><label for="email">Correo electrónico</label><input class="form-control" id="email" type="email" name="email" value="{{ old('email') }}" maxlength="254" autocomplete="email" data-patient-identity-field>@error('email')<small class="field-error">{{ $message }}</small>@enderror</div>
+                <label class="check-label form-span"><input type="hidden" name="email_consent" value="0"><input type="checkbox" name="email_consent" value="1" @checked(old('email_consent')) data-patient-identity-field> Autorizo recibir por correo comunicaciones relacionadas con tratamientos, recetas y dispensaciones.</label>
                 <div class="form-group"><label for="sexo_registral">Sexo registral</label><select class="form-control" id="sexo_registral" name="sexo_registral" data-patient-identity-field><option value="">Sin informar</option>@foreach ($sexOptions as $value => $label)<option value="{{ $value }}" @selected(old('sexo_registral') === $value)>{{ $label }}</option>@endforeach</select></div>
                 <div class="form-group"><label for="prevision">Previsión de salud</label><select class="form-control" id="prevision" name="prevision" data-patient-identity-field><option value="">Sin informar</option>@foreach ($insuranceOptions as $value => $label)<option value="{{ $value }}" @selected(old('prevision') === $value)>{{ $label }}</option>@endforeach</select></div>
                 <div class="form-group"><label for="direccion">Dirección</label><input class="form-control" id="direccion" name="direccion" value="{{ old('direccion') }}" maxlength="180" autocomplete="street-address" data-patient-identity-field></div>

@@ -262,7 +262,7 @@
                     </section>
                 @endif
 
-                <button class="btn btn-primary" type="submit"><i class="fa-solid fa-floppy-disk"></i> {{ $treatment ? 'Guardar cambios' : 'Registrar plan de tratamiento' }}</button>
+                <button class="btn btn-primary" type="submit"><i class="fa-solid fa-floppy-disk"></i> {{ $treatment ? 'Guardar cambios del plan de tratamiento' : 'Registrar plan de tratamiento' }}</button>
             </form>
         </div>
     </section>

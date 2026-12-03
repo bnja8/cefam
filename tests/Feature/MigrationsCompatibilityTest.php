@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Foundation\Testing\RefreshDatabaseState;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -12,6 +13,19 @@ use Tests\TestCase;
 class MigrationsCompatibilityTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function beforeRefreshingDatabase(): void
+    {
+        RefreshDatabaseState::$migrated = false;
+
+        $connectionName = 'migration_compatibility_sqlite';
+        $connection = config('database.connections.sqlite');
+        $connection['database'] = ':memory:';
+
+        config(["database.connections.{$connectionName}" => $connection]);
+        config(['database.default' => $connectionName]);
+        DB::setDefaultConnection($connectionName);
+    }
 
     public function test_initial_migration_creates_only_the_historical_baseline(): void
     {
@@ -82,7 +96,7 @@ class MigrationsCompatibilityTest extends TestCase
         $this->assertFalse(Schema::hasTable('profesionales_salud'));
         $this->assertFalse(Schema::hasTable('receta_validaciones'));
         $this->assertFalse(Schema::hasColumn('recetas', 'validacion_estado'));
-        $this->assertFalse(Schema::hasColumn('recetas', 'creado_por_rut'));
+        $this->assertTrue(Schema::hasColumn('recetas', 'creado_por_rut'));
         $this->assertDatabaseMissing('permissions', ['slug' => 'recipes.validation.manage']);
         $this->assertTrue(Schema::hasColumn('personal_salud', 'usuario_rut'));
         $this->assertTrue(Schema::hasTable('permissions'));

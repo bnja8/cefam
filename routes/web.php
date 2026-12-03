@@ -6,6 +6,8 @@ use App\Http\Controllers\Account\ProfileController;
 use App\Http\Controllers\Alerts\AlertController;
 use App\Http\Controllers\Audit\InstitutionalAccountSecurityController;
 use App\Http\Controllers\Auth\AuthController;
+use App\Http\Controllers\Auth\AccountRecoveryController;
+use App\Http\Controllers\Auth\EmailVerificationController;
 use App\Http\Controllers\AuthorizedPeople\AuthorizedPersonController;
 use App\Http\Controllers\Carts\CartController;
 use App\Http\Controllers\ControlledLedger\ControlledLedgerController;
@@ -25,6 +27,7 @@ use App\Http\Controllers\Modules\RolePermissionController;
 use App\Http\Controllers\Notifications\NotificationController;
 use App\Http\Controllers\Patients\PatientAssessmentController;
 use App\Http\Controllers\Patients\PatientController;
+use App\Http\Controllers\Patients\PatientEmailDocumentController;
 use App\Http\Controllers\Patients\PatientFileController;
 use App\Http\Controllers\Patients\PatientFollowUpController;
 use App\Http\Controllers\Patients\PatientIntakeController;
@@ -47,7 +50,23 @@ Route::middleware('guest')->group(/* Define la acción que atiende la ruta. */ f
     Route::post('/login', [AuthController::class, 'store'])
         ->middleware('throttle:login')
         ->name('login.store');
+    Route::get('/recuperar-acceso', [AccountRecoveryController::class, 'requestForm'])
+        ->name('account-recovery.request');
+    Route::post('/recuperar-acceso', [AccountRecoveryController::class, 'sendLink'])
+        ->middleware('throttle:5,1')->name('account-recovery.send');
+    Route::get('/recuperar-acceso/{token}', [AccountRecoveryController::class, 'show'])
+        ->middleware('throttle:10,1')->name('account-recovery.show');
+    Route::post('/recuperar-acceso/{token}', [AccountRecoveryController::class, 'reset'])
+        ->middleware('throttle:5,1')->name('account-recovery.reset');
 });
+
+Route::get('/correo/verificar/{token}', [EmailVerificationController::class, 'show'])
+    ->middleware('throttle:10,1')->name('email-verification.show');
+Route::post('/correo/verificar/{token}', [EmailVerificationController::class, 'verify'])
+    ->middleware('throttle:5,1')->name('email-verification.confirm');
+Route::get('/correo/documento-paciente/{token}', [PatientEmailDocumentController::class, 'show'])
+    ->where('token', '[A-Za-z0-9]{64}')
+    ->middleware('throttle:30,1')->name('patient.email-document.show');
 
 Route::middleware('auth')->group(/* Define la acción que atiende la ruta. */ function () {
     Route::post('/logout', [AuthController::class, 'destroy'])->name('logout');
@@ -68,6 +87,8 @@ Route::middleware('auth')->group(/* Define la acción que atiende la ruta. */ fu
     Route::post('/sedes/activa', [SedeController::class, 'setActive'])->name('sedes.active');
     Route::post('/sedes/{sitePublicId}/auditar', [SedeController::class, 'enterAudit'])
         ->whereUuid('sitePublicId')->middleware('record.context:sedes,sitePublicId')->name('sedes.audit.enter');
+    Route::post('/sedes/auditoria/rol', [SedeController::class, 'switchAuditRole'])
+        ->middleware('throttle:30,1')->name('sedes.audit.role');
     Route::post('/sedes/auditoria/salir', [SedeController::class, 'exitAudit'])->name('sedes.audit.exit');
     Route::get('/mi-sede/edificios', [SedeController::class, 'facilitiesForUser'])->name('facilities.mine');
     Route::get('/sedes/{sitePublicId}/edificios', [SedeController::class, 'facilities'])
@@ -89,7 +110,7 @@ Route::middleware('auth')->group(/* Define la acción que atiende la ruta. */ fu
     Route::get('/', DashboardController::class)->name('dashboard');
     Route::get('/buscar', GlobalSearchController::class)->name('search');
     Route::get('/api/personas/buscar-rut', PersonLookupController::class)
-        ->middleware('throttle:60,1')->name('people.lookup');
+        ->middleware(['throttle:60,1', 'record.site-scope:roles,view,rut,tipo'])->name('people.lookup');
     Route::get('/panel/{module}', [ModuleHubController::class, 'show'])
         ->whereIn('module', ['pacientes', 'personal', 'recetas', 'programas', 'personas-autorizadas', 'remesas', 'inventario', 'carros', 'dispensaciones', 'alertas', 'reportes', 'libro-digital', 'administracion', 'sedes'])
         ->name('module-hubs.show');
@@ -131,6 +152,8 @@ Route::middleware('auth')->group(/* Define la acción que atiende la ruta. */ fu
         ->middleware('record.context:ingresos_pacientes,intakePublicId,update')->name('patients.consultations.show');
     Route::post('/pacientes/{patientPublicId}/ingresos/{intakePublicId}/consultas/{consultationPublicId}', [PatientMedicalConsultationController::class, 'store'])
         ->middleware('record.context:ingresos_pacientes,intakePublicId,update')->name('patients.consultations.store');
+    Route::post('/pacientes/{patientPublicId}/ingresos/{intakePublicId}/consultas/{consultationPublicId}/programas', [HealthProgramController::class, 'enrollFromConsultation'])
+        ->middleware('record.context:ingresos_pacientes,intakePublicId,update')->name('patients.consultations.programs.enroll');
     Route::get('/pacientes/{patientPublicId}/ingresos/{intakePublicId}/evaluacion', [PatientAssessmentController::class, 'create'])
         ->middleware('record.context:ingresos_pacientes,intakePublicId,update')->name('patients.assessments.create');
     Route::post('/pacientes/{patientPublicId}/ingresos/{intakePublicId}/evaluaciones', [PatientAssessmentController::class, 'store'])
@@ -143,7 +166,7 @@ Route::middleware('auth')->group(/* Define la acción que atiende la ruta. */ fu
         ->middleware('record.context:ingresos_pacientes,intakePublicId,update')
         ->name('patients.intakes.state');
     Route::get('/fichas/{fichaPublicId}', [PatientFileController::class, 'show'])
-        ->middleware('record.context:fichas,fichaPublicId')->name('patients.file');
+        ->middleware('record.context:fichas,fichaPublicId,view,sede_id,tipo_registro')->name('patients.file');
     Route::get('/pacientes/{patientPublicId}/editar', [PatientController::class, 'edit'])
         ->middleware('record.context:pacientes,patientPublicId')->name('patients.edit');
     Route::put('/pacientes/{patientPublicId}', [PatientController::class, 'update'])
@@ -185,13 +208,11 @@ Route::middleware('auth')->group(/* Define la acción que atiende la ruta. */ fu
 
     Route::get('/programas', [HealthProgramController::class, 'index'])->defaults('screen', 'programs')->name('programs.index');
     Route::get('/programas/afiliaciones', [HealthProgramController::class, 'index'])->defaults('screen', 'affiliations')->name('programs.affiliations.index');
-    Route::get('/programas/afiliaciones/crear', [HealthProgramController::class, 'index'])->defaults('screen', 'enroll')->name('programs.enroll.create');
     Route::get('/programas/crear', [HealthProgramController::class, 'index'])->defaults('screen', 'create')->name('programs.create');
     Route::get('/programas/{programPublicId}/editar', [HealthProgramController::class, 'index'])->middleware('record.context:programas,programPublicId')->defaults('screen', 'edit')->name('programs.edit');
     Route::post('/programas', [HealthProgramController::class, 'store'])->name('programs.store');
     Route::put('/programas/{programPublicId}', [HealthProgramController::class, 'update'])->middleware('record.context:programas,programPublicId,update')->name('programs.update');
     Route::patch('/programas/{programPublicId}/estado', [HealthProgramController::class, 'toggle'])->middleware('record.context:programas,programPublicId,update')->name('programs.toggle');
-    Route::post('/programas/afiliaciones', [HealthProgramController::class, 'enroll'])->name('programs.enroll');
 
     Route::get('/personas-autorizadas', [AuthorizedPersonController::class, 'index'])->defaults('screen', 'list')->name('authorized-people.index');
     Route::get('/personas-autorizadas/crear', [AuthorizedPersonController::class, 'index'])->defaults('screen', 'create')->name('authorized-people.create');
@@ -224,7 +245,7 @@ Route::middleware('auth')->group(/* Define la acción que atiende la ruta. */ fu
     Route::get('/alertas', [AlertController::class, 'home'])->name('alerts.index');
     Route::get('/alertas/mapa', [AlertController::class, 'index'])->name('alerts.map');
     Route::get('/alertas/historial', [AlertController::class, 'history'])->name('alerts.history');
-    Route::get('/alertas/historial/csv', [AlertController::class, 'exportHistory'])->name('alerts.history.export');
+    Route::get('/alertas/historial/excel', [AlertController::class, 'exportHistory'])->name('alerts.history.export');
     Route::get('/alertas/{alertPublicId}', [AlertController::class, 'show'])->middleware('record.context:alertas,alertPublicId')->name('alerts.show');
     Route::get('/alertas/{alertPublicId}/solicitar-retiro', [AlertController::class, 'requestExpiryWithdrawal'])
         ->middleware('record.context:alertas,alertPublicId,update')->name('alerts.expiry-withdrawal');

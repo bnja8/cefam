@@ -8,11 +8,12 @@ use App\Services\Alerts\AlertQueryService;
 use App\Services\Audit\AuditLogger;
 use App\Services\Notifications\UserNotificationService;
 use App\Services\Records\RecordAccessService;
-use App\Services\Reports\ReportCsvValueSanitizer;
+use App\Services\Reports\InstitutionalSpreadsheetExporter;
 use App\Services\Sedes\SedeContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -40,8 +41,8 @@ class AlertController extends Controller
             'tipo_alerta' => ['nullable', Rule::in(['SIN_EXISTENCIAS', 'STOCK_CRITICO', 'STOCK_BAJO', 'VENCIMIENTO', 'VENCIDO', 'DESCUADRE_CONTROLADO'])],
             'estado' => ['nullable', Rule::in(['pendientes', 'atendidas'])],
             'ubicacion_id' => ['nullable', 'integer', Rule::exists('ubicaciones', 'ubicacion_id')],
-            'fecha_desde' => ['nullable', 'bail', new FourDigitDate()],
-            'fecha_hasta' => ['nullable', 'bail', new FourDigitDate(), 'after_or_equal:fecha_desde'],
+            'fecha_desde' => ['nullable', 'bail', new FourDigitDate],
+            'fecha_hasta' => ['nullable', 'bail', new FourDigitDate, 'after_or_equal:fecha_desde'],
             'responsable_rut' => ['nullable', 'string', 'exists:usuarios,rut'],
             'estado_operativo' => ['nullable', Rule::in(['ACTIVA', 'EN_SEGUIMIENTO'])],
         ]);
@@ -135,8 +136,12 @@ class AlertController extends Controller
             : view('alerts.index', $data);
     }
 
-    public function exportHistory(Request $request, AlertQueryService $queries, AuditLogger $audit): StreamedResponse|RedirectResponse
-    {
+    public function exportHistory(
+        Request $request,
+        AlertQueryService $queries,
+        AuditLogger $audit,
+        InstitutionalSpreadsheetExporter $spreadsheets
+    ): StreamedResponse|RedirectResponse {
         if ($this->isTechnician()) {
             return redirect()->route('alerts.map');
         }
@@ -150,8 +155,6 @@ class AlertController extends Controller
             'ASIGNACION', 'RECONOCIMIENTO', 'SEGUIMIENTO', 'GENERACION', 'RESOLUCION',
         ];
         $filters = $this->validateHistoryFilters($request, $alertTypes, $historyEventTypes);
-        $audit->record('EXPORTACION', 'historial_alertas', null, 'EXITOSO', $filters + ['formato' => 'CSV']);
-
         $eventLabels = [
             'ASIGNACION' => 'Asignación / reasignación',
             'RECONOCIMIENTO' => 'Reconocimiento',
@@ -169,52 +172,49 @@ class AlertController extends Controller
         ];
         $query = $queries->historyQuery($filters);
 
-        return response()->streamDownload(function () use ($query, $eventLabels, $alertLabels): void {
-            $stream = fopen('php://output', 'w');
-            if ($stream === false) {
-                throw new \RuntimeException('No fue posible iniciar el archivo de historial de alertas.');
+        $response = $spreadsheets->download(
+            'historial-alertas.xlsx',
+            'Historial de alertas',
+            [
+                'Fecha y hora',
+                'Tipo de alerta',
+                'Producto',
+                'Lote',
+                'Acción',
+                'Realizada por',
+                'Responsable anterior',
+                'Responsable asignado',
+                'Responsable actual',
+                'Detalle del evento',
+            ],
+            function (callable $addRow) use ($query, $eventLabels, $alertLabels): void {
+                $query->chunk(500, function ($rows) use ($addRow, $eventLabels, $alertLabels): void {
+                    foreach ($rows as $row) {
+                        $detail = $row->descripcion ?? 'Sin detalle adicional.';
+                        if ($row->estado_anterior || $row->estado_nuevo) {
+                            $detail .= ' | Estado: '.($row->estado_anterior ?? 'Sin estado anterior')
+                                .' → '.($row->estado_nuevo ?? 'Sin estado actual');
+                        }
+
+                        $addRow([
+                            Carbon::parse($row->created_at)->format('d/m/Y H:i'),
+                            $alertLabels[$row->tipo_alerta] ?? str_replace('_', ' ', $row->tipo_alerta),
+                            $row->producto ?? 'Sin producto',
+                            $row->numero_lote ?? '',
+                            $eventLabels[$row->tipo_evento] ?? str_replace('_', ' ', $row->tipo_evento),
+                            $row->usuario ?: 'No registrado',
+                            $row->responsable_anterior ?: 'Sin asignar',
+                            $row->responsable_nuevo ?: 'Sin asignar',
+                            $row->responsable_actual ?: 'Sin asignar',
+                            $detail,
+                        ]);
+                    }
+                });
             }
+        );
+        $audit->record('EXPORTACION', 'historial_alertas', null, 'EXITOSO', $filters + ['formato' => 'XLSX']);
 
-            fwrite($stream, "\xEF\xBB\xBF");
-            fputcsv($stream, [
-                'FECHA Y HORA',
-                'ALERTA',
-                'ACCIÓN',
-                'REALIZADA POR',
-                'CAMBIO DE RESPONSABLE',
-                'RESPONSABLE ACTUAL',
-                'DETALLE / ESTADO',
-            ], ';');
-
-            $query->chunk(500, function ($rows) use ($stream, $eventLabels, $alertLabels): void {
-                foreach ($rows as $row) {
-                    $previousResponsible = $row->responsable_anterior ?: ($row->responsable_anterior_rut ?: 'Sin asignar');
-                    $newResponsible = $row->responsable_nuevo ?: ($row->responsable_nuevo_rut ?: 'Sin asignar');
-                    $currentResponsible = $row->responsable_actual ?: ($row->responsable_actual_rut ?: 'Sin asignar');
-                    $alert = 'Alerta #'.$row->alerta_id.' · '.($row->producto ?? 'Sin producto')
-                        .' · '.($alertLabels[$row->tipo_alerta] ?? str_replace('_', ' ', $row->tipo_alerta));
-                    if ($row->numero_lote) {
-                        $alert .= ' · Lote '.$row->numero_lote;
-                    }
-                    $detail = $row->descripcion ?? 'Sin detalle adicional.';
-                    if ($row->estado_anterior || $row->estado_nuevo) {
-                        $detail .= ' | Estado: '.($row->estado_anterior ?? '—').' → '.($row->estado_nuevo ?? '—');
-                    }
-
-                    fputcsv($stream, array_map([ReportCsvValueSanitizer::class, 'spreadsheetSafe'], [
-                        \Illuminate\Support\Carbon::parse($row->created_at)->format('d/m/Y H:i'),
-                        $alert,
-                        $eventLabels[$row->tipo_evento] ?? str_replace('_', ' ', $row->tipo_evento),
-                        $row->usuario ?: ($row->usuario_rut ? 'Usuario '.$row->usuario_rut : 'Sistema'),
-                        'Anterior: '.$previousResponsible.'; nuevo: '.$newResponsible,
-                        $currentResponsible,
-                        $detail,
-                    ]), ';');
-                }
-            });
-
-            fclose($stream);
-        }, 'historial-alertas.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+        return $response;
     }
 
     private function validateHistoryFilters(Request $request, array $alertTypes, array $historyEventTypes): array
@@ -223,7 +223,7 @@ class AlertController extends Controller
             'buscar_historial' => ['nullable', 'string', 'max:100'],
             'tipo_alerta' => ['nullable', Rule::in($alertTypes)],
             'tipo_evento' => ['nullable', Rule::in($historyEventTypes)],
-            'fecha' => ['nullable', 'bail', new \App\Rules\FourDigitDate()],
+            'fecha' => ['nullable', 'bail', new FourDigitDate],
             'producto_id' => ['nullable', 'integer', Rule::exists('productos', 'producto_id')],
             'lote_id' => ['nullable', 'integer', Rule::exists('lotes', 'lote_id')],
             'realizada_por' => ['nullable', 'string', Rule::exists('usuarios', 'rut')],
@@ -286,7 +286,11 @@ class AlertController extends Controller
         $openRequest = app(SedeContext::class)->scope(DB::table('solicitudes_reposicion'), 'solicitudes_reposicion.sede_id')
             ->join('solicitud_reposicion_detalle', 'solicitud_reposicion_detalle.solicitud_id', '=', 'solicitudes_reposicion.solicitud_id')
             ->where('solicitud_reposicion_detalle.producto_id', $product->producto_id)
-            ->whereIn('solicitudes_reposicion.estado', ['PENDIENTE', 'SOLICITADA', 'RECIBIDA_PARCIAL'])
+            ->whereIn('solicitudes_reposicion.estado', ['SOLICITADA', 'AUTORIZADA', 'PARCIALMENTE_ATENDIDA'])
+            ->where(function ($query) use ($alert): void {
+                $query->whereNull('solicitud_reposicion_detalle.ubicacion_destino_id')
+                    ->orWhere('solicitud_reposicion_detalle.ubicacion_destino_id', $alert->ubicacion_id);
+            })
             ->first(['solicitudes_reposicion.solicitud_id', 'solicitudes_reposicion.estado']);
 
         $audit->record('ALERTA_REPOSICION_NOTIFICADA', 'alertas', $alertId, 'EXITOSO', [
@@ -296,10 +300,10 @@ class AlertController extends Controller
             'solicitud_abierta' => $openRequest ? true : false,
         ]);
 
-        $params = [
-            'buscar_solicitud' => $product->nombre,
-            'estado_solicitud_lista' => 'PENDIENTE',
-        ];
+        $params = ['buscar_solicitud' => $product->nombre];
+        if ($openRequest) {
+            $params['estado_solicitud_lista'] = $openRequest->estado;
+        }
         $message = $openRequest
             ? 'Ya existe una solicitud interna pendiente para '.e($product->nombre).'. Puedes revisarla y gestionarla desde Abastecimiento.'
             : 'Se notificó la necesidad de reposición de '.e($product->nombre).'. Debe gestionarla desde Abastecimiento para crear la solicitud correspondiente.';
@@ -362,11 +366,18 @@ class AlertController extends Controller
         $alertId = $this->alertId($alertPublicId);
         abort_unless(Auth::user()?->hasPermission('alerts.manage'), 403);
         $data = $request->validate(['responsable_rut' => ['required', 'string', 'exists:usuarios,rut']]);
+        $alertSiteId = DB::table('alertas')->where('alerta_id', $alertId)->value('sede_id');
         $authorized = app(SedeContext::class)->scope(DB::table('usuarios'), 'usuarios.sede_id')
             ->join('usuario_rol', 'usuario_rol.usuario_rut', '=', 'usuarios.rut')
             ->join('roles', 'roles.rol_id', '=', 'usuario_rol.rol_id')
             ->where('usuarios.rut', $data['responsable_rut'])
             ->where('roles.activo', true)
+            ->where(function ($query) use ($alertSiteId): void {
+                $query->whereNull('roles.sede_id');
+                if ($alertSiteId !== null) {
+                    $query->orWhere('roles.sede_id', $alertSiteId);
+                }
+            })
             ->where(function ($query): void {
                 $query->whereIn('roles.nombre', ['Administrador', 'Administrador de sede', 'admin_sede', 'admin_sistema', 'Gerencia', 'Químico Farmacéutico', 'Técnico Farmacéutico'])
                     ->orWhereIn('roles.slug', ['admin_sede', 'admin_sistema']);

@@ -2,15 +2,16 @@
 
 namespace App\Http\Controllers\Dispensations;
 
-use App\Http\Controllers\Controller;
 use App\Actions\Dispensations\DispensationIndexAction;
 use App\Actions\Dispensations\DispensationPatientOptionsAction;
 use App\Actions\Dispensations\DispensationProductSearchAction;
+use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreDispensationRequest;
 use App\Services\Audit\AuditLogger;
 use App\Services\DeliveryOrders\DeliveryOrderData;
 use App\Services\Dispensations\DispensationStoreAction;
 use App\Services\Patients\PatientRecordArchiver;
+use App\Services\Notifications\PatientEmailNotificationService;
 use App\Services\Records\RecordAccessService;
 use App\Support\People\Rut;
 use Illuminate\Http\JsonResponse;
@@ -27,8 +28,7 @@ class DispensationController extends Controller
         PatientRecordArchiver $recordArchiver,
         RecordAccessService $recordAccess,
         DispensationIndexAction $query
-    ): View|JsonResponse
-    {
+    ): View|JsonResponse {
         return $query->index($request, $deliveryOrderData, $recordArchiver, $recordAccess);
     }
 
@@ -37,8 +37,7 @@ class DispensationController extends Controller
         Request $request,
         DispensationPatientOptionsAction $query,
         RecordAccessService $recordAccess
-    ): JsonResponse
-    {
+    ): JsonResponse {
         return $query->patientOptions($patientPublicId, $request, $recordAccess);
     }
 
@@ -58,8 +57,7 @@ class DispensationController extends Controller
         Request $request,
         DispensationProductSearchAction $query,
         RecordAccessService $recordAccess
-    ): JsonResponse
-    {
+    ): JsonResponse {
         return $query->searchProducts($request, $recordAccess);
     }
 
@@ -67,7 +65,8 @@ class DispensationController extends Controller
         StoreDispensationRequest $request,
         string $patientPublicId,
         DispensationStoreAction $storeAction,
-        RecordAccessService $recordAccess
+        RecordAccessService $recordAccess,
+        PatientEmailNotificationService $patientEmails
     ): RedirectResponse|JsonResponse {
         // Reusa la clave de base de datos recuperada por el FormRequest y evita repetir la consulta en este flujo.
         $patientRut = $request->attributes->get('paciente_rut_almacenado')
@@ -85,10 +84,14 @@ class DispensationController extends Controller
         $data['paciente_rut'] = $patientRut;
 
         $delivery = $storeAction->store($data);
-        $orderPublicId = \Illuminate\Support\Facades\DB::table('ordenes_entrega')
+        if (! ($delivery['idempotent_replay'] ?? false)) {
+            $patientEmails->dispensationCreated($patientRut, (int) $delivery['order_id']);
+        }
+        $orderPublicId = DB::table('ordenes_entrega')
             ->where('orden_entrega_id', $delivery['order_id'])
             ->value('public_id');
         abort_unless(is_string($orderPublicId) && $orderPublicId !== '', 404);
+
         return ($request->routeIs('api.v1.*') || $request->expectsJson())
             ? response()->json(['data' => [
                 'entrega_id' => $delivery['delivery_id'],
@@ -105,8 +108,9 @@ class DispensationController extends Controller
                     'api.v1.delivery-orders.labels', 'entregas', $orderPublicId,
                     ['orderPublicId' => $orderPublicId], $request
                 ),
+                'idempotent_replay' => (bool) ($delivery['idempotent_replay'] ?? false),
                 'message' => 'Entrega confirmada; el stock y la trazabilidad fueron actualizados.',
-            ]], 201)
+            ]], ($delivery['idempotent_replay'] ?? false) ? 200 : 201)
             : redirect()->route('dispensations.index')
                 ->with('delivery_order_id', $delivery['order_id'])
                 ->with('delivery_order_public_id', $orderPublicId)

@@ -23,8 +23,7 @@ class SupplyRequestAction
         AuditLogger $audit,
         UserNotificationService $notifications,
         RecordAccessService $recordAccess
-    ): RedirectResponse|JsonResponse
-    {
+    ): RedirectResponse|JsonResponse {
         $this->authorizeSupplyOperation($audit, 'supplies.request', 'solicitudes_reposicion');
         $sedeId = app(SedeContext::class)->writeSedeId();
         $data = $request->validate([
@@ -34,7 +33,7 @@ class SupplyRequestAction
             'fecha_requerida' => ['nullable', 'date', 'after_or_equal:today'],
             'observaciones' => ['nullable', 'string', 'max:4000'],
             'detalles' => ['required', 'array', 'min:1', 'max:100'],
-            'detalles.*.producto_id' => ['required', 'integer', \Illuminate\Validation\Rule::exists('productos', 'producto_id')->where('activo', true)],
+            'detalles.*.producto_id' => ['required', 'integer', Rule::exists('productos', 'producto_id')->where('activo', true)],
             'detalles.*.cantidad_solicitada' => ['required', 'numeric', 'decimal:0,2', 'gt:0'],
             'detalles.*.cantidad_objetivo' => ['nullable', 'numeric', 'decimal:0,2', 'gte:0'],
             'detalles.*.ubicacion_destino_id' => ['nullable', 'integer', Rule::exists('ubicaciones', 'ubicacion_id')->where('sede_id', $sedeId)],
@@ -62,6 +61,7 @@ class SupplyRequestAction
             $requestId = DB::table('solicitudes_reposicion')->insertGetId([
                 'public_id' => (string) Str::uuid(),
                 'estado' => 'SOLICITADA',
+                'origen_solicitud' => 'MANUAL',
                 'usuario_rut' => Auth::id(),
                 'sede_id' => $sedeId,
                 'unidad_solicitante' => isset($data['unidad_solicitante']) ? trim($data['unidad_solicitante']) : null,
@@ -125,6 +125,7 @@ class SupplyRequestAction
             $publicId = DB::table('solicitudes_reposicion')
                 ->where('solicitud_id', $requestId)
                 ->value('public_id');
+
             return response()->json([
                 'message' => 'Solicitud creada.',
                 'solicitud_id' => $requestId,

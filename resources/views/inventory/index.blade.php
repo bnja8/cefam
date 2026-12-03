@@ -70,11 +70,12 @@
         <p class="muted inventory-status" data-inventory-status role="status" aria-live="polite"></p>
         <div class="table-responsive">
             <table class="data-table searchable-table inventory-table" data-inventory-api="{{ route('inventory.api.index') }}" data-inventory-page-url="{{ route('inventory.index') }}">
-                <thead><tr><th>PRODUCTO</th><th>CÓDIGO INTERNO</th><th>CONTROL PSICOTRÓPICO</th><th>STOCK REGISTRADO</th><th>DISPONIBLE</th><th>VENCIDO</th><th>BLOQUEADO</th><th>LOTE CON VENCIMIENTO MÁS PRÓXIMO</th><th>LOTES</th><th>ESTADO</th><th>ACCIÓN</th></tr></thead>
+                <thead><tr><th>PRODUCTO</th><th>VISUALIZACIÓN</th><th>CÓDIGO INTERNO</th><th>CONTROL PSICOTRÓPICO</th><th>STOCK REGISTRADO</th><th>DISPONIBLE</th><th>VENCIDO</th><th>BLOQUEADO</th><th>LOTE CON VENCIMIENTO MÁS PRÓXIMO</th><th>LOTES</th><th>ESTADO</th><th>ACCIÓN</th></tr></thead>
                 <tbody id="inventory-product-rows">
                 @forelse ($productStock as $item)
                     <tr>
                         <td>@if (is_string($item->stock_url))<a class="text-link" href="{{ $item->stock_url }}">@endif<strong>{{ $item->producto }}</strong>@if (is_string($item->stock_url))</a>@endif<small class="table-subtitle">{{ $item->cantidad_lotes }} {{ $item->cantidad_lotes === 1 ? 'lote' : 'lotes' }} · Stock en {{ $item->unidad_base_codigo ?? 'unidad sin definir' }}</small></td>
+                        <td class="inventory-image-cell">@if ($item->imagen_producto)<img class="inventory-product-image" src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($item->imagen_producto) }}" alt="Imagen de {{ $item->producto }}">@else<span class="inventory-image-placeholder">-</span>@endif</td>
                         <td><span class="inventory-product-code">{{ $item->codigo_producto }}</span></td>
                         <td><span class="badge {{ $item->tipo_control_legal === 'PSICOTROPICO' ? 'badge-warning' : 'badge-info' }}">{{ $item->tipo_control_legal === 'PSICOTROPICO' ? 'Sí' : 'No' }}</span></td>
                         <td>{{ \App\Support\Formatting\NumberFormat::format($item->cantidad_total) }}</td>
@@ -94,7 +95,7 @@
                         <td>@if (is_string($item->stock_url))<a class="btn btn-outline btn-small" href="{{ $item->stock_url }}">Ver lotes</a>@else<span class="person-card-unavailable">Detalle no disponible</span>@endif</td>
                     </tr>
                 @empty
-                    <tr><td colspan="11" class="empty-state">Todavía no hay productos en el inventario. Registra una recepción para comenzar.</td></tr>
+                    <tr><td colspan="12" class="empty-state">Todavía no hay productos en el inventario. Registra una recepción para comenzar.</td></tr>
                 @endforelse
                 </tbody>
             </table>
@@ -147,11 +148,11 @@
         </div>
         <div class="table-responsive">
             <table class="data-table searchable-table">
-                <thead><tr><th>CÓDIGO</th><th>PRODUCTO</th><th>PRESENTACIONES COMERCIALES</th><th>TIPO</th><th>ESPECIFICACIÓN</th><th>CATEGORÍA</th><th>CÓDIGO DE BARRAS</th><th>CONTROLADO</th><th>ESTADO</th>@if ($canManageCatalog)<th>ACCIÓN</th>@endif</tr></thead>
+                <thead><tr><th>CÓDIGO</th><th>IMAGEN</th><th>PRODUCTO</th><th>PRESENTACIONES COMERCIALES</th><th>TIPO</th><th>ESPECIFICACIÓN</th><th>CATEGORÍA</th><th>CÓDIGO DE BARRAS</th><th>CONTROLADO</th><th>ESTADO</th>@if ($canManageCatalog)<th>ACCIÓN</th>@endif</tr></thead>
                 <tbody>
                     @forelse ($catalogProducts as $product)
                         <tr>
-                            <td>{{ $product->numero_serie }}</td><td><strong>{{ $product->nombre }}</strong></td>
+                            <td>{{ $product->numero_serie }}</td><td>@if ($product->imagen_producto)<img class="catalog-product-image" src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($product->imagen_producto) }}" alt="Imagen de {{ $product->nombre }}">@else<span class="catalog-image-placeholder">-</span>@endif</td><td><strong>{{ $product->nombre }}</strong></td>
                             <td>{{ $product->presentaciones_comerciales === [] ? '—' : implode(', ', $product->presentaciones_comerciales) }}</td>
                             <td>{{ ['MEDICAMENTO' => 'Medicamento', 'INSUMO_CLINICO' => 'Insumo clínico', 'DISPOSITIVO_MEDICO' => 'Dispositivo médico'][$product->tipo_producto] ?? 'Sin clasificar' }}</td>
                             <td>
@@ -169,7 +170,7 @@
                             @if ($canManageCatalog)<td>@if (is_string($product->edit_url))<a class="btn btn-outline btn-small" href="{{ $product->edit_url }}">Editar</a>@else<span class="person-card-unavailable">Edición no disponible</span>@endif</td>@endif
                         </tr>
                     @empty
-                        <tr><td colspan="{{ $canManageCatalog ? 10 : 9 }}" class="empty-state">No hay productos en el catálogo.</td></tr>
+                        <tr><td colspan="{{ $canManageCatalog ? 11 : 10 }}" class="empty-state">No hay productos en el catálogo.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -221,7 +222,7 @@
         <section class="card" id="producto">
             <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-capsules text-primary"></i> Agregar producto al catálogo</h2></div>
             <div class="card-body">
-                <form action="{{ route('products.store') }}" method="post" class="form-grid" data-product-catalog-form>
+                <form action="{{ route('products.store') }}" method="post" enctype="multipart/form-data" class="form-grid" data-product-catalog-form>
                     @csrf
                     @include('inventory.partials.product-form-fields', ['ingredients' => []])
                     <div class="form-actions"><button class="btn btn-outline" type="submit"><i class="fa-solid fa-plus"></i> Guardar producto</button></div>

@@ -1,10 +1,11 @@
 <?php
-// Carga datos iniciales de database seeder.
 
+// Carga datos iniciales de database seeder.
 
 namespace Database\Seeders;
 
 use App\Services\Patients\PatientFileService;
+use App\Services\Sedes\SiteRoleTemplateService;
 use App\Support\People\Rut;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
@@ -44,6 +45,7 @@ class DatabaseSeeder extends Seeder
         $this->call(PharmaceuticalCatalogSeeder::class);
         $this->call(AdministratorSeeder::class);
         $this->call(PermissionSeeder::class);
+        app(SiteRoleTemplateService::class)->provisionForSite((int) $defaultSedeId);
 
         foreach ([
             'Medicamentos',
@@ -120,7 +122,10 @@ class DatabaseSeeder extends Seeder
             $patientFiles->ensureForPatient($patient['rut']);
         }
 
-        $categoryId = DB::table('categorias_producto')->where('sede_id', $defaultSedeId)->where('nombre', 'Medicamentos')->value('categoria_id');
+        $categoryId = DB::table('categorias_producto')->where('nombre', 'Medicamentos')->value('categoria_id');
+        if (! $categoryId) {
+            throw new \RuntimeException('No se pudo resolver la categoría institucional Medicamentos.');
+        }
         $baseUnitId = DB::table('unidades_medida')->where('codigo', 'unidad')->value('unidad_medida_id');
         if (! $baseUnitId) {
             throw new \RuntimeException('Ejecuta primero las migraciones farmacéuticas para crear las unidades de medida.');
@@ -146,7 +151,10 @@ class DatabaseSeeder extends Seeder
                 'es_controlado' => $controlled,
                 'activo' => true,
             ]);
-            $productId = DB::table('productos')->where('sede_id', $defaultSedeId)->where('numero_serie', $code)->value('producto_id');
+            $productId = DB::table('productos')->where('numero_serie', $code)->value('producto_id');
+            if (! $productId) {
+                throw new \RuntimeException("No se pudo resolver el producto institucional {$code}.");
+            }
             DB::table('productos')->where('producto_id', $productId)->whereNull('unidad_base_inventario_id')
                 ->update(['unidad_base_inventario_id' => $baseUnitId]);
             DB::table('presentaciones_producto')->insertOrIgnore([
@@ -167,7 +175,10 @@ class DatabaseSeeder extends Seeder
             ['MED-003', 'L260102', 2500, 300, 20],
             ['MED-004', 'L260115', 1800, 250, 20],
         ] as [$code, $lotNumber, $warehouseStock, $displayStock, $minimum]) {
-            $productId = DB::table('productos')->where('sede_id', $defaultSedeId)->where('numero_serie', $code)->value('producto_id');
+            $productId = DB::table('productos')->where('numero_serie', $code)->value('producto_id');
+            if (! $productId) {
+                throw new \RuntimeException("No se pudo resolver el producto institucional {$code}.");
+            }
             DB::table('lotes')->insertOrIgnore([
                 'public_id' => (string) Str::uuid(),
                 'producto_id' => $productId,

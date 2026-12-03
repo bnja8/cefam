@@ -24,8 +24,8 @@
     align-items: center;
     justify-content: center;
     border-radius: 50%;
-    color: var(--primary);
-    background: #fce9e9;
+    color: var(--primary-dark);
+    background: #eaf1f5;
     font-size: 13px;
     font-weight: 700;
 }

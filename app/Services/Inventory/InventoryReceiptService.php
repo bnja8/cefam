@@ -98,6 +98,7 @@ class InventoryReceiptService
             }
 
             $inventoryId = null;
+            $movementId = null;
             if ($acceptedQuantity > 0) {
                 $inventory = DB::table('inventario')
                     ->where('lote_id', $lotId)
@@ -127,7 +128,7 @@ class InventoryReceiptService
                     ]);
                 }
 
-                DB::table('movimientos_inventario')->insert([
+                $movementId = DB::table('movimientos_inventario')->insertGetId([
                     'lote_id' => $lotId,
                     'ubicacion_id' => $data['ubicacion_id'],
                     'tipo_movimiento' => 'RECEPCION',
@@ -136,7 +137,7 @@ class InventoryReceiptService
                     ...$this->quantityConverter->movementSnapshot($quantitySnapshot),
                     'usuario_rut' => $userRut,
                     'referencia_tipo' => 'RECEPCION',
-                    'referencia_id' => $inventoryId,
+                    'referencia_id' => null,
                     'observacion' => 'Proveedor: '.$data['origen'].' · Documento: '.$data['documento_recepcion'],
                 ]);
                 $this->kardex->archiveEmptyInventoryRowsForProductAtLocation(
@@ -144,7 +145,7 @@ class InventoryReceiptService
                     (int) $data['ubicacion_id'],
                     $userRut,
                     'RECEPCION',
-                    (int) $inventoryId,
+                    null,
                     $data['documento_recepcion'],
                     'RECEPCION_OTRO_LOTE',
                     'Fila de inventario agotada archivada al ingresar otro lote en la misma ubicación.'
@@ -152,19 +153,27 @@ class InventoryReceiptService
                 $this->alerts->check($lotId, $data['ubicacion_id']);
             }
 
-            $this->audit->record('RECEPCION', $inventoryId ? 'inventario' : 'lotes', $inventoryId ?? $lotId, 'EXITOSO', [
-                'producto_id' => $data['producto_id'],
-                'lote' => $data['numero_lote'],
-                'fecha_fabricacion' => $manufacturingDate,
-                'cantidad_recibida' => $quantitySnapshot['base_quantity'],
-                'conversion' => $quantitySnapshot,
-                'cantidad_aceptada' => $acceptedQuantity,
-                'cantidad_rechazada' => $rejectedQuantity,
-                'motivo_rechazo' => $rejectedQuantity > 0 ? trim($data['motivo_rechazo']) : null,
-                'origen' => $data['origen'],
-                'documento_recepcion' => $data['documento_recepcion'],
-                'fecha_recepcion' => $receiptDate,
-            ]);
-        });
+            $this->audit->record(
+                'RECEPCION',
+                $movementId ? 'movimientos_inventario' : 'lotes',
+                $movementId ?? $lotId,
+                'EXITOSO',
+                [
+                    'producto_id' => $data['producto_id'],
+                    'lote' => $data['numero_lote'],
+                    'fecha_fabricacion' => $manufacturingDate,
+                    'movimiento_id' => $movementId,
+                    'inventario_id' => $inventoryId,
+                    'cantidad_recibida' => $quantitySnapshot['base_quantity'],
+                    'conversion' => $quantitySnapshot,
+                    'cantidad_aceptada' => $acceptedQuantity,
+                    'cantidad_rechazada' => $rejectedQuantity,
+                    'motivo_rechazo' => $rejectedQuantity > 0 ? trim($data['motivo_rechazo']) : null,
+                    'origen' => $data['origen'],
+                    'documento_recepcion' => $data['documento_recepcion'],
+                    'fecha_recepcion' => $receiptDate,
+                ]
+            );
+        }, 3);
     }
 }

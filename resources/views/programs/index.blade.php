@@ -1,12 +1,22 @@
 @extends('layouts.app')
 @section('content')
-    <x-page-header :title="in_array($screen, ['create', 'edit'], true) ? ($screen === 'edit' ? 'Editar programa' : 'Crear programa') : ($screen === 'enroll' ? 'Afiliar paciente' : ($screen === 'affiliations' ? 'Afiliaciones de pacientes' : 'Programas de Salud'))" description="Cobertura asistencial, pacientes inscritos y cuotas de dispensación">
-        <x-slot:actions>@if ($screen === 'programs' && $canEnroll)<a class="btn btn-primary" href="{{ route('programs.enroll.create') }}"><i class="fa-solid fa-user-plus"></i> Afiliar paciente</a>@endif</x-slot:actions>
+    <x-page-header :title="in_array($screen, ['create', 'edit'], true) ? ($screen === 'edit' ? 'Editar programa' : 'Crear programa') : ($screen === 'affiliations' ? 'Afiliaciones de pacientes' : 'Programas de Salud')" description="Programas, vigencias y productos autorizados por paciente">
+        <x-slot:actions>
+            @if ($screen === 'programs' && $canViewAffiliations)
+                <a class="btn btn-outline" href="{{ route('programs.affiliations.index') }}"><i class="fa-solid fa-users"></i> Consultar afiliaciones</a>
+            @endif
+            @if ($screen === 'programs' && $canCreateProgram)
+                <a class="btn btn-primary" href="{{ route('programs.create') }}"><i class="fa-solid fa-folder-plus"></i> Crear programa</a>
+            @endif
+            @if ($screen === 'affiliations')
+                <a class="btn btn-outline" href="{{ route('programs.index') }}">Volver a Programas de Salud</a>
+            @endif
+        </x-slot:actions>
     </x-page-header>
 
     @if ($screen === 'programs')
     <section class="card" id="programas-disponibles">
-        <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-heart-pulse text-primary"></i> Consultar programas</h2><span class="muted">{{ number_format($programs->total(), 0, ',', '.') }} resultados</span></div>
+        <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-heart-pulse text-primary"></i> Programas de Salud</h2><span class="muted">{{ number_format($programs->total(), 0, ',', '.') }} resultados</span></div>
         <div class="card-body">
             <form action="{{ route('programs.index') }}" method="get" class="form-grid" data-live-search>
                 <div class="form-group"><label for="buscar-programa">Buscar programa</label><input class="form-control" id="buscar-programa" name="buscar_programa" value="{{ $programFilters['buscar_programa'] ?? '' }}" placeholder="Nombre o descripción"></div>
@@ -18,9 +28,9 @@
             @forelse ($programs as $program)
                 <x-person-card
                     :name="$program->nombre"
-                    subtitle="Programa de salud"
-                    :status="$program->activo ? 'Activo' : 'Inactivo'"
-                    :active="$program->activo"
+                    :subtitle="'Sede: '.($program->sede ?: 'Sin sede')"
+                    :status="!$program->activo ? 'Inactivo' : (!$program->fecha_inicio || !$program->fecha_termino ? 'Pendiente de configurar' : ($program->fecha_inicio > now()->toDateString() ? 'Próximo' : ($program->fecha_termino < now()->toDateString() ? 'Finalizado' : 'Vigente')))"
+                    :active="$program->activo && $program->fecha_inicio && $program->fecha_termino && $program->fecha_inicio <= now()->toDateString() && $program->fecha_termino >= now()->toDateString()"
                 >
                     <x-slot:details>
                         <div class="person-card-meta-row">
@@ -30,6 +40,18 @@
                         <div class="person-card-meta-row">
                             <i class="fa-solid fa-users" aria-hidden="true"></i>
                             <span>Pacientes activos <strong>{{ $program->pacientes_activos }}</strong></span>
+                        </div>
+                        <div class="person-card-meta-row">
+                            <i class="fa-solid fa-calendar-days" aria-hidden="true"></i>
+                            <span>Vigencia
+                                <strong>
+                                    @if ($program->fecha_inicio && $program->fecha_termino)
+                                        {{ \Illuminate\Support\Carbon::parse($program->fecha_inicio)->format('d/m/Y') }} al {{ \Illuminate\Support\Carbon::parse($program->fecha_termino)->format('d/m/Y') }}
+                                    @else
+                                        Debe configurarse
+                                    @endif
+                                </strong>
+                            </span>
                         </div>
                     </x-slot:details>
                     @if ($canCreateProgram)
@@ -110,109 +132,80 @@
     </section>
     @endif
 
-        @if ($screen === 'enroll')
-        <section class="card" id="afiliar-paciente">
-            <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-user-plus text-primary"></i> Afiliar paciente</h2></div>
-            <div class="card-body">
-                @if ($activePatientCount === 0 || $programs->where('activo', true)->isEmpty())
-                    <div class="notice notice-warning"><i class="fa-solid fa-circle-exclamation"></i><span>Registra primero un paciente y un programa activo.</span></div>
-                @else
-                    <form action="{{ route('programs.enroll') }}" method="post" class="stack-form">
-                        @csrf
-                        <x-patient-search id="afiliacion-paciente" :selected-patient="$selectedPatient" required />
-                        <div class="form-group"><label for="afiliacion-programa">Programa *</label><select class="form-control" id="afiliacion-programa" name="programa_id" required><option value="">Selecciona programa</option>@foreach ($programs->where('activo', true) as $program)<option value="{{ $program->programa_id }}" @selected(old('programa_id') == $program->programa_id)>{{ $program->nombre }}</option>@endforeach</select></div>
-                        <div class="form-grid">
-                            <div class="form-group"><label for="inicio-programa">Inicio *</label><input class="form-control" id="inicio-programa" name="fecha_inicio" type="date" value="{{ old('fecha_inicio') }}" required></div>
-                            <div class="form-group"><label for="termino-programa">Término</label><input class="form-control" id="termino-programa" name="fecha_termino" type="date" value="{{ old('fecha_termino') }}"></div>
-                        </div>
-                        <div class="form-group"><label for="cobertura-programa">Cobertura / observación</label><input class="form-control" id="cobertura-programa" name="cobertura" value="{{ old('cobertura') }}" maxlength="255"></div>
-                        <div class="detail-heading">
-                            <h3>Productos autorizados</h3>
-                            <button class="btn btn-outline btn-small" type="button" data-add-row="program-cuota-details"><i class="fa-solid fa-plus"></i> Agregar producto</button>
-                        </div>
-                        <p class="muted">Puedes autorizar varios productos; cada uno tiene su propia cantidad y período de vigencia.</p>
-                        <div id="program-cuota-details" class="detail-rows" data-distinct-products-list data-next-index="{{ count($quotaRows) }}">
-                            @foreach ($quotaRows as $index => $quota)
-                                <div class="detail-row program-quota-row" data-program-quota-row>
-                                    @php
-                                        $quotaProductId = $quota['producto_id'] ?? null;
-                                        $quotaProduct = is_scalar($quotaProductId)
-                                            ? $products->firstWhere('producto_id', (int) $quotaProductId)
-                                            : null;
-                                    @endphp
-                                    <x-product-search
-                                        id="program-quota-product-{{ $index }}"
-                                        name="detalles[{{ $index }}][producto_id]"
-                                        :product="$quotaProduct"
-                                        search-label="Producto"
-                                        search-placeholder="Buscar producto por nombre"
-                                        search-help="Escribe el nombre y selecciona el producto."
-                                        :show-availability="false"
-                                        :show-result-details="false"
-                                        :required="false"
-                                        field-class="program-quota-product"
-                                    />
-                                    <div class="form-group program-quota-quantity">
-                                        <label>Cantidad autorizada</label>
-                                        <input class="form-control" name="detalles[{{ $index }}][cantidad_autorizada]" type="number" min="0" step="0.01" value="{{ is_scalar($quota['cantidad_autorizada'] ?? null) ? $quota['cantidad_autorizada'] : '' }}" data-quota-field>
-                                    </div>
-                                    <div class="form-group program-quota-period-start">
-                                        <label>Período desde</label>
-                                        <input class="form-control" name="detalles[{{ $index }}][periodo_inicio]" type="date" value="{{ is_scalar($quota['periodo_inicio'] ?? null) ? $quota['periodo_inicio'] : '' }}" data-quota-field>
-                                    </div>
-                                    <div class="form-group program-quota-period-end">
-                                        <label>Período hasta</label>
-                                        <input class="form-control" name="detalles[{{ $index }}][periodo_termino]" type="date" value="{{ is_scalar($quota['periodo_termino'] ?? null) ? $quota['periodo_termino'] : '' }}" data-quota-field>
-                                    </div>
-                                    <button class="icon-btn detail-remove program-quota-remove" type="button" aria-label="Eliminar producto"><i class="fa-solid fa-trash"></i></button>
-                                </div>
-                            @endforeach
-                        </div>
-                        <template id="program-cuota-detail-template">
-                            <div class="detail-row program-quota-row" data-program-quota-row>
-                                <x-product-search
-                                    id="program-quota-product-template"
-                                    field-key="producto_id"
-                                    search-label="Producto"
-                                    search-placeholder="Buscar producto por nombre"
-                                    search-help="Escribe el nombre y selecciona el producto."
-                                    :show-availability="false"
-                                    :show-result-details="false"
-                                    :required="false"
-                                    field-class="program-quota-product"
-                                />
-                                <div class="form-group program-quota-quantity">
-                                    <label>Cantidad autorizada</label>
-                                    <input class="form-control" data-name="cantidad_autorizada" type="number" min="0" step="0.01" data-quota-field>
-                                </div>
-                                <div class="form-group program-quota-period-start">
-                                    <label>Período desde</label>
-                                    <input class="form-control" data-name="periodo_inicio" type="date" data-quota-field>
-                                </div>
-                                <div class="form-group program-quota-period-end">
-                                    <label>Período hasta</label>
-                                    <input class="form-control" data-name="periodo_termino" type="date" data-quota-field>
-                                </div>
-                                <button class="icon-btn detail-remove program-quota-remove" type="button" aria-label="Eliminar producto"><i class="fa-solid fa-trash"></i></button>
-                            </div>
-                        </template>
-                        <button class="btn btn-primary" type="submit"><i class="fa-solid fa-floppy-disk"></i> Guardar afiliación</button>
-                    </form>
-                @endif
-            </div>
-        </section>
-        @endif
         @if (in_array($screen, ['create', 'edit'], true))
         @if ($canCreateProgram)
             <section class="card" id="crear-programa">
                 <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-folder-plus text-primary"></i> {{ $screen === 'edit' ? 'Editar programa' : 'Crear programa' }}</h2></div>
                 <div class="card-body">
-                    <form action="{{ $screen === 'edit' ? $program->update_url : route('programs.store') }}" method="post" class="stack-form">
+                    <form action="{{ $screen === 'edit' ? $program->update_url : route('programs.store') }}" method="post" class="stack-form" data-program-catalog-form data-products-url="{{ route('api.v1.programs.products') }}">
                         @csrf
                         @if ($screen === 'edit') @method('put') @endif
+                        @if ($screen === 'edit')
+                            <input type="hidden" name="sede_id" value="{{ $program->sede_id }}">
+                            <div class="form-group"><label>Sede</label><p class="form-control-static">{{ $sites->firstWhere('sede_id', $program->sede_id)->nombre ?? 'Sede asociada al programa' }}</p></div>
+                        @else
+                            <div class="form-group">
+                                <label for="programa-sede">Sede *</label>
+                                <select class="form-control" id="programa-sede" name="sede_id" required data-program-site>
+                                    <option value="">Selecciona una sede</option>
+                                    @foreach ($sites as $site)
+                                        <option value="{{ $site->sede_id }}" @selected((string) $selectedSiteId === (string) $site->sede_id)>{{ $site->nombre }}</option>
+                                    @endforeach
+                                </select>
+                                @error('sede_id')<small class="field-error">{{ $message }}</small>@enderror
+                            </div>
+                        @endif
                         <div class="form-group"><label for="programa-nombre">Nombre del programa *</label><input class="form-control" id="programa-nombre" name="nombre" value="{{ old('nombre', $program->nombre ?? '') }}" required maxlength="100" placeholder="Programa cardiovascular"></div>
                         <div class="form-group"><label for="programa-descripcion">Descripción</label><textarea class="form-control" id="programa-descripcion" name="descripcion" rows="3" maxlength="255">{{ old('descripcion', $program->descripcion ?? '') }}</textarea></div>
-                        <button class="btn btn-outline" type="submit"><i class="fa-solid fa-{{ $screen === 'edit' ? 'floppy-disk' : 'plus' }}"></i> {{ $screen === 'edit' ? 'Guardar cambios' : 'Crear programa' }}</button>
+                        <div class="form-grid">
+                            <div class="form-group"><label for="programa-inicio">Vigencia desde *</label><input class="form-control" id="programa-inicio" name="fecha_inicio" type="date" value="{{ old('fecha_inicio', $program->fecha_inicio ?? '') }}" required>@error('fecha_inicio')<small class="field-error">{{ $message }}</small>@enderror</div>
+                            <div class="form-group"><label for="programa-termino">Vigencia hasta *</label><input class="form-control" id="programa-termino" name="fecha_termino" type="date" value="{{ old('fecha_termino', $program->fecha_termino ?? '') }}" required>@error('fecha_termino')<small class="field-error">{{ $message }}</small>@enderror</div>
+                        </div>
+                        <div class="detail-heading">
+                            <h3>Productos del programa</h3>
+                            <button class="btn btn-outline btn-small" type="button" data-add-program-product><i class="fa-solid fa-plus"></i> Agregar producto</button>
+                        </div>
+                        <p class="muted">Define el máximo que podrá autorizarse a cada paciente. Las cantidades efectivas se determinan durante la afiliación.</p>
+                        @error('productos')<div class="notice notice-warning" role="alert">{{ $message }}</div>@enderror
+                        <div class="detail-rows" data-program-product-list>
+                            @foreach ($productRows as $index => $row)
+                                <div class="detail-row" data-program-product-row>
+                                    <div class="form-group">
+                                        <label for="program-product-{{ $index }}">Producto *</label>
+                                        <select class="form-control" id="program-product-{{ $index }}" name="productos[{{ $index }}][producto_id]" required data-program-product-select @disabled($products->isEmpty())>
+                                            <option value="">Selecciona un producto</option>
+                                            @foreach ($products as $product)
+                                                <option value="{{ $product->producto_id }}" @selected((string) ($row['producto_id'] ?? '') === (string) $product->producto_id)>{{ $product->nombre }}</option>
+                                            @endforeach
+                                        </select>
+                                        @error("productos.$index.producto_id")<small class="field-error">{{ $message }}</small>@enderror
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="program-product-quantity-{{ $index }}">Máximo por paciente *</label>
+                                        <input class="form-control" id="program-product-quantity-{{ $index }}" name="productos[{{ $index }}][cantidad_maxima]" type="number" min="0.01" step="0.01" value="{{ $row['cantidad_maxima'] ?? '' }}" required>
+                                        @error("productos.$index.cantidad_maxima")<small class="field-error">{{ $message }}</small>@enderror
+                                    </div>
+                                    <button class="icon-btn" type="button" data-remove-program-product aria-label="Quitar producto"><i class="fa-solid fa-trash"></i></button>
+                                </div>
+                            @endforeach
+                        </div>
+                        <template data-program-product-template>
+                            <div class="detail-row" data-program-product-row>
+                                <div class="form-group">
+                                    <label for="program-product-__INDEX__">Producto *</label>
+                                    <select class="form-control" id="program-product-__INDEX__" name="productos[__INDEX__][producto_id]" required data-program-product-select disabled>
+                                        <option value="">Selecciona un producto</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label for="program-product-quantity-__INDEX__">Máximo por paciente *</label>
+                                    <input class="form-control" id="program-product-quantity-__INDEX__" name="productos[__INDEX__][cantidad_maxima]" type="number" min="0.01" step="0.01" required>
+                                </div>
+                                <button class="icon-btn" type="button" data-remove-program-product aria-label="Quitar producto"><i class="fa-solid fa-trash"></i></button>
+                            </div>
+                        </template>
+                        @if ($products->isEmpty())<small class="muted" data-program-product-hint>Selecciona una sede con productos activos para configurar el catálogo.</small>@endif
+                        <button class="btn btn-primary" type="submit"><i class="fa-solid fa-{{ $screen === 'edit' ? 'floppy-disk' : 'plus' }}"></i> {{ $screen === 'edit' ? 'Guardar cambios' : 'Crear programa' }}</button>
                     </form>
                 </div>
             </section>

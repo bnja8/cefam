@@ -19,7 +19,7 @@
                     <select class="form-control" id="sede-region" name="region_id" data-region-select required>
                         <option value="">Selecciona una región</option>
                         @foreach ($regiones as $region)
-                            <option value="{{ $region->region_id }}" @selected(old('region_id') == $region->region_id)>{{ $region->nombre }}</option>
+                            <option value="{{ $region->region_id }}" data-cities-url="{{ route('facilities.cities', $region->region_id) }}" @selected(old('region_id') == $region->region_id)>{{ $region->nombre }}</option>
                         @endforeach
                     </select>
                     @error('region_id')<small class="field-error">{{ $message }}</small>@enderror
@@ -29,6 +29,7 @@
                     <select class="form-control" id="sede-ciudad" name="ciudad_id" data-city-select data-initial-city="{{ old('ciudad_id') }}" required disabled>
                         <option value="">Primero selecciona una región</option>
                     </select>
+                    <small class="field-error" data-city-error role="alert"></small>
                     @error('ciudad_id')<small class="field-error">{{ $message }}</small>@enderror
                 </div>
                 <div class="form-group">
@@ -67,6 +68,7 @@
                         </div>
                     </div>
                 </fieldset>
+                <p class="form-span site-role-note">Al crear la sede también se habilitan perfiles de Químico Farmacéutico, Técnico Farmacéutico, Bodeguero, Médico, TENS y Enfermería, cada uno con permisos según su función.</p>
                 <div class="form-actions">
                     <button class="btn btn-primary" type="submit"><i class="fa-solid fa-plus" aria-hidden="true"></i> Crear sede y administrador</button>
                 </div>
@@ -74,29 +76,4 @@
         </div>
     </section>
 
-    <script>
-        (() => {
-            const region = document.querySelector('[data-region-select]');
-            const city = document.querySelector('[data-city-select]');
-            if (!region || !city) return;
-
-            const loadCities = async (selected = '') => {
-                city.replaceChildren(new Option('Selecciona una ciudad', ''));
-                city.disabled = !region.value;
-                if (!region.value) return;
-
-                const response = await fetch(`/api/regiones/${encodeURIComponent(region.value)}/ciudades`, {
-                    headers: { Accept: 'application/json' },
-                });
-                if (!response.ok) return;
-
-                for (const item of await response.json()) {
-                    city.add(new Option(item.nombre, item.ciudad_id, false, String(item.ciudad_id) === String(selected)));
-                }
-            };
-
-            region.addEventListener('change', () => loadCities());
-            if (region.value) loadCities(city.dataset.initialCity);
-        })();
-    </script>
 @endsection

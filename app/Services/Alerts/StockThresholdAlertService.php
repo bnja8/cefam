@@ -37,9 +37,36 @@ class StockThresholdAlertService
                 ->get();
 
             foreach ($snapshots as $snapshot) {
-                DB::transaction(fn () => $this->syncCriticalStockAlert($snapshot));
-                if ((float) $snapshot->stock_disponible <= (float) $snapshot->stock_minimo) {
-                    $criticalSnapshots->push($snapshot);
+                $currentSnapshot = null;
+                DB::transaction(function () use ($snapshot, &$currentSnapshot): void {
+                    $product = DB::table('productos')
+                        ->where('producto_id', $snapshot->producto_id)
+                        ->lockForUpdate()
+                        ->first(['producto_id']);
+                    if (! $product) {
+                        return;
+                    }
+
+                    $currentSnapshot = $this->sedeContext->scopeProcess(
+                        DB::table('vw_stock_producto_ubicacion'),
+                        'sede_id'
+                    )
+                        ->where('producto_id', $snapshot->producto_id)
+                        ->where('ubicacion_id', $snapshot->ubicacion_id)
+                        ->first();
+
+                    if ($currentSnapshot) {
+                        $this->syncCriticalStockAlert($currentSnapshot);
+                    } else {
+                        $this->resolveCriticalStockAlerts(
+                            (int) $snapshot->producto_id,
+                            (int) $snapshot->ubicacion_id
+                        );
+                    }
+                });
+                if ($currentSnapshot
+                    && (float) $currentSnapshot->stock_disponible <= (float) $currentSnapshot->stock_minimo) {
+                    $criticalSnapshots->push($currentSnapshot);
                 }
             }
 
@@ -181,6 +208,7 @@ class StockThresholdAlertService
                 'ultima_evaluacion_en' => now(),
             ]);
             $this->recordAlertHistory($alertId, 'GENERACION', null, 'ACTIVA', $message);
+            $this->notifications->stockAlertCreated($alertId);
         } else {
             DB::table('alertas')->where('alerta_id', $current->alerta_id)->update([
                 'producto_id' => $snapshot->producto_id,

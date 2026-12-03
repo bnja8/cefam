@@ -12,6 +12,7 @@ use App\Services\Sedes\SedeContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
 
 class InventoryController extends Controller
@@ -101,6 +102,9 @@ class InventoryController extends Controller
                     'public_id' => $publicId,
                     'codigo' => $product->codigo_producto,
                     'nombre' => $product->producto,
+                    'imagen_url' => $product->imagen_producto
+                        ? Storage::disk('public')->url($product->imagen_producto)
+                        : null,
                     'stock_total' => (float) $product->cantidad_disponible,
                     'stock_fisico' => (float) $product->cantidad_total,
                     'stock_vencido' => (float) $product->cantidad_vencida,

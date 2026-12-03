@@ -204,6 +204,7 @@ const initializeSupplyReceipt = (form) => {
             const result = await response.json();
             if (!response.ok) throw new Error(result.message || 'No se pudo cargar la solicitud autorizada.');
             if (currentSequence !== requestSequence) return;
+            if (!Array.isArray(result?.detalles)) throw new Error('La respuesta no contiene las líneas de la solicitud.');
 
             result.detalles.forEach((detail) => {
                 if (Number(detail.saldo_pendiente) <= 0) return;
@@ -214,6 +215,7 @@ const initializeSupplyReceipt = (form) => {
                 ? `Solicitud ${result.solicitud.folio} · ${result.solicitud.sede} · ${result.solicitud.unidad_solicitante || 'Unidad no especificada'} · Responsable: ${result.solicitud.responsable}`
                 : 'La solicitud no tiene productos pendientes.';
         } catch (error) {
+            console.error('No se pudieron cargar las líneas de la solicitud de remesa.', error);
             if (currentSequence !== requestSequence) return;
             status.textContent = error.message;
             requestSelect.value = '';

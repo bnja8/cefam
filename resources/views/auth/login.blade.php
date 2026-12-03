@@ -5,7 +5,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Iniciar sesión | Farmacia Asistencial</title>
     <link rel="icon" type="image/jpeg" href="{{ asset('logo.jpg') }}?v={{ filemtime(public_path('logo.jpg')) }}">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     @unless (app()->environment('testing'))
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     @endunless
@@ -36,6 +35,7 @@
                 </p>
             @endif
         </form>
+        <p><a href="{{ route('account-recovery.request') }}">¿Cuenta bloqueada? Recupera el acceso por correo</a></p>
         <p class="login-footnote">Acceso exclusivo para personal autorizado.</p>
     </main>
 </body>

@@ -1,6 +1,6 @@
 @extends('layouts.app')
 @section('content')
-    <x-page-header :title="$screen === 'create' ? 'Registrar movimiento controlado' : ($screen === 'reconcile' ? 'Conciliar existencias controladas' : 'Libro Digital de Controlados')" description="Registro cronológico de movimientos con confirmación de identidad del Químico Farmacéutico">
+    <x-page-header :title="$screen === 'create' ? 'Registrar movimiento controlado' : ($screen === 'reconcile' ? 'Conciliar existencias controladas' : 'Libro Digital de Controlados')" description="Registro cronológico de movimientos con confirmación de identidad del usuario autorizado">
         <x-slot:actions>
             @if ($screen === 'movements')
                 <a class="btn btn-primary" href="{{ route('controlled-ledger.create') }}">Registrar movimiento</a>
@@ -8,7 +8,7 @@
             @else
                 <a class="btn btn-outline" href="{{ route('controlled-ledger.index') }}">Consultar movimientos</a>
             @endif
-            <span class="badge badge-warning"><i class="fa-solid fa-user-shield"></i> Acceso exclusivo QF</span>
+            <span class="badge badge-warning"><i class="fa-solid fa-user-shield"></i> Acceso autorizado por sede</span>
         </x-slot:actions>
     </x-page-header>
 
@@ -28,7 +28,7 @@
                     <div class="form-group"><label for="count-control-lot">Lote *</label><select class="form-control" id="count-control-lot" name="lote_id" required><option value="">Selecciona lote</option>@foreach ($countLots as $lot)<option value="{{ $lot->lote_id }}" data-product="{{ $lot->producto_id }}">{{ $lot->numero_lote }} · Vence {{ \Illuminate\Support\Carbon::parse($lot->fecha_vencimiento)->format('d/m/Y') }}</option>@endforeach</select></div>
                     <div class="form-group"><label for="count-control-location">Ubicación *</label><select class="form-control" id="count-control-location" name="ubicacion_id" required><option value="">Selecciona ubicación</option>@foreach ($locations as $location)<option value="{{ $location->ubicacion_id }}">{{ $location->nombre }}</option>@endforeach</select></div>
                     <div class="form-group"><label for="cantidad_contada">Cantidad contada *</label><input class="form-control" id="cantidad_contada" name="cantidad_contada" type="number" min="0" step="0.01" required></div>
-                    <div class="form-group"><label for="count-control-password">Confirma tu contraseña QF *</label><input class="form-control" id="count-control-password" name="password" type="password" required autocomplete="current-password"></div>
+                    <div class="form-group"><label for="count-control-password">Confirma tu contraseña *</label><input class="form-control" id="count-control-password" name="password" type="password" required autocomplete="current-password"></div>
                     <div class="form-group"><label for="count-control-observation">Acta / observación *</label><input class="form-control" id="count-control-observation" name="observacion" maxlength="1000" required></div>
                     <div class="form-actions"><button class="btn btn-primary" type="submit"><i class="fa-solid fa-clipboard-check"></i> Registrar conteo</button></div>
                 </form>

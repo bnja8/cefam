@@ -25,6 +25,7 @@ class InventoryStockDetailService
                 'productos.public_id',
                 'productos.numero_serie as codigo_producto',
                 'productos.nombre',
+                'productos.imagen_producto',
                 'productos.activo',
                 'categorias_producto.nombre as categoria',
                 'base_units.codigo as unidad_base_codigo',

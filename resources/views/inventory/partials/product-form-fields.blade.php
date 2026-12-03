@@ -91,6 +91,19 @@
     </div>
 </fieldset>
 
+<fieldset class="product-section form-span product-image-section">
+    <legend>Imagen del producto</legend>
+    <div class="form-group">
+        <label for="imagen">Seleccionar imagen</label>
+        @if (! empty($product->imagen_producto))
+            <img class="product-image-preview" src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($product->imagen_producto) }}" alt="Imagen actual de {{ $product->nombre }}">
+        @endif
+        <input class="form-control product-image-file" id="imagen" name="imagen" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="imagen-ayuda">
+        <small id="imagen-ayuda">Formatos: JPG, PNG o WebP. Tamaño máximo: 5 MB.</small>
+        @error('imagen')<small class="field-error">{{ $message }}</small>@enderror
+    </div>
+</fieldset>
+
 <fieldset class="product-section form-span">
     <legend>Presentaciones comerciales</legend>
     <input type="hidden" name="presentaciones_comerciales_present" value="1">

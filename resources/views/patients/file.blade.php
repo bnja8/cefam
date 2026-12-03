@@ -67,6 +67,94 @@
         </section>
     @endif
 
+    @if ($canViewInterSite)
+        <section class="notice notice-info" role="status">
+            <strong>Historial clínico institucional</strong>
+            <p>La vista de varias sedes es de solo lectura y está habilitada por el contexto asistencial activo. Cada registro conserva su sede y responsable de origen.</p>
+        </section>
+    @elseif ($canViewClinical)
+        <section class="notice notice-info" role="status">
+            <strong>Historial de {{ $activeSedeName ?: 'la sede activa' }}</strong>
+            <p>Se muestran registros de la sede activa. El acceso al historial de otras sedes requiere autorización institucional explícita y un episodio asistencial asignado.</p>
+        </section>
+    @endif
+
+    @if ($canViewClinical || $canViewPrescriptions || $canViewDispensations)
+        <section class="card" aria-labelledby="history-filters-title">
+            <div class="card-body">
+                <form action="{{ $historyFilterAction }}" method="get" class="form-grid">
+                    @foreach ($historyFilterParameters as $name => $value)
+                        <input type="hidden" name="{{ $name }}" value="{{ $value }}">
+                    @endforeach
+                    <div class="form-span"><h2 id="history-filters-title">Filtrar historial</h2><p class="muted">Limita la vista por sede de origen o tipo de registro.</p></div>
+                    @if ($canViewInterSite)
+                        <div class="form-group">
+                            <label for="history-site-filter">Establecimiento de origen</label>
+                            <select class="form-control" id="history-site-filter" name="sede_id">
+                                <option value="">Todas las sedes autorizadas</option>
+                                @foreach ($siteOptions as $site)
+                                    <option value="{{ $site->sede_id }}" @selected((string) ($filters['sede_id'] ?? '') === (string) $site->sede_id)>{{ $site->nombre }}{{ (int) $site->sede_id === $activeSedeId ? ' (sede activa)' : '' }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                    @endif
+                    <div class="form-group">
+                        <label for="history-type-filter">Tipo de registro</label>
+                        <select class="form-control" id="history-type-filter" name="tipo_registro">
+                            <option value="">Todos los tipos autorizados</option>
+                            @foreach (['ingreso' => 'Ingresos', 'antecedente' => 'Antecedentes', 'receta' => 'Recetas', 'dispensacion' => 'Dispensaciones'] as $value => $label)
+                                @if (in_array($value, $allowedRecordTypes, true))
+                                    <option value="{{ $value }}" @selected(($filters['tipo_registro'] ?? '') === $value)>{{ $label }}</option>
+                                @endif
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="form-actions">
+                        <button class="btn btn-primary" type="submit">Aplicar filtros</button>
+                        <a class="btn btn-outline" href="{{ $historyFilterUrl }}">Limpiar filtros</a>
+                    </div>
+                </form>
+            </div>
+        </section>
+
+        <section class="card" id="historial-cronologico">
+            <div class="card-header">
+                <div><h2 class="card-title"><i class="fa-solid fa-clock-rotate-left text-primary" aria-hidden="true"></i> Historial cronológico</h2><p class="muted">Atenciones y operaciones permitidas, ordenadas por fecha.</p></div>
+                <span class="muted">{{ number_format($timeline->count(), 0, ',', '.') }} registros</span>
+            </div>
+            <div class="table-responsive">
+                <table class="data-table">
+                    <thead><tr><th>Fecha</th><th>Tipo</th><th>Establecimiento</th><th>Responsable</th><th>Referencia</th><th>Acción</th></tr></thead>
+                    <tbody>
+                        @forelse ($timeline as $entry)
+                            <tr>
+                                <td>{{ \Illuminate\Support\Carbon::parse($entry->fecha)->format('d/m/Y H:i') }}</td>
+                                <td>{{ $entry->tipo }}</td>
+                                <td>{{ $entry->sede ?: 'Sede no informada' }}</td>
+                                <td>{{ $entry->responsable ?: 'No informado' }}</td>
+                                <td>{{ $entry->detalle }}</td>
+                                <td>
+                                    @if ($entry->url && $entry->tipo === 'Ingreso')
+                                        <button class="btn btn-outline btn-small" type="button" data-open-intake-document data-intake-document-url="{{ $entry->url }}">Ver ingreso</button>
+                                    @elseif ($entry->url && $entry->tipo === 'Receta')
+                                        <button class="btn btn-outline btn-small" type="button" data-print-prescription-url="{{ $entry->url }}">Ver receta</button>
+                                    @elseif ($entry->url && $entry->tipo === 'Dispensación')
+                                        <button class="btn btn-outline btn-small" type="button" data-print-order-url="{{ $entry->url }}">Ver comprobante</button>
+                                    @else
+                                        <span class="muted">Detalle según permiso específico</span>
+                                    @endif
+                                </td>
+                            </tr>
+                        @empty
+                            <tr><td colspan="6">No hay registros para los filtros y permisos actuales.</td></tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    @endif
+
+    @if ($canViewClinical && $showIntakes)
     <section class="card" id="historial-ingresos" data-print-status-scope>
         <div class="card-header">
             <div><h2 class="card-title"><i class="fa-solid fa-clipboard-list text-primary" aria-hidden="true"></i> Ingresos</h2><p class="muted">Consulta cada atención como documento sin salir de la ficha.</p></div>
@@ -74,11 +162,13 @@
         </div>
         <div class="table-responsive">
             <table class="data-table">
-                <thead><tr><th>Fecha de ingreso</th><th>Ver ingreso</th></tr></thead>
+                <thead><tr><th>Fecha de ingreso</th><th>Establecimiento</th><th>Responsable</th><th>Ver ingreso</th></tr></thead>
                 <tbody>
                     @forelse ($intakes as $intake)
                         <tr>
                             <td>{{ \Illuminate\Support\Carbon::parse($intake->fecha_hora_ingreso)->format('d/m/Y H:i') }}</td>
+                            <td>{{ $intake->sede_nombre }}</td>
+                            <td>{{ $intake->atendido_por ?: $intake->registrado_por }}</td>
                             <td>
                                 @if ($intake->document_url)
                                     <button class="btn btn-outline btn-small" type="button" data-open-intake-document data-intake-document-url="{{ $intake->document_url }}" aria-label="Ver ingreso del {{ \Illuminate\Support\Carbon::parse($intake->fecha_hora_ingreso)->format('d/m/Y H:i') }}">
@@ -90,7 +180,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="2">No hay ingresos registrados para este paciente.</td></tr>
+                        <tr><td colspan="4">No hay ingresos registrados para este paciente.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -109,8 +199,23 @@
             <p class="notice notice-warning patient-intake-document-error" data-patient-intake-document-error role="alert" hidden></p>
         </dialog>
     </section>
+    @endif
 
-    @if ($canViewClinical)
+    @if (!$canViewClinical && !$canViewPrescriptions && !$canViewDispensations)
+        <section class="card" role="status">
+            <div class="card-body">
+                <p class="muted">La consulta del historial requiere permiso de acceso clínico o permisos operativos específicos de recetas y dispensaciones.</p>
+            </div>
+        </section>
+    @elseif (!$canViewClinical && ($canViewPrescriptions || $canViewDispensations))
+        <section class="card" role="status">
+            <div class="card-body">
+                <p class="muted">Los ingresos y antecedentes clínicos requieren permiso de acceso clínico. Las recetas y dispensaciones disponibles se muestran según tus permisos operativos.</p>
+            </div>
+        </section>
+    @endif
+
+    @if ($canViewClinical && $showBackgrounds)
         <section class="card" id="historial-antecedentes">
             <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-notes-medical text-primary" aria-hidden="true"></i> Historial de antecedentes de salud</h2><span class="muted">{{ number_format($backgroundVersions->count(), 0, ',', '.') }} versiones</span></div>
             <div class="card-body stack-form">
@@ -143,6 +248,7 @@
         </section>
     @endif
 
+    @if ($canViewPrescriptions && $showPrescriptions)
     <section class="card" id="ficha-recetas" data-print-status-scope>
         <div class="card-header">
             <h2 class="card-title"><i class="fa-solid fa-file-prescription text-primary" aria-hidden="true"></i> Recetas registradas</h2>
@@ -150,13 +256,14 @@
         </div>
         <div class="table-responsive">
             <table class="data-table">
-                <thead><tr><th>Receta</th><th>Profesional</th><th>Fechas</th><th>Medicamentos</th><th>Estado</th><th>Ficha</th><th>Acciones</th></tr></thead>
+                <thead><tr><th>Receta</th><th>Profesional</th><th>Fecha</th><th>Establecimiento</th><th>Medicamentos</th><th>Estado</th><th>Ficha</th><th>Acciones</th></tr></thead>
                 <tbody>
                     @forelse ($prescriptions as $prescription)
                         <tr>
                             <td><strong>{{ $prescription->numero_receta }}</strong><br><small>{{ $prescription->tipo_receta }}</small>@if ($prescription->consulta_id)<br><small>Asociada a consulta del episodio</small>@elseif ($prescription->ingreso_id)<br><small>Asociada a episodio asistencial</small>@endif</td>
                             <td>{{ $prescription->profesional }}</td>
                             <td>Emitida {{ \Illuminate\Support\Carbon::parse($prescription->fecha_emision)->format('d/m/Y') }}<br><small>Vence {{ \Illuminate\Support\Carbon::parse($prescription->fecha_vencimiento)->format('d/m/Y') }}</small></td>
+                            <td>{{ $prescription->sede_nombre ?: 'Sede no informada' }}</td>
                             <td>
                                 @forelse ($prescription->detalles as $detail)
                                     <div>{{ $detail->producto }} · {{ \App\Support\Formatting\NumberFormat::format($detail->cantidad_indicada) }}</div>
@@ -166,16 +273,27 @@
                             </td>
                             <td><span class="badge {{ $prescription->estado === 'VIGENTE' ? 'badge-success' : ($prescription->estado === 'UTILIZADA' ? 'badge-info' : 'badge-warning') }}">{{ $prescription->estado }}</span></td>
                             <td><span class="badge {{ $prescription->estado_ficha === 'ARCHIVADA' ? 'badge-warning' : 'badge-info' }}">{{ $prescription->estado_ficha }}</span></td>
-                            <td>@if (is_string($prescription->public_id) && $prescription->public_id !== '')<button class="btn btn-outline btn-small" type="button" data-print-prescription-url="{{ app(\App\Services\Records\RecordAccessService::class)->signedRoute('recipes.print', 'recetas', $prescription->public_id, ['prescriptionPublicId' => $prescription->public_id]) }}">Ver receta</button>@else<span class="muted">Receta no disponible</span>@endif</td>
+                            <td>
+                                @if (!is_string($prescription->public_id) || $prescription->public_id === '')
+                                    <span class="muted">Receta no disponible</span>
+                                @elseif ($canPrintPrescriptions)
+                                    <button class="btn btn-outline btn-small" type="button" data-print-prescription-url="{{ $prescription->print_url }}">Ver receta</button>
+                                @else
+                                    <span class="muted">Sin permiso para imprimir</span>
+                                @endif
+                            </td>
                         </tr>
                     @empty
-                        <tr><td colspan="7">No hay recetas registradas para este paciente.</td></tr>
+                        <tr><td colspan="8">No hay recetas registradas para este paciente.</td></tr>
                     @endforelse
                 </tbody>
             </table>
         </div>
     </section>
 
+    @endif
+
+    @if ($canViewDispensations && $showDispensations)
     <section class="card" id="ficha-dispensaciones" data-print-status-scope>
         <div class="card-header">
             <h2 class="card-title"><i class="fa-solid fa-prescription-bottle-medical text-primary" aria-hidden="true"></i> Dispensaciones registradas</h2>
@@ -183,11 +301,12 @@
         </div>
         <div class="table-responsive">
             <table class="data-table">
-                <thead><tr><th>Fecha</th><th>Medicamentos entregados</th><th>Retira</th><th>Responsable</th><th>Estado</th><th>Ficha</th><th>Acciones</th></tr></thead>
+                <thead><tr><th>Fecha</th><th>Establecimiento</th><th>Medicamentos entregados</th><th>Retira</th><th>Responsable</th><th>Estado</th><th>Ficha</th><th>Acciones</th></tr></thead>
                 <tbody>
                     @forelse ($deliveries as $delivery)
                         <tr>
                             <td>{{ \Illuminate\Support\Carbon::parse($delivery->fecha_hora)->format('d/m/Y H:i') }}<br><small>{{ $delivery->numero_orden ?: 'Sin orden' }}</small></td>
+                            <td>{{ $delivery->sede_nombre ?: 'Sede no informada' }}</td>
                             <td>
                                 @forelse ($delivery->detalles as $detail)
                                     <div>{{ $detail->producto }} · {{ \App\Support\Formatting\NumberFormat::format($detail->cantidad) }}</div>
@@ -200,19 +319,22 @@
                             <td><span class="badge {{ $delivery->estado === 'CONFIRMADA' ? 'badge-success' : 'badge-warning' }}">{{ $delivery->estado }}</span></td>
                             <td><span class="badge {{ $delivery->estado_ficha === 'ARCHIVADA' ? 'badge-warning' : 'badge-info' }}">{{ $delivery->estado_ficha }}</span></td>
                             <td>
-                                @if ($delivery->orden_entrega_id && is_string($delivery->orden_public_id) && $delivery->orden_public_id !== '')
-                                    <button class="btn btn-outline btn-small" type="button" data-print-order-url="{{ app(\App\Services\Records\RecordAccessService::class)->signedRoute('delivery-orders.receipt', 'entregas', $delivery->orden_public_id, ['orderPublicId' => $delivery->orden_public_id]) }}" aria-label="Guardar el comprobante como PDF">Guardar PDF</button>
+                                @if ($delivery->orden_entrega_id && is_string($delivery->orden_public_id) && $delivery->orden_public_id !== '' && $canPrintDispensations)
+                                    <button class="btn btn-outline btn-small" type="button" data-print-order-url="{{ $delivery->order_url }}" aria-label="Guardar el comprobante como PDF">Guardar PDF</button>
+                                @elseif ($delivery->orden_entrega_id)
+                                    <span class="muted">Sin permiso para imprimir</span>
                                 @else
                                     —
                                 @endif
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="7">No hay dispensaciones registradas para este paciente.</td></tr>
+                        <tr><td colspan="8">No hay dispensaciones registradas para este paciente.</td></tr>
                     @endforelse
                 </tbody>
             </table>
         </div>
     </section>
     <p class="muted" data-print-status role="status" aria-live="polite" hidden></p>
+    @endif
 @endsection

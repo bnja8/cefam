@@ -30,6 +30,7 @@ class ProductCatalogWriterService
                 'numero_serie' => $data['codigo_producto'],
                 'nombre' => $data['nombre'],
                 'descripcion' => $data['descripcion'] ?? null,
+                'imagen_producto' => $data['imagen_producto'] ?? null,
                 'categoria_id' => $data['categoria_id'],
                 ...$this->data->productAttributes($data, $isControlled),
                 'activo' => true,
@@ -71,14 +72,18 @@ class ProductCatalogWriterService
             $data = $this->data->normalizeProductData($data, $productId);
             $this->data->validateBaseUnitIsUnchanged($product, (int) $data['unidad_base_inventario_id']);
 
-            DB::table('productos')->where('producto_id', $productId)->update([
+            $productAttributes = [
                 'numero_serie' => $data['codigo_producto'],
                 'nombre' => $data['nombre'],
                 'descripcion' => $data['descripcion'] ?? null,
                 'categoria_id' => $data['categoria_id'],
                 ...$this->data->productAttributes($data, $isControlled),
                 'activo' => $isActive,
-            ]);
+            ];
+            if (array_key_exists('imagen_producto', $data)) {
+                $productAttributes['imagen_producto'] = $data['imagen_producto'];
+            }
+            DB::table('productos')->where('producto_id', $productId)->update($productAttributes);
 
             DB::table('productos_principios_activos')->where('producto_id', $productId)->delete();
             $this->relations->syncProductIngredients($productId, $data['principios_activos'] ?? []);

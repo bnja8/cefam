@@ -26,6 +26,7 @@ class DispensationIndexAction
     ): View|JsonResponse {
         $screen = $request->route('screen', 'create');
         if ($screen === 'create') {
+            $sedeId = app(SedeContext::class)->writeSedeId();
             $detailRows = old('detalles', []);
             if (! is_array($detailRows)) {
                 $detailRows = [];
@@ -70,7 +71,7 @@ class DispensationIndexAction
                 'screen' => 'create',
                 'deliveryOrder' => $orderId === null ? null : $deliveryOrderData->forOrder((int) $orderId),
                 'detailRows' => $detailRows,
-                'selectedProducts' => $this->dispensationProductsQuery()
+                'selectedProducts' => $this->dispensationProductsQuery($sedeId)
                     ->whereIn('productos.producto_id', $selectedProductIds)
                     ->get()
                     ->keyBy('producto_id'),
@@ -172,11 +173,12 @@ class DispensationIndexAction
             : view('dispensations.index', $data);
     }
 
-    private function dispensationProductsQuery(): Builder
+    private function dispensationProductsQuery(int $sedeId): Builder
     {
         $availableStock = DB::table('inventario')
             ->join('lotes', 'lotes.lote_id', '=', 'inventario.lote_id')
             ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id')
+            ->where('ubicaciones.sede_id', $sedeId)
             ->where('lotes.estado', 'ACTIVO')
             ->where('ubicaciones.tipo', 'VITRINA')
             ->where('inventario.cantidad', '>', 0)
@@ -184,7 +186,6 @@ class DispensationIndexAction
             ->select('lotes.producto_id')
             ->selectRaw('SUM(inventario.cantidad) as stock_disponible')
             ->groupBy('lotes.producto_id');
-        app(SedeContext::class)->scope($availableStock, 'ubicaciones.sede_id');
 
         $query = DB::table('productos')
             ->leftJoinSub($availableStock, 'stock_vitrina', fn ($join) => $join

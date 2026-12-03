@@ -2,12 +2,12 @@
 
 namespace App\Actions\Dispensations;
 
+use App\Services\Records\RecordAccessService;
+use App\Services\Sedes\SedeContext;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use App\Services\Records\RecordAccessService;
-use App\Services\Sedes\SedeContext;
 
 class DispensationProductSearchAction
 {
@@ -53,9 +53,11 @@ class DispensationProductSearchAction
 
     private function dispensationProductsQuery(): Builder
     {
+        $sedeId = app(SedeContext::class)->writeSedeId();
         $availableStock = DB::table('inventario')
             ->join('lotes', 'lotes.lote_id', '=', 'inventario.lote_id')
             ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id')
+            ->where('ubicaciones.sede_id', $sedeId)
             ->where('lotes.estado', 'ACTIVO')
             ->where('ubicaciones.tipo', 'VITRINA')
             ->where('inventario.cantidad', '>', 0)
@@ -63,7 +65,6 @@ class DispensationProductSearchAction
             ->select('lotes.producto_id')
             ->selectRaw('SUM(inventario.cantidad) as stock_disponible')
             ->groupBy('lotes.producto_id');
-        app(SedeContext::class)->scope($availableStock, 'ubicaciones.sede_id');
 
         $query = DB::table('productos')
             ->leftJoinSub($availableStock, 'stock_vitrina', fn ($join) => $join

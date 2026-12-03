@@ -74,7 +74,7 @@ class RolePermissionController extends Controller
     public function create(Request $request, SedeManagementLinkService $siteLinks): View
     {
         $siteId = $this->roleManagerSiteId($request, $siteLinks);
-        $groups = $siteId === null ? PermissionCatalog::groups() : PermissionCatalog::siteRoleGroups();
+        $groups = $this->permissionGroups($siteId);
         $definitions = PermissionCatalog::definitions();
         if ($siteId !== null) {
             $definitions = $definitions->whereIn('module', array_keys($groups));
@@ -116,11 +116,16 @@ class RolePermissionController extends Controller
             )));
         }
 
-        $groups = $siteId === null ? PermissionCatalog::groups() : PermissionCatalog::siteRoleGroups();
+        $groups = $this->permissionGroups($siteId);
         $definitions = PermissionCatalog::definitions();
         if ($siteId !== null) {
             $allowedModules = array_keys($groups);
             $definitions = $definitions->whereIn('module', $allowedModules);
+            if (! $this->mayGrantInstitutionalClinicalAccess($siteId)) {
+                $definitions = $definitions->reject(
+                    static fn (array $permission): bool => $permission['slug'] === 'patients.clinical.inter_site.view'
+                );
+            }
             $grants = array_values(array_intersect($grants, $definitions->pluck('slug')->all()));
         }
 
@@ -245,15 +250,30 @@ class RolePermissionController extends Controller
             ->whereIn('slug', $allowedPermissionSlugs)
             ->pluck('slug');
         $currentLocked = $role->permissions()->where('locked', true)->pluck('slug');
+        $currentInterSiteGrant = $this->mayGrantInstitutionalClinicalAccess($siteId)
+            ? collect()
+            : $role->permissions()->where('slug', 'patients.clinical.inter_site.view')->pluck('slug');
         $permissionIds = DB::table('permissions')
-            ->whereIn('slug', $unlockedRequested->merge($currentLocked)->unique())
+            ->whereIn('slug', $unlockedRequested->merge($currentLocked)->merge($currentInterSiteGrant)->unique())
             ->pluck('permission_id');
 
-        DB::transaction(function () use ($role, $permissionIds, $audit, $unlockedRequested, $currentLocked): void {
+        DB::transaction(function () use (
+            $role,
+            $permissionIds,
+            $audit,
+            $unlockedRequested,
+            $currentLocked,
+            $currentInterSiteGrant
+        ): void {
             $role->permissions()->sync($permissionIds);
             $role->forceFill(['permissions_initialized' => true])->save();
             $audit->record('ACTUALIZACION_PERMISOS', 'roles', $role->rol_id, 'EXITOSO', [
-                'permisos' => $unlockedRequested->merge($currentLocked)->unique()->values()->all(),
+                'permisos' => $unlockedRequested
+                    ->merge($currentLocked)
+                    ->merge($currentInterSiteGrant)
+                    ->unique()
+                    ->values()
+                    ->all(),
             ]);
         });
 
@@ -337,10 +357,38 @@ class RolePermissionController extends Controller
     private function assignablePermissionSlugs(?int $siteId): array
     {
         if ($siteId !== null) {
-            return PermissionCatalog::siteRolePermissionSlugs();
+            return PermissionCatalog::siteRolePermissionSlugs($this->mayGrantInstitutionalClinicalAccess($siteId));
         }
 
-        return PermissionCatalog::definitions()->pluck('slug')->all();
+        return PermissionCatalog::definitions()
+            ->reject(static fn (array $permission): bool => $permission['slug'] === 'patients.clinical.inter_site.view')
+            ->pluck('slug')
+            ->all();
+    }
+
+    private function permissionGroups(?int $siteId): array
+    {
+        if ($siteId === null) {
+            $groups = PermissionCatalog::groups();
+            $groups['patients']['actions'] = array_values(array_filter(
+                $groups['patients']['actions'],
+                static fn (array $action): bool => $action['slug'] !== 'patients.clinical.inter_site.view'
+            ));
+
+            return $groups;
+        }
+
+        return PermissionCatalog::siteRoleGroups($this->mayGrantInstitutionalClinicalAccess($siteId));
+    }
+
+    private function mayGrantInstitutionalClinicalAccess(?int $siteId): bool
+    {
+        $user = Auth::user();
+
+        return $siteId !== null
+            && $user instanceof Usuario
+            && ($user->isSystemAdmin()
+                || ($user->isGerencia() && ! app(SedeContext::class)->isAuditingSite($user)));
     }
 
     private function isProtectedRole(object $role, bool $protectSiteAdministrator): bool

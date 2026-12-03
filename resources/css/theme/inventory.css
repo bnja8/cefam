@@ -22,9 +22,19 @@
 .inventory-table td { padding: 13px 14px; }
 .inventory-table td:first-child strong { color: var(--text); }
 .inventory-product-code { color: var(--primary-dark); font-family: var(--font-family-institutional); font-size: 11px; font-weight: 650; white-space: nowrap; }
+.inventory-image-cell { width: 86px; text-align: center; }
+.inventory-product-image,
+.catalog-product-image { width: 48px; height: 48px; display: inline-block; border: 1px solid #dce7ed; border-radius: 6px; background: #fff; object-fit: cover; vertical-align: middle; }
+.inventory-image-placeholder,
+.catalog-image-placeholder { color: var(--muted); font-size: 14px; }
+.product-image-section .form-group { max-width: 520px; }
+.product-image-file { display: block; min-height: 48px; }
+.product-image-preview { width: min(100%, 220px); max-height: 220px; border: 1px solid #dce7ed; border-radius: 8px; object-fit: contain; }
 .inventory-count-pill { display: inline-flex; padding: 4px 7px; border: 1px solid #dce7ed; border-radius: 3px; color: var(--primary-dark); background: #eef4f7; font-size: 11px; }
 
 .product-stock-page { display: grid; gap: 18px; }
+.product-stock-identity { display: flex; align-items: center; gap: 14px; }
+.product-stock-image { width: 76px; height: 76px; flex: 0 0 76px; border: 1px solid #dce7ed; border-radius: 10px; background: #fff; object-fit: cover; }
 .product-stock-navigation { display: flex; align-items: center; margin: 2px 0 4px; }
 .product-stock-navigation .btn { min-height: 38px; padding: 8px 13px; }
 .product-stock-context { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0; color: var(--muted); font-size: 11px; }
@@ -101,6 +111,8 @@
     .product-stock-page { gap: 14px; }
     .product-stock-navigation { margin: 0 0 2px; }
     .product-stock-context { margin: 0; }
+    .product-stock-identity { align-items: flex-start; }
+    .product-stock-image { width: 60px; height: 60px; flex-basis: 60px; }
     .product-stock-section-heading { flex-basis: 100%; }
     .product-stock-section-heading > i { align-self: flex-start; }
 

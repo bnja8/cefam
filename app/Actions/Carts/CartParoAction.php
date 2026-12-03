@@ -19,7 +19,10 @@ class CartParoAction
     public function confirm(Request $request, int $preparationId, AuditLogger $audit): RedirectResponse|JsonResponse
     {
         $user = Auth::user();
-        if (! $user instanceof Usuario || ! $user->hasAnyRole(['Químico Farmacéutico'])) {
+        $siteId = $user instanceof Usuario ? app(SedeContext::class)->currentSedeId($user) : null;
+        if (! $user instanceof Usuario
+            || $siteId === null
+            || ! $user->hasAnyRoleInSite(['Químico Farmacéutico'], $siteId)) {
             $audit->record('ACCESO_DENEGADO', 'preparaciones_unidosis', $preparationId, 'RECHAZADO');
             abort(403);
         }
@@ -93,7 +96,7 @@ class CartParoAction
                 'observacion' => $data['observacion'],
             ]);
             $alerts->check($lot->lote_id, $lot->ubicacion_id);
-            $alerts->checkForReplenishment($lot->producto_id, (string) Auth::id());
+            $alerts->checkForReplenishment($lot->producto_id, (string) Auth::id(), (int) $lot->ubicacion_id);
             $audit->record('SALIDA_CARRO_PARO', 'movimientos_inventario', $movementId, 'EXITOSO', $data);
         });
 

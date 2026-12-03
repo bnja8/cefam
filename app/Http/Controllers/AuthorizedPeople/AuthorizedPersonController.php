@@ -28,10 +28,11 @@ class AuthorizedPersonController extends Controller
         if ($screen === 'create') {
             abort_unless($user->hasPermission('authorized-people.manage'), 403);
 
-            $patients = DB::table('pacientes')->where('activo', true)
-                ->orderBy('apellidoPaterno')->orderBy('apellidoMaterno')->orderBy('nombre')
-                ->get(['rut', PersonName::expression('pacientes', 'nombre_completo')]);
             if ($request->expectsJson()) {
+                $patients = DB::table('pacientes')->where('activo', true)
+                    ->orderBy('apellidoPaterno')->orderBy('apellidoMaterno')->orderBy('nombre')
+                    ->get(['rut', PersonName::expression('pacientes', 'nombre_completo')]);
+
                 return response()->json([
                     'data' => [],
                     'options' => [
@@ -41,10 +42,12 @@ class AuthorizedPersonController extends Controller
                 ]);
             }
 
+            $activePatientCount = DB::table('pacientes')->where('activo', true)->count();
+
             return view('authorized-people.index', [
                 'screen' => 'create',
                 'canRegister' => true,
-                'activePatientCount' => $patients->count(),
+                'activePatientCount' => $activePatientCount,
                 'selectedPatient' => DB::table('pacientes')
                     ->where('rut', old('paciente_rut', $request->query('paciente_rut')))
                     ->where('activo', true)
@@ -126,8 +129,6 @@ class AuthorizedPersonController extends Controller
                     'total' => $authorizedPeople->total(),
                 ],
                 'options' => [
-                    'patients' => DB::table('pacientes')->where('activo', true)->orderBy('apellidoPaterno')->orderBy('apellidoMaterno')
-                        ->get(['rut', PersonName::expression('pacientes', 'nombre_completo')]),
                     'selectedPatient' => $selectedPatientFilter,
                 ],
             ]);
@@ -138,11 +139,6 @@ class AuthorizedPersonController extends Controller
             'authorizedPeople' => $authorizedPeople,
             'filters' => $filters,
             'canRegister' => $user->hasPermission('authorized-people.manage'),
-            'activePatientCount' => DB::table('pacientes')->where('activo', true)->count(),
-            'selectedPatient' => DB::table('pacientes')
-                ->where('rut', old('paciente_rut'))
-                ->where('activo', true)
-                ->first(['rut', PersonName::expression('pacientes', 'nombre_completo')]),
             'selectedPatientFilter' => $selectedPatientFilter,
         ]);
     }
@@ -277,8 +273,8 @@ class AuthorizedPersonController extends Controller
             'paciente_rut' => ['required', 'string', 'max:12', 'exists:pacientes,rut,activo,1'],
             'rut' => [
                 'required', 'string', 'max:9', 'regex:/^\d{7,8}[0-9K]$/',
-                // Selecciona el primer elemento disponible.
                 fn ($attribute, $value, $fail) => Rut::validarRut($value) ?: $fail('El RUT ingresado no es válido.'),
+                fn ($attribute, $value, $fail) => $value === $authorizedPerson->rut ?: $fail('El RUT de la persona autorizada no se puede modificar.'),
                 Rule::unique('personas_autorizadas', 'rut')
                     ->where('paciente_rut', $request->input('paciente_rut'))
                     ->ignore($authorizedPersonId, 'persona_autorizada_id'),

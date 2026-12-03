@@ -2,6 +2,8 @@
 
 namespace App\Services\Audit;
 
+use App\Models\Usuario;
+use App\Services\Sedes\SedeContext;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
@@ -17,7 +19,20 @@ class AuditLogger
     ): void {
         $userAgent = request()->userAgent();
         // Auth::id() can expose an obsolete session identifier after an account was removed; resolve the user first so an audit event can never violate auditoria's nullable user foreign key.
-        $resolvedActorRut = $actorRut ?? Auth::user()?->getAuthIdentifier();
+        $user = Auth::user();
+        $resolvedActorRut = $actorRut ?? $user?->getAuthIdentifier();
+        if ($user instanceof Usuario) {
+            $sedeContext = app(SedeContext::class);
+            if ($sedeContext->isAuditingSite($user)) {
+                $activeRole = $sedeContext->currentAuditorRole($user);
+                $details = array_merge($details, [
+                    'modo_operacion' => 'auditoria_sede',
+                    'sede_operativa_id' => $sedeContext->currentSedeId($user),
+                    'rol_operativo_id' => $activeRole?->rol_id,
+                    'rol_operativo' => $activeRole?->slug,
+                ]);
+            }
+        }
 
         DB::table('auditoria')->insert([
             'usuario_rut' => $resolvedActorRut,

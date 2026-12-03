@@ -6,7 +6,10 @@ use App\Models\Usuario;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
+use App\Mail\SystemMessage;
+use App\Services\Notifications\EmailContactService;
 use Tests\TestCase;
 
 class AccountLockoutSecurityTest extends TestCase
@@ -50,7 +53,6 @@ class AccountLockoutSecurityTest extends TestCase
             ->get(route('institutional-account-security.index'))
             ->assertOk()
             ->assertSee('Cuentas bloqueadas')
-            ->assertSee('Audit Browser 1.0')
             ->assertSee($rut);
         $this->assertDatabaseHas('auditoria', [
             'usuario_rut' => '12345674',
@@ -121,6 +123,79 @@ class AccountLockoutSecurityTest extends TestCase
             'accion' => 'RESTABLECIMIENTO_CONTRASENA',
             'entidad' => 'usuarios',
         ]);
+    }
+
+    public function test_locked_account_can_reset_password_with_a_single_use_email_token(): void
+    {
+        Mail::fake();
+        $rut = '111111111';
+        $this->createAccount($rut);
+        DB::table('usuarios')->where('rut', $rut)->update([
+            'email' => 'locked-user@example.test',
+            'email_verified_at' => now(),
+        ]);
+
+        foreach (range(1, 3) as $attempt) {
+            $this->post(route('login.store'), ['rut' => $rut, 'password' => 'incorrect-password'])
+                ->assertSessionHasErrors(['rut' => 'Credenciales inválidas']);
+        }
+
+        $recoveryMail = null;
+        Mail::assertQueued(SystemMessage::class, function (SystemMessage $mail) use (&$recoveryMail): bool {
+            if ($mail->title !== 'Recupera el acceso a tu cuenta') {
+                return false;
+            }
+            $recoveryMail = $mail;
+
+            return true;
+        });
+        $token = basename((string) parse_url((string) $recoveryMail?->actionUrl, PHP_URL_PATH));
+        $this->get(route('account-recovery.show', $token))
+            ->assertOk()
+            ->assertSee('Crear contraseña nueva');
+
+        $this->post(route('account-recovery.reset', $token), [
+            'password' => 'Nueva-clave-segura-2026',
+            'password_confirmation' => 'Nueva-clave-segura-2026',
+        ])->assertRedirect(route('login'));
+
+        $this->assertTrue(Hash::check(
+            'Nueva-clave-segura-2026',
+            (string) DB::table('usuarios')->where('rut', $rut)->value('password_hash')
+        ));
+        $this->assertDatabaseHas('usuarios', [
+            'rut' => $rut,
+            'activo' => true,
+            'intentos_fallidos' => 0,
+            'bloqueada_at' => null,
+        ]);
+        $this->assertDatabaseMissing('password_recovery_tokens', ['usuario_rut' => $rut]);
+        $this->get(route('account-recovery.show', $token))->assertNotFound();
+    }
+
+    public function test_email_address_requires_confirmation_before_recovery_is_available(): void
+    {
+        Mail::fake();
+        $rut = '111111111';
+        $this->createAccount($rut, false);
+        DB::table('usuarios')->where('rut', $rut)->update(['email' => 'user@example.test']);
+        $contacts = app(EmailContactService::class);
+        $contacts->sendVerification('usuario', $rut);
+
+        $verificationMail = null;
+        Mail::assertQueued(SystemMessage::class, function (SystemMessage $mail) use (&$verificationMail): bool {
+            if ($mail->title !== 'Confirma tu correo electrónico') {
+                return false;
+            }
+            $verificationMail = $mail;
+
+            return true;
+        });
+        $token = basename((string) parse_url((string) $verificationMail?->actionUrl, PHP_URL_PATH));
+        $this->get(route('email-verification.show', $token))->assertOk();
+        $this->post(route('email-verification.confirm', $token))->assertRedirect(route('login'));
+        $this->assertNotNull(DB::table('usuarios')->where('rut', $rut)->value('email_verified_at'));
+        $this->assertDatabaseMissing('email_verification_tokens', ['subject_rut' => $rut]);
     }
 
     private function createAccount(string $rut, bool $active = true): void

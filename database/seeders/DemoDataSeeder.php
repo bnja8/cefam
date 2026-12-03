@@ -1,6 +1,6 @@
 <?php
-// Carga datos iniciales de demo data seeder.
 
+// Carga datos iniciales de demo data seeder.
 
 namespace Database\Seeders;
 
@@ -47,8 +47,8 @@ class DemoDataSeeder extends Seeder
         }
 
         $categoryIds = [
-            'medicine' => DB::table('categorias_producto')->where('sede_id', $sedeId)->where('nombre', 'Medicamentos')->value('categoria_id'),
-            'supplies' => DB::table('categorias_producto')->where('sede_id', $sedeId)->where('nombre', 'Insumos clínicos')->value('categoria_id'),
+            'medicine' => DB::table('categorias_producto')->where('nombre', 'Medicamentos')->value('categoria_id'),
+            'supplies' => DB::table('categorias_producto')->where('nombre', 'Insumos clínicos')->value('categoria_id'),
         ];
         foreach ($categoryIds as $categoryId) {
             if (! $categoryId) {
@@ -69,20 +69,26 @@ class DemoDataSeeder extends Seeder
             ['DEMO-INS-001', 'Guantes de nitrilo talla M', 'supplies', true],
             ['DEMO-MED-004', 'Producto de demostración inactivo', 'medicine', false],
         ] as [$code, $name, $category, $active]) {
-            DB::table('productos')->updateOrInsert(
-                ['sede_id' => $sedeId, 'numero_serie' => $code],
-                [
+            $attributes = [
+                'public_id' => $this->publicIdFor('productos', ['numero_serie' => $code]),
+                'nombre' => $name,
+                'descripcion' => 'Registro de demostración para pruebas de búsqueda y filtros.',
+                'categoria_id' => $categoryIds[$category],
+                'unidad_base_inventario_id' => $baseUnitId,
+                'es_controlado' => false,
+                'activo' => $active,
+            ];
+            $productId = DB::table('productos')->where('numero_serie', $code)->value('producto_id');
+            if ($productId === null) {
+                $productId = DB::table('productos')->insertGetId([
                     'sede_id' => $sedeId,
-                    'public_id' => $this->publicIdFor('productos', ['numero_serie' => $code]),
-                    'nombre' => $name,
-                    'descripcion' => 'Registro de demostración para pruebas de búsqueda y filtros.',
-                    'categoria_id' => $categoryIds[$category],
-                    'unidad_base_inventario_id' => $baseUnitId,
-                    'es_controlado' => false,
-                    'activo' => $active,
-                ]
-            );
-            $products[$code] = DB::table('productos')->where('sede_id', $sedeId)->where('numero_serie', $code)->value('producto_id');
+                    'numero_serie' => $code,
+                    ...$attributes,
+                ]);
+            } else {
+                DB::table('productos')->where('producto_id', $productId)->update($attributes);
+            }
+            $products[$code] = (int) $productId;
             DB::table('productos')->where('producto_id', $products[$code])->whereNull('unidad_base_inventario_id')
                 ->update(['unidad_base_inventario_id' => $baseUnitId]);
             DB::table('presentaciones_producto')->insertOrIgnore([
@@ -241,9 +247,9 @@ class DemoDataSeeder extends Seeder
         $requestIds = [];
         $monthStart = now()->startOfMonth();
         foreach ([
-            ['PENDIENTE', 3, 'DEMO-MED-001', 40],
+            ['SOLICITADA', 3, 'DEMO-MED-001', 40],
             ['SOLICITADA', 8, 'DEMO-MED-002', 25],
-            ['RECIBIDA', 14, 'DEMO-INS-001', 60],
+            ['ATENDIDA', 14, 'DEMO-INS-001', 60],
             ['CANCELADA', 20, 'DEMO-MED-003', 15],
         ] as [$state, $daysAgo, $productCode, $quantity]) {
             $requestedAt = $monthStart->copy()->subDays($daysAgo)->setTime(10, 0);
@@ -272,7 +278,7 @@ class DemoDataSeeder extends Seeder
         }
 
         foreach ([
-            ['DEMO-REM-001', 'CENABAST', 'RECIBIDA', 'DEMO-INS-001', 'DEMO-GUA-02', 60, 14],
+            ['DEMO-REM-001', 'CENABAST', 'ATENDIDA', 'DEMO-INS-001', 'DEMO-GUA-02', 60, 14],
             ['DEMO-REM-002', 'Proveedor local', null, 'DEMO-MED-001', 'DEMO-IBU-04', 30, 2],
         ] as [$shipmentCode, $origin, $requestState, $productCode, $lotNumber, $quantity, $daysAgo]) {
             $receivedAt = $monthStart->copy()->subDays($daysAgo)->setTime(14, 30);

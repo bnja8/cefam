@@ -24,7 +24,7 @@ class ControlledLedgerController extends Controller
 {
     public function index(AuditLogger $audit, Request $request): View|JsonResponse
     {
-        $this->authorizePharmacist($audit);
+        $this->authorizeControlledLedgerRole($audit);
         $sedeContext = app(SedeContext::class);
         $screen = $request->route('screen', 'movements');
         if (in_array($screen, ['create', 'reconcile'], true)) {
@@ -98,7 +98,7 @@ class ControlledLedgerController extends Controller
         AuditLogger $audit,
         ControlledInventoryReconciliationService $reconciliation
     ): RedirectResponse|JsonResponse {
-        $this->authorizePharmacist($audit);
+        $this->authorizeControlledLedgerRole($audit);
         $sedeId = app(SedeContext::class)->writeSedeId();
         $user = $request->user();
         abort_unless($user instanceof Usuario, 401);
@@ -120,7 +120,7 @@ class ControlledLedgerController extends Controller
         ControlledLedgerMovementService $movements
     ): RedirectResponse|JsonResponse
     {
-        $this->authorizePharmacist($audit);
+        $this->authorizeControlledLedgerRole($audit);
 
         $data = $request->validate([
             'producto_id' => ['required', 'integer', 'exists:productos,producto_id,activo,1'],
@@ -142,14 +142,18 @@ class ControlledLedgerController extends Controller
         $movements->store($data, $user);
 
         return ($request->routeIs('api.v1.*') || $request->expectsJson())
-            ? response()->json(['data' => ['message' => 'Movimiento controlado registrado con confirmación de identidad del Químico Farmacéutico.']], 201)
-            : redirect()->route('controlled-ledger.index')->with('status', 'Movimiento controlado registrado con confirmación de identidad del Químico Farmacéutico.');
+            ? response()->json(['data' => ['message' => 'Movimiento controlado registrado con confirmación de identidad del usuario autorizado.']], 201)
+            : redirect()->route('controlled-ledger.index')->with('status', 'Movimiento controlado registrado con confirmación de identidad del usuario autorizado.');
     }
 
-    private function authorizePharmacist(AuditLogger $audit): void
+    private function authorizeControlledLedgerRole(AuditLogger $audit): void
     {
         $user = Auth::user();
-        if (! $user instanceof Usuario || ! $user->hasAnyRole(['Químico Farmacéutico'])) {
+        $siteId = $user instanceof Usuario ? app(SedeContext::class)->currentSedeId($user) : null;
+        if (! $user instanceof Usuario
+            || $siteId === null
+            || (! $user->isSiteAdmin()
+                && ! $user->hasAnyRoleInSite(['Químico Farmacéutico'], $siteId))) {
             $audit->record('ACCESO_DENEGADO', 'libro_digital', null, 'RECHAZADO');
             abort(403);
         }

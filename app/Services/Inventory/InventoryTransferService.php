@@ -32,8 +32,7 @@ class InventoryTransferService
                     'detalles' => 'Cada línea del traspaso debe ser válida.',
                 ]);
             }
-            usort($details, fn (array $left, array $right): int =>
-                [(int) ($left['lote_id'] ?? 0), (int) ($left['origen_id'] ?? 0), (int) ($left['destino_id'] ?? 0)]
+            usort($details, fn (array $left, array $right): int => [(int) ($left['lote_id'] ?? 0), (int) ($left['origen_id'] ?? 0), (int) ($left['destino_id'] ?? 0)]
                 <=>
                 [(int) ($right['lote_id'] ?? 0), (int) ($right['origen_id'] ?? 0), (int) ($right['destino_id'] ?? 0)]
             );
@@ -49,7 +48,7 @@ class InventoryTransferService
                         'observacion' => $detail['observacion'] ?? null,
                     ], $userRut);
                 }
-            });
+            }, 3);
 
             return;
         }
@@ -72,26 +71,25 @@ class InventoryTransferService
                 throw new ModelNotFoundException('No se encontró una de las ubicaciones del traspaso.');
             }
 
-            $source = DB::table('inventario')
-                ->join('lotes', 'lotes.lote_id', '=', 'inventario.lote_id')
+            $lot = DB::table('lotes')
                 ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
-                ->where('inventario.lote_id', $data['lote_id'])
-                ->where('inventario.ubicacion_id', $data['origen_id'])
+                ->where('lotes.lote_id', $data['lote_id'])
                 ->where('productos.activo', true)
                 ->where('lotes.estado', 'ACTIVO')
                 ->where('lotes.fecha_vencimiento', '>=', now()->toDateString())
                 ->lockForUpdate()
-                ->first([
-                    'inventario.inventario_id',
-                    'inventario.lote_id',
-                    'inventario.cantidad',
-                    'lotes.producto_id',
-                ]);
+                ->first(['lotes.lote_id', 'lotes.producto_id']);
+            $source = $lot
+                ? DB::table('inventario')->where('lote_id', $lot->lote_id)
+                    ->where('ubicacion_id', $data['origen_id'])
+                    ->lockForUpdate()
+                    ->first(['inventario_id', 'lote_id', 'cantidad'])
+                : null;
 
             if (! $source || (float) $source->cantidad < $quantity) {
                 throw ValidationException::withMessages(['cantidad' => 'La ubicación de origen no tiene stock suficiente.']);
             }
-            if (isset($data['producto_id']) && (int) $data['producto_id'] !== (int) $source->producto_id) {
+            if (isset($data['producto_id']) && (int) $data['producto_id'] !== (int) $lot->producto_id) {
                 throw ValidationException::withMessages(['lote_id' => 'El lote seleccionado no corresponde al medicamento.']);
             }
 
@@ -140,7 +138,7 @@ class InventoryTransferService
                     'tipo_movimiento' => $movementType,
                     'sede_id' => $sedeId,
                     'cantidad' => $quantity,
-                    ...InventoryQuantitySnapshot::forBaseQuantity((int) $source->producto_id, $quantity),
+                    ...InventoryQuantitySnapshot::forBaseQuantity((int) $lot->producto_id, $quantity),
                     'usuario_rut' => $userRut,
                     'referencia_tipo' => 'TRASPASO',
                     'referencia_id' => $transferId,
@@ -150,7 +148,7 @@ class InventoryTransferService
             $this->alerts->check($data['lote_id'], $data['origen_id']);
             $this->alerts->check($data['lote_id'], $data['destino_id']);
             $this->audit->record('TRASPASO', 'inventario', $transferId, 'EXITOSO', $data);
-        });
+        }, 3);
     }
 
     // Guarda los límites de stock configurados para un producto y ubicación.

@@ -38,7 +38,8 @@ class DashboardController extends Controller
             return redirect()->to($moduleHub->defaultLandingUrlFor($user));
         }
 
-        $isAdministrativeDashboard = $user->isGerencia() || $user->isSiteAdmin();
+        $isAdministrativeDashboard = $user->isSiteAdmin()
+            || ($user->isGerencia() && ! $sedeContext->isAuditingSite($user));
         $dashboardScopeLabel = $user->isGerencia() && $sedeId === null
             ? 'Todas las sedes'
             : ($sedeId === null ? null : (string) DB::table('sedes')->where('sede_id', $sedeId)->value('nombre'));

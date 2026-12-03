@@ -20,6 +20,7 @@ class DispensationPatientOptionsAction
         $patient = DB::table('pacientes')->where('public_id', $patientPublicId)->where('activo', true)->first(['rut']);
         abort_unless($patient, 404);
         $patientRut = (string) $patient->rut;
+        $siteId = app(SedeContext::class)->writeSedeId();
 
         $today = now()->toDateString();
         $recipes = DB::table('recetas')
@@ -27,6 +28,7 @@ class DispensationPatientOptionsAction
             ->leftJoin('sedes', 'sedes.sede_id', '=', 'recetas.sede_id')
             ->leftJoin('tratamientos', 'tratamientos.tratamiento_id', '=', 'recetas.tratamiento_id')
             ->where('recetas.paciente_rut', $patientRut)
+            ->where('recetas.sede_id', $siteId)
             ->where('recetas.estado', 'VIGENTE')
             ->where('recetas.fecha_vencimiento', '>=', $today)
             ->orderByDesc('recetas.fecha_emision')
@@ -131,6 +133,7 @@ class DispensationPatientOptionsAction
         $activeProgram = DB::table('paciente_programa')
             ->join('programas_salud', 'programas_salud.programa_id', '=', 'paciente_programa.programa_id')
             ->where('paciente_programa.paciente_rut', $patientRut)
+            ->where('programas_salud.sede_id', $siteId)
             ->where('paciente_programa.activo', true)
             ->where('programas_salud.activo', true)
             ->whereDate('paciente_programa.fecha_inicio', '<=', now()->toDateString())
@@ -195,6 +198,7 @@ class DispensationPatientOptionsAction
         if ($request->user()?->hasPermission('patients.clinical.view')) {
             $background = DB::table('antecedentes_pacientes')
                 ->where('paciente_rut', $patientRut)
+                ->where('sede_id', $siteId)
                 ->orderByDesc('antecedente_id')
                 ->first(['alergias', 'medicamentos_habituales', 'enfermedades_cronicas', 'medicamentos_ges']);
             $response['antecedentes_clinicos'] = $background ? [

@@ -114,7 +114,11 @@ class ControlledLedgerMovementService
 
             $this->alerts->check((int) $lot->lote_id, (int) $data['ubicacion_id']);
             if ($data['tipo_movimiento'] === 'SALIDA') {
-                $this->alerts->checkForReplenishment((int) $lot->producto_id, (string) $user->getAuthIdentifier());
+                $this->alerts->checkForReplenishment(
+                    (int) $lot->producto_id,
+                    (string) $user->getAuthIdentifier(),
+                    (int) $data['ubicacion_id']
+                );
             }
             $this->audit->record('MOVIMIENTO_CONTROLADO', 'movimientos_controlados', $movementId, 'FIRMADO', [
                 'tipo_movimiento' => $data['tipo_movimiento'],
@@ -123,6 +127,6 @@ class ControlledLedgerMovementService
             ]);
 
             return $movementId;
-        });
+        }, 3);
     }
 }

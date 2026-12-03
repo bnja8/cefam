@@ -323,7 +323,10 @@ class CartIndexAction
             'unidosisCartStock' => $unidosisCartStock,
             'unidosisCart' => $carts->firstWhere('tipo_carro', 'UNIDOSIS'),
             'paroCart' => $carts->firstWhere('tipo_carro', 'PARO'),
-            'isPharmacist' => $user->hasAnyRole(['Químico Farmacéutico']),
+            'isPharmacist' => $user->hasAnyRoleInSite(
+                ['Químico Farmacéutico'],
+                app(SedeContext::class)->currentSedeId($user) ?? 0
+            ),
         ];
 
         return ($request->routeIs('api.v1.*') || $request->expectsJson())

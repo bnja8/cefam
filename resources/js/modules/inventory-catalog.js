@@ -43,6 +43,20 @@ export const initializeInventoryCatalog = () => {
     const renderProduct = (product) => {
         const row = document.createElement('tr');
         const nameCell = document.createElement('td');
+        const imageCell = document.createElement('td');
+        imageCell.className = 'inventory-image-cell';
+        if (product.imagen_url) {
+            const image = document.createElement('img');
+            image.className = 'inventory-product-image';
+            image.src = product.imagen_url;
+            image.alt = `Imagen de ${product.nombre}`;
+            imageCell.append(image);
+        } else {
+            const placeholder = document.createElement('span');
+            placeholder.className = 'inventory-image-placeholder';
+            placeholder.textContent = '-';
+            imageCell.append(placeholder);
+        }
         const link = document.createElement('a');
         link.className = 'text-link';
         // `url` es la API JSON; el catálogo debe navegar a la vista HTML firmada de existencias.
@@ -111,7 +125,7 @@ export const initializeInventoryCatalog = () => {
         lotsLink.href = `${stockUrl}#lotes-producto`;
         lotsLink.textContent = 'Ver lotes';
         actionCell.append(lotsLink);
-        row.append(nameCell, codeCell, psychotropicCell, totalCell, availableCell, expiredCell, blockedCell, upcomingLotCell, lotsCell, stateCell, actionCell);
+        row.append(nameCell, imageCell, codeCell, psychotropicCell, totalCell, availableCell, expiredCell, blockedCell, upcomingLotCell, lotsCell, stateCell, actionCell);
         return row;
     };
     const loadInventoryPage = async (page = 1, addHistoryEntry = false) => {
@@ -141,7 +155,7 @@ export const initializeInventoryCatalog = () => {
             if (result.data.length === 0) {
                 const empty = document.createElement('tr');
                 const cell = document.createElement('td');
-                cell.colSpan = 11;
+                cell.colSpan = 12;
                 cell.className = 'empty-state';
                 cell.textContent = 'No se encontraron medicamentos o insumos.';
                 empty.append(cell);
@@ -166,6 +180,7 @@ export const initializeInventoryCatalog = () => {
             inventoryStatus.textContent = '';
         } catch (error) {
             if (error.name === 'AbortError') return;
+            console.error('No se pudo cargar el inventario agrupado.', error);
             inventoryStatus.textContent = error instanceof Error ? error.message : 'No se pudo cargar el inventario agrupado.';
             inventoryStatus.classList.add('text-danger');
         }

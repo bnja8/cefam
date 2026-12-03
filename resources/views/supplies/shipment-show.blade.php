@@ -34,7 +34,9 @@
                     @endforeach
                 </ul>
             @endif
-            @php($technicalReview = json_decode($shipment->revision_tecnica ?? '[]', true) ?: [])
+            @php
+                $technicalReview = json_decode($shipment->revision_tecnica ?? '[]', true) ?: [];
+            @endphp
             @if ($technicalReview !== [])
                 <h3>Revisión técnica</h3>
                 <div class="form-grid">

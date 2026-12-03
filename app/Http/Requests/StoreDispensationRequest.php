@@ -1,11 +1,10 @@
 <?php
 
-
 namespace App\Http\Requests;
 
-use App\Support\People\Rut;
 use App\Services\Audit\AuditLogger;
 use App\Services\Sedes\SedeContext;
+use App\Support\People\Rut;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -51,13 +50,16 @@ class StoreDispensationRequest extends FormRequest
                 'max:9',
                 'regex:/^\d{7,8}[0-9K]$/',
                 fn ($attribute, $value, $fail) => Rut::validarRut((string) $value) ?: $fail('El RUT ingresado no es válido.'),
-                Rule::unique('personas_autorizadas', 'rut')->where('paciente_rut', $this->input('paciente_rut')),
+                ...($this->filled('idempotency_key')
+                    ? []
+                    : [Rule::unique('personas_autorizadas', 'rut')->where('paciente_rut', $this->input('paciente_rut'))]),
             ],
             'nueva_persona_autorizada.nombre' => ['required_with:nueva_persona_autorizada', 'string', 'max:50'],
             'nueva_persona_autorizada.apellidoPaterno' => ['required_with:nueva_persona_autorizada', 'string', 'max:50'],
             'nueva_persona_autorizada.apellidoMaterno' => ['required_with:nueva_persona_autorizada', 'string', 'max:50'],
             'nueva_persona_autorizada.vinculo' => ['required_with:nueva_persona_autorizada', 'string', 'max:100'],
             'observacion' => ['nullable', 'string', 'max:1000'],
+            'idempotency_key' => ['sometimes', 'uuid'],
             'autorizador_rut' => ['nullable', 'string', 'max:12'],
             'autorizador_password' => ['nullable', 'string', 'max:256'],
             'transcripcion_manual' => ['sometimes', 'accepted'],
@@ -107,6 +109,11 @@ class StoreDispensationRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
+        $idempotencyKey = $this->input('idempotency_key') ?? $this->header('Idempotency-Key');
+        if (is_string($idempotencyKey) && $idempotencyKey !== '') {
+            $this->merge(['idempotency_key' => strtolower($idempotencyKey)]);
+        }
+
         $patientPublicId = $this->route('patientPublicId');
         $submittedPatientRut = (string) $this->input('paciente_rut', '');
         if (is_string($patientPublicId) && $patientPublicId !== '' && $submittedPatientRut !== '') {

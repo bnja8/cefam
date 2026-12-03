@@ -23,9 +23,15 @@
 .nav-section-title::before { width: 11px; height: 11px; flex: 0 0 11px; margin-top: 1px; border: 2px solid #c9d8e1; border-radius: 50%; background: var(--surface); content: ""; }
 .nav-group .nav-item { width: calc(100% - 28px); min-width: 0; margin: 2px 0 2px 28px; padding: 9px 13px; }
 .nav-group .nav-item i { display: inline-block; flex: 0 0 18px; width: 18px; color: #718594; text-align: center; }
+.nav-group .nav-item i.nav-icon-danger { color: var(--danger); }
 .nav-group .nav-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-group-active .nav-section-title { color: var(--primary-dark); font-weight: 750; }
 .nav-group-active .nav-section-title::before { border-color: var(--primary); background: var(--primary); }
+.nav-subsection { padding: 2px 0 4px; }
+.nav-subsection .nav-section-title { padding-top: 9px; padding-left: 22px; color: #647b8c; font-size: 9px; letter-spacing: .45px; }
+.nav-subsection .nav-section-title::before { width: 7px; height: 7px; flex-basis: 7px; margin-top: 2px; border-width: 1px; }
+.nav-group .nav-subsection .nav-item { width: calc(100% - 38px); margin-left: 38px; min-height: 38px; padding: 7px 10px; font-size: 12px; }
+.nav-subsection[hidden] { display: none; }
 .sidebar-nav-container { scrollbar-color: #d6e0e6 transparent; scrollbar-width: thin; }
 .sidebar-nav-container::-webkit-scrollbar { width: 5px; }
 .sidebar-nav-container::-webkit-scrollbar-thumb { border-radius: 99px; background: #d6e0e6; }

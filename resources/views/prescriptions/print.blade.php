@@ -1,5 +1,11 @@
 @extends(request()->boolean('vista_previa') ? 'layouts.prescription-preview' : 'layouts.app')
 @section('content')
+    @if (request()->boolean('vista_previa'))
+        <nav class="prescription-print-toolbar" aria-label="Acciones del documento">
+            <button class="btn btn-primary" type="button" data-page-print><i class="fa-solid fa-print" aria-hidden="true"></i> Imprimir / Guardar PDF</button>
+            <button class="btn btn-outline" type="button" data-window-close>Cerrar</button>
+        </nav>
+    @endif
     <style>
         /* Mantiene A4 también en lectores móviles que no aplican la página con nombre. */
         @page { size: A4 portrait; margin: 0; }

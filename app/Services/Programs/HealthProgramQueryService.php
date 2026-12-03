@@ -14,6 +14,7 @@ class HealthProgramQueryService
     public function programs(array $filters): mixed
     {
         return $this->sedeContext->scope(DB::table('programas_salud'), 'programas_salud.sede_id')
+            ->leftJoin('sedes', 'sedes.sede_id', '=', 'programas_salud.sede_id')
             ->leftJoin('paciente_programa', function ($join) {
                 $join->on('paciente_programa.programa_id', '=', 'programas_salud.programa_id')
                     ->where('paciente_programa.activo', true)
@@ -28,7 +29,17 @@ class HealthProgramQueryService
                     ->where('pacientes.activo', true)
                     ->where('programas_salud.activo', true);
             })
-            ->groupBy('programas_salud.programa_id', 'programas_salud.public_id', 'programas_salud.nombre', 'programas_salud.descripcion', 'programas_salud.activo')
+            ->groupBy(
+                'programas_salud.programa_id',
+                'programas_salud.public_id',
+                'programas_salud.sede_id',
+                'sedes.nombre',
+                'programas_salud.nombre',
+                'programas_salud.descripcion',
+                'programas_salud.fecha_inicio',
+                'programas_salud.fecha_termino',
+                'programas_salud.activo'
+            )
             ->when(($filters['estado_programa'] ?? null) === 'activo', fn ($query) => $query->where('programas_salud.activo', true))
             ->when(($filters['estado_programa'] ?? null) === 'inactivo', fn ($query) => $query->where('programas_salud.activo', false))
             ->when($filters['buscar_programa'] ?? null, function ($query, string $search) {
@@ -40,8 +51,12 @@ class HealthProgramQueryService
             ->paginate(15, [
                 'programas_salud.programa_id',
                 'programas_salud.public_id',
+                'programas_salud.sede_id',
+                'sedes.nombre as sede',
                 'programas_salud.nombre',
                 'programas_salud.descripcion',
+                'programas_salud.fecha_inicio',
+                'programas_salud.fecha_termino',
                 'programas_salud.activo',
                 DB::raw('COUNT(pacientes.rut) as pacientes_activos'),
             ], 'programas_page')

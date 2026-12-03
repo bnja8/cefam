@@ -2,10 +2,10 @@
 
 namespace App\Http\Requests\Inventory;
 
+use App\Services\Sedes\SedeContext;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
-use App\Services\Sedes\SedeContext;
 
 class SaveProductRequest extends InventoryRequest
 {
@@ -97,6 +97,7 @@ class SaveProductRequest extends InventoryRequest
             'presentaciones_comerciales.*' => ['required', 'string', 'max:150', 'distinct:ignore_case'],
             'categoria_id' => ['required', 'integer', Rule::exists('categorias_producto', 'categoria_id')],
             'descripcion' => ['nullable', 'string'],
+            'imagen' => ['nullable', 'image', 'mimes:jpeg,png,webp', 'max:5120'],
             'codigo_barra' => ['nullable', 'string', 'max:100', $barcodeRule],
             'tipo_producto' => ['required', Rule::in(['MEDICAMENTO', 'INSUMO_CLINICO', 'DISPOSITIVO_MEDICO'])],
             'unidad_base_inventario_id' => [

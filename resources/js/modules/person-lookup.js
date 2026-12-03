@@ -85,16 +85,22 @@ export const initializePersonLookup = () => {
             const rut = window.limpiarRut(rutInput.value);
             if (!window.validarRut(rut)) return;
 
+            const selectedSiteLookupUrl = siteInput?.selectedOptions?.[0]?.dataset.personLookupUrl;
+            const lookupUrl = siteInput ? selectedSiteLookupUrl : form.dataset.personLookupUrl;
+            if (!lookupUrl) {
+                status.textContent = 'Selecciona una sede para buscar personal.';
+                return;
+            }
+
             const currentRequestId = requestId;
             submit.disabled = true;
             status.textContent = 'Verificando RUT…';
             timer = window.setTimeout(async () => {
                 controller = new AbortController();
                 try {
-                    const url = new URL(form.dataset.personLookupUrl, window.location.origin);
+                    const url = new URL(lookupUrl, window.location.origin);
                     url.searchParams.set('rut', rut);
                     url.searchParams.set('tipo', form.dataset.personType);
-                    if (siteInput?.value) url.searchParams.set('sede_id', siteInput.value);
 
                     const response = await fetch(url, {
                         headers: { Accept: 'application/json' },

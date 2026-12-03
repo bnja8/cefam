@@ -4,10 +4,12 @@ namespace App\Http\Controllers\Sedes;
 
 use App\Http\Controllers\Controller;
 use App\Models\Usuario;
+use App\Rules\UniquePersonContact;
 use App\Services\Audit\AuditLogger;
 use App\Services\Records\RecordAccessService;
 use App\Services\Sedes\SedeContext;
 use App\Services\Sedes\SedeManagementLinkService;
+use App\Services\Sedes\SiteRoleTemplateService;
 use App\Support\Authorization\PermissionCatalog;
 use App\Support\People\ChileanMobilePhone;
 use App\Support\People\Rut;
@@ -194,7 +196,11 @@ class SedeController extends Controller
         ]);
     }
 
-    public function store(Request $request, AuditLogger $audit): RedirectResponse
+    public function store(
+        Request $request,
+        AuditLogger $audit,
+        SiteRoleTemplateService $siteRoleTemplates
+    ): RedirectResponse
     {
         abort_unless(Auth::user()?->hasPermission('sites.manage'), 403);
 
@@ -218,7 +224,7 @@ class SedeController extends Controller
             'nombre_administrador' => ['required', 'string', 'max:50'],
             'apellido_paterno_administrador' => ['required', 'string', 'max:50'],
             'apellido_materno_administrador' => ['required', 'string', 'max:50'],
-            'telefono' => ['nullable', 'string', 'regex:/^\+56 9 \d{8}$/'],
+            'telefono' => ['nullable', 'string', 'regex:/^\+56 9 \d{8}$/', new UniquePersonContact('telefono', (string) $request->input('rut'))],
             'password_administrador' => ['required', 'string', 'min:12'],
         ], [
             'required' => 'El campo :attribute es obligatorio.',
@@ -230,7 +236,7 @@ class SedeController extends Controller
             'password_administrador' => 'Contraseña temporal',
         ]);
 
-        $sedeId = DB::transaction(function () use ($data, $audit): int {
+        $sedeId = DB::transaction(function () use ($data, $audit, $siteRoleTemplates): int {
             $sedeId = DB::table('sedes')->insertGetId([
                 'public_id' => (string) Str::uuid(),
                 'nombre' => trim($data['nombre']),
@@ -241,27 +247,7 @@ class SedeController extends Controller
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
-            $siteAdminRoleId = DB::table('roles')->insertGetId([
-                'public_id' => (string) Str::uuid(),
-                'sede_id' => $sedeId,
-                'nombre' => 'Administrador de sede',
-                'descripcion' => 'Administra las cuentas, los permisos y las operaciones autorizadas de esta sede',
-                'slug' => 'admin-sede-'.$sedeId,
-                'permissions_initialized' => true,
-                'activo' => true,
-            ]);
-            $permissionIds = DB::table('permissions')
-                ->whereIn('slug', PermissionCatalog::defaultsForRole('admin_sede'))
-                ->pluck('permission_id');
-            if ($permissionIds->isNotEmpty()) {
-                DB::table('permission_role')->insert(
-                    $permissionIds->map(static fn (int $permissionId): array => [
-                        'rol_id' => $siteAdminRoleId,
-                        'permission_id' => $permissionId,
-                    ])->all()
-                );
-            }
-            $this->createPharmacyRoles($sedeId);
+            $siteAdminRoleId = $siteRoleTemplates->provisionForSite($sedeId);
             DB::table('usuarios')->insert([
                 'rut' => $data['rut'],
                 'public_id' => (string) Str::uuid(),
@@ -291,41 +277,6 @@ class SedeController extends Controller
         return redirect()->route('sedes.index')->with('status', 'Sede y cuenta Administrador de sede creadas correctamente.');
     }
 
-    private function createPharmacyRoles(int $sedeId): void
-    {
-        foreach ([
-            [
-                'nombre' => 'Químico Farmacéutico',
-                'descripcion' => 'Supervisa tratamientos farmacológicos e inventario',
-            ],
-            [
-                'nombre' => 'Técnico Farmacéutico',
-                'descripcion' => 'Operación de farmacia e inventario',
-            ],
-        ] as $role) {
-            $roleId = DB::table('roles')->insertGetId([
-                'public_id' => (string) Str::uuid(),
-                'sede_id' => $sedeId,
-                'nombre' => $role['nombre'],
-                'descripcion' => $role['descripcion'],
-                'slug' => Str::slug($role['nombre']).'-sede-'.$sedeId,
-                'permissions_initialized' => true,
-                'activo' => true,
-            ]);
-            $permissionIds = DB::table('permissions')
-                ->whereIn('slug', PermissionCatalog::defaultsForRole($role['nombre']))
-                ->pluck('permission_id');
-            if ($permissionIds->isNotEmpty()) {
-                DB::table('permission_role')->insert(
-                    $permissionIds->map(static fn (int $permissionId): array => [
-                        'rol_id' => $roleId,
-                        'permission_id' => $permissionId,
-                    ])->all()
-                );
-            }
-        }
-    }
-
     public function setActive(Request $request, AuditLogger $audit): RedirectResponse
     {
         $user = Auth::user();
@@ -351,17 +302,31 @@ class SedeController extends Controller
         return back()->with('status', 'Sede de trabajo actualizada.');
     }
 
-    public function enterAudit(string $sitePublicId, Request $request, AuditLogger $audit): RedirectResponse
+    public function enterAudit(
+        string $sitePublicId,
+        Request $request,
+        AuditLogger $audit,
+        SiteRoleTemplateService $siteRoleTemplates
+    ): RedirectResponse
     {
         $user = Auth::user();
         abort_unless($user instanceof Usuario && $user->isGerencia() && $user->hasPermission('sites.audit.enter'), 403);
         $site = DB::table('sedes')->where('public_id', $sitePublicId)->where('activa', true)->first(['sede_id', 'public_id', 'nombre']);
         abort_unless($site, 404);
+        $siteRoleTemplates->provisionForSite((int) $site->sede_id);
+        $siteAdminRole = DB::table('roles')
+            ->where('sede_id', $site->sede_id)
+            ->where('slug', 'admin-sede-'.$site->sede_id)
+            ->where('activo', true)
+            ->first(['rol_id']);
+        abort_unless($siteAdminRole, 409, 'La sede no tiene un rol Administrador de sede activo.');
 
         $request->session()->put('auditor_site_id', (int) $site->sede_id);
+        $request->session()->put('auditor_role_id', (int) $siteAdminRole->rol_id);
         $request->session()->forget('consultation_sede_id');
         $audit->record('INGRESO_AUDITORIA_SEDE', 'sedes', (int) $site->sede_id, 'EXITOSO', [
             'sede' => $site->nombre,
+            'rol_operativo' => $siteAdminRole->rol_id,
         ]);
 
         return redirect()->route('dashboard')->with('status', 'Ingresaste al modo Auditor de sede.');
@@ -374,10 +339,39 @@ class SedeController extends Controller
         $sedeId = $request->session()->get('auditor_site_id');
         abort_unless(is_numeric($sedeId) && (int) $sedeId > 0, 403);
 
-        $audit->record('SALIDA_AUDITORIA_SEDE', 'sedes', (int) $sedeId, 'EXITOSO');
-        $request->session()->forget('auditor_site_id');
+        $activeRole = app(SedeContext::class)->currentAuditorRole($user);
+        $audit->record('SALIDA_AUDITORIA_SEDE', 'sedes', (int) $sedeId, 'EXITOSO', [
+            'rol_operativo' => $activeRole?->rol_id,
+        ]);
+        $request->session()->forget(['auditor_site_id', 'auditor_role_id']);
 
         return redirect()->route('sedes.index')->with('status', 'Volviste a la vista gerencial.');
+    }
+
+    public function switchAuditRole(
+        Request $request,
+        SedeContext $sedeContext,
+        AuditLogger $audit
+    ): RedirectResponse {
+        $user = Auth::user();
+        abort_unless(
+            $user instanceof Usuario
+                && $user->isGerencia()
+                && $sedeContext->isAuditingSite($user),
+            403
+        );
+
+        $data = $request->validate([
+            'rol_id' => ['required', 'integer'],
+        ]);
+        $role = $sedeContext->selectAuditorRole((int) $data['rol_id'], $user);
+        $siteId = $sedeContext->currentSedeId($user);
+        $audit->record('CAMBIO_ROL_AUDITORIA', 'roles', (int) $role->rol_id, 'EXITOSO', [
+            'sede_id' => $siteId,
+            'rol_slug' => $role->slug,
+        ]);
+
+        return back()->with('status', 'Perfil operativo de auditoría actualizado.');
     }
 
     public function facilitiesForUser(

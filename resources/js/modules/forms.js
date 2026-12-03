@@ -99,6 +99,7 @@ export const initializeDynamicForms = () => {
         const result = await response.json();
         if (requestId !== select.dataset.optionsRequest) return null;
         if (!response.ok) throw new Error(result.message || 'No se pudieron cargar los lotes.');
+        if (!Array.isArray(result?.lotes)) throw new Error('La respuesta no contiene la lista de lotes.');
         return result;
     };
 
@@ -151,8 +152,8 @@ export const initializeDynamicForms = () => {
             try {
                 const result = await fetchLotOptions(lot, product.value);
                 if (!result || !lot.isConnected) return;
-                lot.replaceChildren(new Option(result.lotes?.length ? 'Selecciona lote' : 'No hay lotes para este producto', ''));
-                (result.lotes || []).forEach((item) => {
+                lot.replaceChildren(new Option(result.lotes.length ? 'Selecciona lote' : 'No hay lotes para este producto', ''));
+                result.lotes.forEach((item) => {
                     lotOptions.set(String(item.lote_id), item);
                     const state = item.estado_lote === 'ACTIVO' ? 'Lote activo' : 'Lote inactivo';
                     lot.add(new Option(
@@ -165,6 +166,7 @@ export const initializeDynamicForms = () => {
                 lot.disabled = false;
             } catch (error) {
                 if (error.name === 'AbortError') return;
+                console.error('No se pudieron cargar los lotes para el ajuste.', error);
                 if (lot.isConnected) lot.replaceChildren(new Option('No se pudieron cargar los lotes', ''));
             }
             updateAvailableLocations();
@@ -207,8 +209,8 @@ export const initializeDynamicForms = () => {
             try {
                 const result = await fetchLotOptions(lot, product.value);
                 if (!result || !lot.isConnected) return;
-                lot.replaceChildren(new Option(result.lotes?.length ? 'Selecciona lote' : 'Sin stock vigente para traspasar', ''));
-                (result.lotes || []).forEach((item) => {
+                lot.replaceChildren(new Option(result.lotes.length ? 'Selecciona lote' : 'Sin stock vigente para traspasar', ''));
+                result.lotes.forEach((item) => {
                     const option = new Option(
                         `${item.numero_lote} ? ${item.ubicacion} ? ${formatInventoryQuantity(Number(item.cantidad))} ${item.unidad_base_codigo || 'unid.'} ? vence ${formatInventoryDate(item.fecha_vencimiento)}`,
                         String(item.lote_id)
@@ -224,9 +226,9 @@ export const initializeDynamicForms = () => {
                 lot.disabled = false;
                 updateOrigin();
             } catch (error) {
-                if (error.name !== 'AbortError' && lot.isConnected) {
-                    lot.replaceChildren(new Option('No se pudieron cargar los lotes', ''));
-                }
+                if (error.name === 'AbortError') return;
+                console.error('No se pudieron cargar los lotes para el traspaso.', error);
+                if (lot.isConnected) lot.replaceChildren(new Option('No se pudieron cargar los lotes', ''));
             }
         };
         const updateOrigin = () => {

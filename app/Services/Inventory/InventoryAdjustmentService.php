@@ -44,6 +44,7 @@ class InventoryAdjustmentService
         }, array_values($details));
 
         $sedeId = $this->sedeContext->writeSedeId();
+
         return DB::transaction(function () use ($details, $requesterRut, $sedeId): array {
             foreach ($details as $index => $detail) {
                 $lotBelongsToSede = DB::table('lotes')
@@ -66,6 +67,7 @@ class InventoryAdjustmentService
                 ->join('roles', 'roles.rol_id', '=', 'usuario_rol.rol_id')
                 ->where('usuario_rol.usuario_rut', $requesterRut)
                 ->where('roles.activo', true)
+                ->where('roles.sede_id', $sedeId)
                 ->where('roles.nombre', 'Químico Farmacéutico')
                 ->exists();
             $groupId = DB::table('solicitudes_ajuste_grupos')->insertGetId([
@@ -116,7 +118,7 @@ class InventoryAdjustmentService
                 'grupo_ajuste_id' => $groupId,
                 'solicitud_ajuste_ids' => $requestIds,
             ];
-        });
+        }, 3);
     }
 
     public function resolveAdjustmentRequest(
@@ -228,7 +230,7 @@ class InventoryAdjustmentService
                     : 'Solicitud rechazada.'),
                 'fecha_hora' => now(),
             ]);
-        });
+        }, 3);
     }
 
     public function adjust(
@@ -245,6 +247,7 @@ class InventoryAdjustmentService
         }
 
         $sedeId = $this->sedeContext->writeSedeId();
+
         return DB::transaction(function () use ($data, $quantity, $userRut, $adjustmentRequestId, $requesterRut, $sedeId): int {
             $lot = DB::table('lotes')
                 ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
@@ -330,7 +333,7 @@ class InventoryAdjustmentService
             ]);
 
             return $movementId;
-        });
+        }, 3);
     }
 
     private function positiveQuantity(mixed $quantity, string $field = 'cantidad'): float

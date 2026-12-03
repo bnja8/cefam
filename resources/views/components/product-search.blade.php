@@ -77,9 +77,9 @@
         <small id="{{ $stockId }}" data-product-availability role="status" aria-live="polite">
             @if ($product)
                 @if ((float) $product->stock_disponible > 0)
-                    Disponible en vitrina: {{ \App\Support\Formatting\NumberFormat::format($product->stock_disponible) }} unid.
+                    Hay {{ \App\Support\Formatting\NumberFormat::format($product->stock_disponible) }} unidades disponibles en vitrina.
                 @else
-                    Sin stock vigente disponible en vitrina.
+                    No hay unidades disponibles en vitrina.
                 @endif
             @endif
         </small>

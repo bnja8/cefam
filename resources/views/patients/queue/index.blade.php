@@ -2,8 +2,12 @@
 @section('content')
     <x-page-header title="Cola de evaluación inicial" :description="'TENS / Enfermería · '.$sede->nombre">
         <x-slot:actions>
-            <a class="btn btn-outline" href="{{ route('patients.consultations.queue') }}">Cola de atención médica</a>
-            <a class="btn btn-outline" href="{{ route('patients.followups.index') }}">Seguimientos y controles</a>
+            @can('view-medical-queue')
+                <a class="btn btn-outline" href="{{ route('patients.consultations.queue') }}">Cola de atención médica</a>
+            @endcan
+            @if (auth()->user()->hasRoutePermissions('patients.followups.index'))
+                <a class="btn btn-outline" href="{{ route('patients.followups.index') }}">Seguimientos y controles</a>
+            @endif
         </x-slot:actions>
     </x-page-header>
 

@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Modules;
 
 use App\Http\Controllers\Controller;
 use App\Models\Usuario;
+use App\Rules\UniquePersonContact;
 use App\Services\Audit\AuditLogger;
 use App\Services\Modules\ModuleQueryService;
+use App\Services\Notifications\EmailContactService;
 use App\Services\Records\RecordAccessService;
 use App\Services\Sedes\SedeContext;
 use App\Services\Sedes\SedeManagementLinkService;
@@ -31,8 +33,8 @@ class ModuleController extends Controller
         'recetas' => ['Recetas médicas', 'Consulta de prescripciones y su vigencia.'],
         'programas' => ['Programas de Salud', 'Cobertura y programas activos de la red asistencial.'],
         'remesas' => ['Remesas', 'Recepciones y remesas de abastecimiento registradas.'],
-        'personas-autorizadas' => ['Personas autorizadas', 'Personas autorizadas a retirar medicamentos por pacientes.'],
-        'reportes' => ['Reportes', 'Movimientos de inventario para seguimiento y auditoría.'],
+        'personas-autorizadas' => ['Personas Autorizadas', 'Personas autorizadas a retirar medicamentos por pacientes.'],
+        'reportes' => ['Reportes de farmacia e inventario', 'Entregas, existencias por categoría, movimientos, lotes agotados y medicamentos controlados.'],
         'administracion' => ['Administración', 'Usuarios y roles del sistema.'],
         'libro-digital' => ['Libro digital', 'Movimientos de medicamentos controlados.'],
         'alertas' => ['Alertas', 'Supervisión de stock crítico y situaciones operativas.'],
@@ -49,17 +51,6 @@ class ModuleController extends Controller
         abort_unless(isset(self::MODULES[$module]), 404);
 
         $user = Auth::user();
-        $screen = $request->route('screen', 'list');
-        $managementSedeId = $module === 'administracion'
-            ? $this->userManagementSiteId($request, $siteLinks)
-            : null;
-        $managementSedePublicId = $siteLinks->publicIdFor($managementSedeId);
-        $usersIndexUrl = $siteLinks->signedRoute('users.index', 'usuarios', $managementSedeId, $request);
-        $usersCreateUrl = $siteLinks->signedRoute('users.create', 'usuarios', $managementSedeId, $request);
-        // Issue a signed POST destination only on the account form; list pages do not need another live session context.
-        $usersStoreUrl = $screen === 'create-user'
-            ? $siteLinks->signedRoute('users.store', 'usuarios', $managementSedeId, $request)
-            : null;
         $requiredPermission = match ($module) {
             'administracion' => 'users.view',
             'reportes' => 'reports.view',
@@ -71,17 +62,47 @@ class ModuleController extends Controller
             abort(403);
         }
 
+        $screen = $request->route('screen', 'list');
+        $managementSedeId = $module === 'administracion'
+            ? $this->userManagementSiteId($request, $siteLinks)
+            : null;
+        $managementSedePublicId = $siteLinks->publicIdFor($managementSedeId);
+        $usersIndexUrl = $siteLinks->signedRoute('users.index', 'usuarios', $managementSedeId, $request);
+        $usersCreateUrl = $siteLinks->signedRoute('users.create', 'usuarios', $managementSedeId, $request);
+        $personLookupUrl = $module === 'administracion'
+            && $screen === 'create-user'
+            && $managementSedeId !== null
+            && $user instanceof Usuario
+                ? $siteLinks->signedRoute('people.lookup', 'roles', $managementSedeId, $request)
+                : route('people.lookup');
+        // Issue a signed POST destination only on the account form; list pages do not need another live session context.
+        $usersStoreUrl = $screen === 'create-user'
+            ? $siteLinks->signedRoute('users.store', 'usuarios', $managementSedeId, $request)
+            : null;
+
         if ($module === 'administracion' && $screen === 'create-user') {
             $this->authorizeAdministrator($audit, 'usuarios');
+            $systemAdminSites = $user instanceof Usuario && $user->isSystemAdmin()
+                ? DB::table('sedes')->where('activa', true)->orderBy('nombre')->get(['sede_id', 'nombre'])
+                : collect();
+            $personLookupSiteUrls = $systemAdminSites
+                ->mapWithKeys(fn ($sede) => [
+                    (string) $sede->sede_id => $siteLinks->signedRoute(
+                        'people.lookup',
+                        'roles',
+                        (int) $sede->sede_id,
+                        $request
+                    ),
+                ])
+                ->all();
 
             if ($request->expectsJson()) {
                 return response()->json(['data' => [], 'options' => [
                     'roles' => $this->availableRoles(null, $managementSedeId),
                     'personal' => $this->availablePersonal(null, $managementSedeId),
-                    'sedes' => $user instanceof Usuario && $user->isSystemAdmin()
-                        ? DB::table('sedes')->where('activa', true)->orderBy('nombre')->get(['sede_id', 'nombre'])
-                        : collect(),
+                    'sedes' => $systemAdminSites,
                     'activeSedeId' => $managementSedeId,
+                    'personLookupSiteUrls' => $personLookupSiteUrls,
                 ]]);
             }
 
@@ -92,15 +113,15 @@ class ModuleController extends Controller
                 'screen' => $screen,
                 'roles' => $this->availableRoles(null, $managementSedeId),
                 'personal' => $this->availablePersonal(null, $managementSedeId),
-                'sedes' => $user instanceof Usuario && $user->isSystemAdmin()
-                    ? DB::table('sedes')->where('activa', true)->orderBy('nombre')->get(['sede_id', 'nombre'])
-                    : collect(),
+                'sedes' => $systemAdminSites,
                 'activeSedeId' => $managementSedeId,
                 'managementSedeId' => $managementSedeId,
                 'managementSedePublicId' => $managementSedePublicId,
                 'usersIndexUrl' => $usersIndexUrl,
                 'usersCreateUrl' => $usersCreateUrl,
                 'usersStoreUrl' => $usersStoreUrl,
+                'personLookupUrl' => $personLookupUrl,
+                'personLookupSiteUrls' => $personLookupSiteUrls,
             ]);
         }
 
@@ -178,9 +199,9 @@ class ModuleController extends Controller
         Request $request,
         AuditLogger $audit,
         RecordAccessService $recordAccess,
-        SedeManagementLinkService $siteLinks
-    ): RedirectResponse|JsonResponse
-    {
+        SedeManagementLinkService $siteLinks,
+        EmailContactService $emailContacts
+    ): RedirectResponse|JsonResponse {
         $this->authorizeAdministrator($audit, 'usuarios');
 
         $managementSedeId = $this->userManagementSiteId(
@@ -189,9 +210,11 @@ class ModuleController extends Controller
             Auth::user()?->isSystemAdmin() === true && $request->isMethod('post')
         );
 
+        $emailInput = $request->input('email');
         $request->merge([
             'rut' => Rut::limpiarRut((string) $request->input('rut', '')),
             'telefono' => ChileanMobilePhone::normalize($request->input('telefono')),
+            'email' => is_string($emailInput) ? mb_strtolower(trim($emailInput)) : $emailInput,
         ]);
         $data = $request->validate([
             'rut' => [
@@ -206,7 +229,8 @@ class ModuleController extends Controller
             'nombre' => ['nullable', 'string', 'max:50'],
             'apellidoPaterno' => ['nullable', 'string', 'max:50'],
             'apellidoMaterno' => ['nullable', 'string', 'max:50'],
-            'telefono' => ['nullable', 'string', 'regex:/^\+56 9 \d{8}$/'],
+            'telefono' => ['nullable', 'string', 'regex:/^\+56 9 \d{8}$/', new UniquePersonContact('telefono', (string) $request->input('rut'))],
+            'email' => ['nullable', 'email:rfc', 'max:254', new UniquePersonContact('email', (string) $request->input('rut'))],
             'password' => ['required', 'string', 'min:12'],
             'sede_id' => Auth::user()?->isSystemAdmin() === true
                 ? ['nullable', 'integer', 'exists:sedes,sede_id']
@@ -280,6 +304,8 @@ class ModuleController extends Controller
                 'apellidoPaterno' => $data['apellidoPaterno'],
                 'apellidoMaterno' => $data['apellidoMaterno'] ?? null,
                 'telefono' => $data['telefono'] ?? null,
+                'email' => $data['email'] ?? null,
+                'email_verified_at' => null,
                 'password_hash' => Hash::make($data['password']),
                 'activo' => true,
                 'sede_id' => $sedeId,
@@ -310,6 +336,9 @@ class ModuleController extends Controller
 
             return $data['rut'];
         });
+        if (! empty($data['email'])) {
+            $emailContacts->sendVerification('usuario', $userRut);
+        }
 
         if ($request->expectsJson()) {
             $publicId = (string) DB::table('usuarios')->where('rut', $userRut)->value('public_id');
@@ -334,6 +363,7 @@ class ModuleController extends Controller
                     'apellidoPaterno' => $data['apellidoPaterno'],
                     'apellidoMaterno' => $data['apellidoMaterno'] ?? null,
                     'telefono' => $data['telefono'] ?? null,
+                    'email' => $data['email'] ?? null,
                     'rol_id' => $data['rol_id'],
                     'personal_rut' => $data['personal_rut'] ?? null,
                     'activo' => true,
@@ -364,6 +394,8 @@ class ModuleController extends Controller
                 'usuarios.apellidoPaterno',
                 'usuarios.apellidoMaterno',
                 'usuarios.telefono',
+                'usuarios.email',
+                'usuarios.email_verified_at',
                 'usuarios.activo',
                 'usuario_rol.rol_id',
                 'personal_salud.rut as personal_rut',
@@ -404,18 +436,20 @@ class ModuleController extends Controller
         Request $request,
         string $userPublicId,
         AuditLogger $audit,
-        SedeManagementLinkService $siteLinks
-    ): RedirectResponse|JsonResponse
-    {
+        SedeManagementLinkService $siteLinks,
+        EmailContactService $emailContacts
+    ): RedirectResponse|JsonResponse {
         $managementSedeId = $this->userManagementSiteId($request, $siteLinks);
         $userRut = $this->userRutForPublicId($userPublicId, $managementSedeId);
         $this->authorizeAdministrator($audit, 'usuarios', $userRut);
         $user = $this->usersForManagementSite($managementSedeId)->where('rut', $userRut)->first();
         abort_unless($user, 404);
 
+        $emailInput = $request->input('email', $user->email);
         $request->merge([
             'rut' => Rut::limpiarRut((string) $request->input('rut', '')),
             'telefono' => ChileanMobilePhone::normalize($request->input('telefono')),
+            'email' => is_string($emailInput) ? mb_strtolower(trim($emailInput)) : $emailInput,
         ]);
         $rules = [
             'rut' => [
@@ -429,7 +463,8 @@ class ModuleController extends Controller
             'nombre' => ['required', 'string', 'max:50'],
             'apellidoPaterno' => ['required', 'string', 'max:50'],
             'apellidoMaterno' => ['required', 'string', 'max:50'],
-            'telefono' => ['nullable', 'string', 'regex:/^\+56 9 \d{8}$/'],
+            'telefono' => ['nullable', 'string', 'regex:/^\+56 9 \d{8}$/', new UniquePersonContact('telefono', $userRut)],
+            'email' => ['nullable', 'email:rfc', 'max:254', new UniquePersonContact('email', $userRut)],
             'password' => ['nullable', 'string', 'min:12'],
         ];
         if ($userRut !== Auth::id()) {
@@ -461,18 +496,27 @@ class ModuleController extends Controller
                 })),
         ];
         $data = $request->validate($rules);
+        $emailChanged = mb_strtolower((string) ($user->email ?? '')) !== mb_strtolower((string) ($data['email'] ?? ''));
         if (! Auth::user()?->isSystemAdmin() && isset($data['rol_id']) && (int) $data['rol_id'] !== (int) $currentRoleId) {
             $requestedRole = DB::table('roles')->where('rol_id', $data['rol_id'])->first();
             abort_unless($requestedRole && $this->canAssignRole($requestedRole, $managementSedeId), 403);
         }
 
-        DB::transaction(function () use ($data, $userRut, $user) {
+        DB::transaction(function () use ($data, $userRut, $user, $emailChanged) {
             $changes = [
                 'nombre' => $data['nombre'],
                 'apellidoPaterno' => $data['apellidoPaterno'],
                 'apellidoMaterno' => $data['apellidoMaterno'],
                 'telefono' => $data['telefono'] ?? null,
+                'email' => $data['email'] ?? null,
             ];
+            if ($emailChanged) {
+                $changes['email_verified_at'] = null;
+                DB::table('email_verification_tokens')
+                    ->where('subject_type', 'usuario')
+                    ->where('subject_rut', $userRut)
+                    ->delete();
+            }
             if (! empty($data['password'])) {
                 $changes['password_hash'] = Hash::make($data['password']);
             }
@@ -492,6 +536,9 @@ class ModuleController extends Controller
                 DB::table('usuario_rol')->insert(['usuario_rut' => $userRut, 'rol_id' => $data['rol_id']]);
             }
         });
+        if ($emailChanged && ! empty($data['email'])) {
+            $emailContacts->sendVerification('usuario', $userRut);
+        }
         $audit->record('ACTUALIZACION', 'usuarios', null, 'EXITOSO', [
             'rut' => $userRut,
             'rol_id' => $userRut === Auth::id() ? null : $data['rol_id'],
@@ -504,6 +551,7 @@ class ModuleController extends Controller
                 'apellidoPaterno' => $data['apellidoPaterno'],
                 'apellidoMaterno' => $data['apellidoMaterno'],
                 'telefono' => $data['telefono'] ?? null,
+                'email' => $data['email'] ?? null,
                 'rol_id' => $userRut === Auth::id() ? null : $data['rol_id'],
             ]]);
         }
@@ -517,8 +565,7 @@ class ModuleController extends Controller
         AuditLogger $audit,
         Request $request,
         SedeManagementLinkService $siteLinks
-    ): RedirectResponse|JsonResponse
-    {
+    ): RedirectResponse|JsonResponse {
         $managementSedeId = $this->userManagementSiteId($request, $siteLinks);
         $userRut = $this->userRutForPublicId($userPublicId, $managementSedeId);
         $this->authorizeAdministrator($audit, 'usuarios', $userRut);
@@ -647,8 +694,7 @@ class ModuleController extends Controller
         Request $request,
         SedeManagementLinkService $siteLinks,
         bool $allowPostedNumericId = false
-    ): ?int
-    {
+    ): ?int {
         $user = Auth::user();
         abort_unless($user instanceof Usuario, 403);
         $requestedSiteId = $siteLinks->resolveSiteId($request, $allowPostedNumericId);

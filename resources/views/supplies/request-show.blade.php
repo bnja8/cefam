@@ -16,6 +16,7 @@
                 <div><span class="muted">Sede solicitante</span><strong>{{ $supplyRequest->sede }}</strong></div>
                 <div><span class="muted">Servicio o unidad solicitante</span><strong>{{ $supplyRequest->unidad_solicitante ?: '—' }}</strong></div>
                 <div><span class="muted">Responsable</span><strong>{{ $supplyRequest->responsable }}</strong></div>
+                <div><span class="muted">Origen</span><strong>{{ $supplyRequest->origen_solicitud === 'AUTOMATICA' ? 'Automática · requiere autorización' : 'Manual' }}</strong></div>
                 <div><span class="muted">Fecha</span><strong>{{ \Illuminate\Support\Carbon::parse($supplyRequest->fecha_solicitud)->format('d/m/Y H:i') }}</strong></div>
                 <div><span class="muted">Fecha requerida</span><strong>{{ $supplyRequest->fecha_requerida ? \Illuminate\Support\Carbon::parse($supplyRequest->fecha_requerida)->format('d/m/Y') : '—' }}</strong></div>
                 <div><span class="muted">Prioridad</span><strong>{{ $supplyRequest->prioridad ?: 'NORMAL' }}</strong></div>
@@ -32,7 +33,7 @@
         <div class="card-header"><h2 class="card-title">Productos y cantidades (unidad base)</h2></div>
         <div class="table-responsive">
             <table class="data-table">
-                <thead><tr><th>PRODUCTO</th><th>SOLICITADO</th><th>APROBADO</th><th>STOCK ACTUAL</th><th>STOCK MÍNIMO</th><th>OBJETIVO</th><th>ACEPTADO</th><th>PENDIENTE</th><th>DESTINO</th><th>VIDA ÚTIL MÍNIMA</th></tr></thead>
+                <thead><tr><th>PRODUCTO</th><th>SOLICITADO</th><th>APROBADO</th><th>EXISTENCIAS ACTUALES</th><th>MÍNIMO DE EXISTENCIAS</th><th>OBJETIVO</th><th>ACEPTADO</th><th>PENDIENTE</th><th>DESTINO</th><th>VIDA ÚTIL MÍNIMA</th></tr></thead>
                 <tbody>
                     @forelse ($details as $detail)
                         <tr>

@@ -3,10 +3,12 @@
 namespace App\Services\Prescriptions;
 
 use App\Services\Sedes\SedeContext;
+use App\Models\Usuario;
 use App\Support\People\PersonName;
 use App\Support\People\Rut;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Auth;
 
 class PrescriptionQueryService
 {
@@ -45,7 +47,19 @@ class PrescriptionQueryService
 
     public function prescriptions(array $filters): mixed
     {
-        $prescriptions = DB::table('recetas')
+        $activeSiteId = $this->sedeContext->currentSedeId();
+        $user = Auth::user();
+        $activeSite = $activeSiteId !== null
+            && DB::table('sedes')->where('sede_id', $activeSiteId)->where('activa', true)->exists();
+        $prescriptionQuery = DB::table('recetas')
+            ->when(
+                $activeSite,
+                fn ($query) => $query->where('recetas.sede_id', $activeSiteId),
+                fn ($query) => $activeSiteId === null && $user instanceof Usuario && $user->isSystemAdmin()
+                    ? $query
+                    : $query->whereRaw('1 = 0')
+            );
+        $prescriptions = $prescriptionQuery
             ->join('pacientes', 'pacientes.rut', '=', 'recetas.paciente_rut')
             ->join('personal_salud', 'personal_salud.rut', '=', 'recetas.profesional_rut')
             ->leftJoin('tratamientos', 'tratamientos.tratamiento_id', '=', 'recetas.tratamiento_id')

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Models\Usuario;
+use App\Services\Authentication\AccountRecoveryService;
 use App\Services\Authentication\LoginAttemptCooldown;
 use App\Services\Audit\AuditLogger;
 use App\Services\Notifications\UserNotificationService;
@@ -31,7 +32,8 @@ class AuthController extends Controller
         Request $request,
         AuditLogger $audit,
         UserNotificationService $notifications,
-        LoginAttemptCooldown $loginCooldown
+        LoginAttemptCooldown $loginCooldown,
+        AccountRecoveryService $accountRecovery
     ): JsonResponse|RedirectResponse {
         $cooldownRemaining = $loginCooldown->remainingFor($request);
         if ($cooldownRemaining > 0) {
@@ -110,6 +112,7 @@ class AuthController extends Controller
 
         if ($result['locked']) {
             $this->notifyGerencia($canonicalRut, $notifications);
+            $accountRecovery->sendForLockedAccount($canonicalRut);
         }
 
         if ($result['user'] instanceof Usuario) {

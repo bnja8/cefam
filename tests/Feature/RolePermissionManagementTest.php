@@ -5,11 +5,14 @@ namespace Tests\Feature;
 use App\Models\Usuario;
 use App\Services\Patients\PatientFileService;
 use App\Services\Records\RecordAccessService;
+use App\Services\Reports\ReportQueryService;
 use App\Services\Search\GlobalSearchService;
+use Database\Seeders\DemoDataSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 class RolePermissionManagementTest extends TestCase
@@ -134,6 +137,94 @@ class RolePermissionManagementTest extends TestCase
         $this->actingAs($user)->get(route('patients.index'))->assertOk();
     }
 
+    public function test_patient_list_exposes_programs_and_authorized_people_only_with_their_permissions(): void
+    {
+        config(['app.administrator_initial_password' => 'Patient-list-access-test-2026']);
+        $this->seed();
+        $this->seed(DemoDataSeeder::class);
+        $siteId = (int) DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
+        $patient = DB::table('pacientes')
+            ->join('personas_autorizadas', 'personas_autorizadas.paciente_rut', '=', 'pacientes.rut')
+            ->join('paciente_programa', 'paciente_programa.paciente_rut', '=', 'pacientes.rut')
+            ->join('programas_salud', 'programas_salud.programa_id', '=', 'paciente_programa.programa_id')
+            ->where('programas_salud.nombre', 'DEMO-Programa Cardiovascular')
+            ->where('paciente_programa.activo', true)
+            ->where('programas_salud.activo', true)
+            ->whereDate('paciente_programa.fecha_inicio', '<=', now()->toDateString())
+            ->where(function ($query) {
+                $query->whereNull('paciente_programa.fecha_termino')
+                    ->orWhereDate('paciente_programa.fecha_termino', '>=', now()->toDateString());
+            })
+            ->first([
+                'pacientes.rut',
+                'personas_autorizadas.rut as authorized_rut',
+                'programas_salud.nombre as program_name',
+            ]);
+        $this->assertNotNull($patient);
+
+        $patientViewer = $this->createUserWithPermissions(
+            '180000001',
+            'Patient list viewer',
+            $siteId,
+            ['patients.view']
+        );
+        $response = $this->actingAs($patientViewer)
+            ->getJson(route('patients.index', ['buscar' => $patient->rut]))
+            ->assertOk()
+            ->assertJsonPath('options.activePrograms', [])
+            ->assertDontSee($patient->authorized_rut)
+            ->assertDontSee($patient->program_name);
+        $patientData = collect($response->json('data'))->firstWhere('rut', $patient->rut);
+        $this->assertNotNull($patientData);
+        $this->assertSame([], $patientData['programas']);
+        $this->assertSame([], $patientData['personas_autorizadas']);
+
+        $this->actingAs($patientViewer)
+            ->getJson(route('patients.index', ['programa_estado' => 'con_programa']))
+            ->assertUnprocessable();
+        $this->actingAs($patientViewer)
+            ->getJson(route('patients.index', ['programa_id' => DB::table('programas_salud')->value('programa_id')]))
+            ->assertUnprocessable();
+        $this->actingAs($patientViewer)
+            ->get(route('patients.index', ['buscar' => $patient->rut]))
+            ->assertOk()
+            ->assertDontSee('Personas autorizadas')
+            ->assertDontSee('Programa activo')
+            ->assertDontSee($patient->authorized_rut)
+            ->assertDontSee($patient->program_name);
+
+        $programViewer = $this->createUserWithPermissions(
+            '180000002',
+            'Patient program viewer',
+            $siteId,
+            ['patients.view', 'programs.view']
+        );
+        $programResponse = $this->actingAs($programViewer)
+            ->getJson(route('patients.index', ['buscar' => $patient->rut]))
+            ->assertOk()
+            ->assertSee($patient->program_name)
+            ->assertDontSee($patient->authorized_rut);
+        $programPatient = collect($programResponse->json('data'))->firstWhere('rut', $patient->rut);
+        $this->assertSame($patient->program_name, $programPatient['programas'][0]['nombre']);
+        $this->assertSame([], $programPatient['personas_autorizadas']);
+
+        $authorizedPeopleViewer = $this->createUserWithPermissions(
+            '180000003',
+            'Authorized people viewer',
+            $siteId,
+            ['patients.view', 'authorized-people.view']
+        );
+        $authorizedResponse = $this->actingAs($authorizedPeopleViewer)
+            ->getJson(route('patients.index', ['buscar' => $patient->rut]))
+            ->assertOk()
+            ->assertSee($patient->authorized_rut)
+            ->assertDontSee($patient->program_name)
+            ->assertJsonPath('options.activePrograms', []);
+        $authorizedPatient = collect($authorizedResponse->json('data'))->firstWhere('rut', $patient->rut);
+        $this->assertSame([], $authorizedPatient['programas']);
+        $this->assertSame($patient->authorized_rut, $authorizedPatient['personas_autorizadas'][0]['rut']);
+    }
+
     public function test_account_can_be_linked_to_and_unlinked_from_staff(): void
     {
         $admin = $this->createUserWithRole('12345674', 'admin_sistema');
@@ -154,7 +245,7 @@ class RolePermissionManagementTest extends TestCase
         }
         $sedeId = DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
         DB::table('personal_salud')->insert([
-            'rut' => '123456785',
+            'rut' => '158765438',
             'sede_id' => $sedeId,
             'nombre' => 'Camila',
             'apellidoPaterno' => 'Fuentes',
@@ -163,7 +254,7 @@ class RolePermissionManagementTest extends TestCase
             'activo' => true,
         ]);
 
-        $this->actingAs($admin)
+        $createResponse = $this->actingAs($admin)
             ->withSession(['active_sede_id' => DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id')])
             ->post('/usuarios', [
                 'rut' => '15.876.543-8',
@@ -173,25 +264,28 @@ class RolePermissionManagementTest extends TestCase
                 'rol_id' => $roleId,
                 'personal_rut' => '123456785',
                 'password' => 'temporary-password-2026',
-            ])->assertRedirect(route('users.index', ['sede_id' => $sedeId]));
+            ]);
+        $createResponse->assertSessionHasNoErrors();
+        $this->assertSignedUsersRedirect($createResponse, (int) $sedeId);
 
         $this->assertDatabaseHas('personal_salud', [
-            'rut' => '123456785',
+            'rut' => '158765438',
             'usuario_rut' => '158765438',
         ]);
 
         $userPublicId = (string) DB::table('usuarios')->where('rut', '158765438')->value('public_id');
-        $this->put($this->signedUserRoute('users.update', $userPublicId), [
+        $updateResponse = $this->put($this->signedUserRoute('users.update', $userPublicId), [
             'rut' => '158765438',
             'nombre' => 'Ana',
             'apellidoPaterno' => 'Pérez',
             'apellidoMaterno' => 'Rojas',
             'rol_id' => $roleId,
             'personal_rut' => '',
-        ])->assertRedirect(route('users.index', ['sede_id' => $sedeId]));
+        ]);
+        $this->assertSignedUsersRedirect($updateResponse, (int) $sedeId);
 
         $this->assertDatabaseHas('personal_salud', [
-            'rut' => '123456785',
+            'rut' => '158765438',
             'usuario_rut' => null,
         ]);
     }
@@ -235,7 +329,7 @@ class RolePermissionManagementTest extends TestCase
         $this->actingAs($user)
             ->get(route('programs.index'))
             ->assertOk()
-            ->assertSee('Consultar programas')
+            ->assertSee('Programas de Salud')
             ->assertDontSee('Inicio / Panel de Control')
             ->assertDontSee('Pacientes inscritos')
             ->assertDontSee('Afiliar paciente');
@@ -250,7 +344,8 @@ class RolePermissionManagementTest extends TestCase
             ->get(route('programs.affiliations.index'))
             ->assertOk()
             ->assertSee('afiliaciones-recientes');
-        $this->assertSame(1, substr_count($response->getContent(), '>Pacientes inscritos</span>'));
+        $this->assertSame(1, substr_count($response->getContent(), 'id="afiliaciones-recientes"'));
+        $response->assertDontSee('>Pacientes inscritos</span>', false);
     }
 
     public function test_dashboard_sections_and_receipts_follow_granted_permissions(): void
@@ -376,14 +471,95 @@ class RolePermissionManagementTest extends TestCase
 
         $this->actingAs($user)
             ->get(route('reports.deliveries'))
-            ->assertOk()
-            ->assertDontSee('Movimientos controlados')
-            ->assertDontSee('Medicamentos controlados');
+            ->assertForbidden();
+        $this->actingAs($user)->get(route('reports.movements'))->assertOk();
         $this->actingAs($user)->get(route('reports.controlled'))->assertForbidden();
         $this->actingAs($user)
             ->get(route('reports.export', ['tipo' => 'controlados']))
             ->assertForbidden();
-        $this->actingAs($user)->get(route('reports.export'))->assertDownload('reporte-inventario.csv');
+        $this->actingAs($user)
+            ->get(route('reports.export', ['tipo' => 'entregas']))
+            ->assertForbidden();
+        $this->actingAs($user)->get(route('reports.export'))->assertDownload('reporte-movimientos-inventario.xlsx');
+
+        $dispensationsPermissionId = DB::table('permissions')
+            ->where('slug', 'dispensations.view')
+            ->value('permission_id');
+        DB::table('permission_role')->insert([
+            'rol_id' => $roleId,
+            'permission_id' => $dispensationsPermissionId,
+        ]);
+        $this->actingAs($user)->get(route('reports.deliveries'))->assertOk();
+        $this->actingAs($user)
+            ->get(route('reports.export', ['tipo' => 'entregas']))
+            ->assertDownload('reporte-entregas-dispensaciones.xlsx');
+    }
+
+    public function test_global_report_permissions_do_not_expose_inventory_without_a_site_scope(): void
+    {
+        config(['app.administrator_initial_password' => 'Report-scope-test-secret-2026']);
+        $this->seed();
+        $this->seed(DemoDataSeeder::class);
+        $siteId = (int) DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
+        $this->assertTrue(DB::table('inventario')
+            ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id')
+            ->where('ubicaciones.sede_id', $siteId)
+            ->where('inventario.cantidad', '>', 0)
+            ->exists());
+
+        $roleId = DB::table('roles')->insertGetId([
+            'nombre' => 'Reportes globales sin sede',
+            'descripcion' => 'Reportes sin alcance institucional asignado',
+            'slug' => 'reportes-globales-sin-sede',
+            'permissions_initialized' => true,
+        ]);
+        $permissionIds = DB::table('permissions')
+            ->whereIn('slug', ['reports.view', 'reports.export'])
+            ->pluck('permission_id');
+        DB::table('permission_role')->insert(
+            $permissionIds->map(static fn (int $permissionId): array => [
+                'rol_id' => $roleId,
+                'permission_id' => $permissionId,
+            ])->all()
+        );
+        $user = $this->createUserWithRole('158765439', 'Reportes globales sin sede', $roleId);
+
+        $response = $this->actingAs($user)->getJson(route('reports.stock'))->assertOk();
+        $categoryRows = $response->json('data.stockByCategory.data');
+        $this->assertIsArray($categoryRows);
+        $this->assertNotEmpty($categoryRows);
+        $this->assertSame(0, array_sum(array_map(
+            static fn (array $row): int => (int) $row['total'],
+            $categoryRows
+        )));
+
+        $queries = app(ReportQueryService::class);
+        $this->assertFalse($queries->deliveries([])->exists());
+        $this->assertFalse($queries->inventory()->exists());
+        $this->assertFalse($queries->expiring()->exists());
+        $this->assertFalse($queries->movements([])->exists());
+        $this->assertFalse($queries->controlledMovements([])->exists());
+        $this->assertFalse($queries->kardex([])->exists());
+        $this->assertFalse($queries->archivedInventory([])->exists());
+        $this->actingAs($user)
+            ->get(route('reports.export', ['tipo' => 'existencias']))
+            ->assertDownload('reporte-existencias-por-lote.xlsx');
+        foreach ([
+            'movimientos' => 'reporte-movimientos-inventario.xlsx',
+            'vencimientos' => 'reporte-lotes-vencidos-y-proximos.xlsx',
+            'kardex' => 'reporte-kardex-movimientos.xlsx',
+        ] as $type => $filename) {
+            $this->actingAs($user)
+                ->get(route('reports.export', ['tipo' => $type]))
+                ->assertDownload($filename);
+        }
+        $this->actingAs($user)->get(route('reports.export', ['tipo' => 'entregas']))->assertForbidden();
+        $this->actingAs($user)->get(route('reports.export', ['tipo' => 'controlados']))->assertForbidden();
+
+        DB::table('usuarios')->where('rut', $user->rut)->update(['sede_id' => $siteId]);
+        $siteUser = Usuario::query()->findOrFail($user->rut);
+        $this->actingAs($siteUser);
+        $this->assertTrue($queries->inventory()->exists());
     }
 
     public function test_global_search_returns_only_results_the_user_can_open(): void
@@ -502,6 +678,41 @@ class RolePermissionManagementTest extends TestCase
         DB::table('usuario_rol')->insert(['usuario_rut' => $rut, 'rol_id' => $roleId]);
 
         return Usuario::query()->findOrFail($rut);
+    }
+
+    private function createUserWithPermissions(string $rut, string $roleName, int $siteId, array $permissions): Usuario
+    {
+        $roleId = DB::table('roles')->insertGetId([
+            'public_id' => (string) Str::uuid(),
+            'nombre' => $roleName,
+            'descripcion' => $roleName,
+            'slug' => Str::slug($roleName),
+            'permissions_initialized' => true,
+        ]);
+        foreach ($permissions as $permission) {
+            DB::table('permission_role')->insert([
+                'rol_id' => $roleId,
+                'permission_id' => DB::table('permissions')->where('slug', $permission)->value('permission_id'),
+            ]);
+        }
+        $user = $this->createUserWithRole($rut, $roleName, $roleId);
+        DB::table('usuarios')->where('rut', $rut)->update(['sede_id' => $siteId]);
+
+        return Usuario::query()->findOrFail($user->rut);
+    }
+
+    private function assertSignedUsersRedirect(TestResponse $response, int $siteId): void
+    {
+        $location = (string) $response->headers->get('Location');
+        parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
+
+        $this->assertSame('/usuarios', parse_url($location, PHP_URL_PATH));
+        $this->assertSame(
+            (string) DB::table('sedes')->where('sede_id', $siteId)->value('public_id'),
+            $query['sede'] ?? null
+        );
+        $this->assertArrayHasKey('signature', $query);
+        $this->get($location)->assertOk();
     }
 
     private function signedRoleRoute(string $routeName, int $roleId): string

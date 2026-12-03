@@ -2,11 +2,13 @@
 
 namespace App\Services\Notifications;
 
+use App\Mail\SystemMessage;
 use App\Support\Formatting\NumberFormat;
 use App\Support\People\PersonName;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 use RuntimeException;
 
@@ -76,6 +78,7 @@ class UserNotificationService
 
         $actionUrl = $this->alertUrl($alertId);
         $this->create($newResponsibleRut, $isExpiry ? 'VENCIMIENTO_ASIGNADO' : 'ALERTA_ASIGNADA', $title, $message, 'Revisar alerta', $actionUrl);
+        $this->sendVerifiedEmail($newResponsibleRut, $title, $message, 'Revisar alerta', url($actionUrl));
 
         if ($previousResponsibleRut) {
             $newResponsible = DB::table('usuarios')
@@ -90,6 +93,67 @@ class UserNotificationService
                 "La alerta de {$product} en {$location} fue reasignada a {$newResponsibleName}; ya no está bajo tu responsabilidad.",
                 'Ver alerta',
                 $actionUrl
+            );
+            $this->sendVerifiedEmail(
+                $previousResponsibleRut,
+                'Responsabilidad reasignada',
+                "La alerta de {$product} en {$location} fue reasignada a {$newResponsibleName}; ya no está bajo tu responsabilidad.",
+                'Ver alerta',
+                url($actionUrl)
+            );
+        }
+    }
+
+    public function stockAlertCreated(int $alertId): void
+    {
+        $alert = DB::table('alertas')
+            ->join('productos', 'productos.producto_id', '=', 'alertas.producto_id')
+            ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'alertas.ubicacion_id')
+            ->where('alertas.alerta_id', $alertId)
+            ->first([
+                'alertas.sede_id',
+                'alertas.tipo_alerta',
+                'alertas.mensaje',
+                'productos.nombre as producto',
+                'ubicaciones.nombre as ubicacion',
+            ]);
+        if (! $alert) {
+            throw new RuntimeException("Stock alert {$alertId} could not be loaded for notification.");
+        }
+
+        $recipients = DB::table('usuarios')
+            ->join('usuario_rol', 'usuario_rol.usuario_rut', '=', 'usuarios.rut')
+            ->join('roles', 'roles.rol_id', '=', 'usuario_rol.rol_id')
+            ->join('permission_role', 'permission_role.rol_id', '=', 'roles.rol_id')
+            ->join('permissions', 'permissions.permission_id', '=', 'permission_role.permission_id')
+            ->where('usuarios.activo', true)
+            ->where('usuarios.sede_id', $alert->sede_id)
+            ->where('roles.activo', true)
+            ->where(function ($query) use ($alert): void {
+                $query->whereNull('roles.sede_id')->orWhere('roles.sede_id', $alert->sede_id);
+            })
+            ->where('permissions.slug', 'supplies.request')
+            ->distinct()
+            ->get(['usuarios.rut', 'usuarios.email', 'usuarios.email_verified_at']);
+
+        $title = match ($alert->tipo_alerta) {
+            'SIN_EXISTENCIAS' => 'Producto sin existencias',
+            'STOCK_CRITICO' => 'Stock crítico detectado',
+            default => 'Stock bajo detectado',
+        };
+        $message = "Se detectó {$alert->tipo_alerta} para {$alert->producto} en {$alert->ubicacion}. {$alert->mensaje}";
+        $actionUrl = Route::has('supplies.requests.create')
+            ? route('supplies.requests.create', [], false)
+            : '/supplies';
+
+        foreach ($recipients as $recipient) {
+            $this->create((string) $recipient->rut, 'STOCK_BAJO', $title, $message, 'Solicitar reposición', $actionUrl);
+            $this->sendVerifiedEmail(
+                (string) $recipient->rut,
+                $title,
+                $message,
+                'Solicitar reposición',
+                url($actionUrl)
             );
         }
     }
@@ -136,6 +200,13 @@ class UserNotificationService
             return;
         }
 
+        $siteId = DB::table('solicitudes_reposicion')
+            ->where('solicitud_id', $requestId)
+            ->value('sede_id');
+        if ($siteId === null) {
+            throw new \LogicException('No se encontró la sede de la solicitud de reposición.');
+        }
+
         $requestedLines = DB::table('solicitud_reposicion_detalle')
             ->join('productos', 'productos.producto_id', '=', 'solicitud_reposicion_detalle.producto_id')
             ->where('solicitud_reposicion_detalle.solicitud_id', $requestId)
@@ -147,6 +218,7 @@ class UserNotificationService
 
         $responsibilities = DB::table('alertas')
             ->leftJoin('lotes', 'lotes.lote_id', '=', 'alertas.lote_id')
+            ->where('alertas.sede_id', $siteId)
             ->whereNull('alertas.resuelta_at')
             ->whereNotNull('alertas.responsable_rut')
             ->where(function ($query) use ($productIds) {
@@ -183,6 +255,30 @@ class UserNotificationService
                 'Ver solicitud y recepción',
                 $actionUrl
             );
+            $this->sendVerifiedEmail(
+                (string) $userRut,
+                'Reposición pendiente',
+                "La solicitud {$requestCode} está pendiente de gestión. Productos: {$lines}. Debes dar seguimiento y registrar la recepción de la remesa cuando esté disponible.",
+                'Ver solicitud y recepción',
+                url($actionUrl)
+            );
+        }
+    }
+
+    private function sendVerifiedEmail(
+        string $userRut,
+        string $subject,
+        string $message,
+        string $actionLabel,
+        string $actionUrl
+    ): void {
+        $email = DB::table('usuarios')
+            ->where('rut', $userRut)
+            ->whereNotNull('email')
+            ->whereNotNull('email_verified_at')
+            ->value('email');
+        if (is_string($email) && $email !== '') {
+            Mail::to($email)->queue(new SystemMessage($subject, $message, $actionLabel, $actionUrl));
         }
     }
 

@@ -148,11 +148,15 @@
                 <p>Registro de responsables, cambios, seguimientos y fecha de cada acción.</p>
             </div>
             <a class="btn btn-primary" href="{{ route('alerts.history.export', $historyFilters) }}">
-                <i class="fa-solid fa-file-csv" aria-hidden="true"></i> Imprimir CSV
+                <i class="fa-solid fa-file-excel" aria-hidden="true"></i> Descargar Excel
             </a>
         </div>
         <div class="card-body">
-        <form action="{{ route('alerts.history') }}" method="get" class="form-grid alert-search-form alert-history-filters" data-live-search>
+        <form action="{{ route('alerts.history') }}" method="get" class="form-grid report-filter-form alert-search-form alert-history-filters" data-live-search>
+            <div class="form-group">
+                <label for="buscar-historial-alertas">Buscar en el historial</label>
+                <input class="form-control" id="buscar-historial-alertas" name="buscar_historial" value="{{ $historyFilters['buscar_historial'] ?? '' }}" placeholder="Producto, lote, n.º de alerta, usuario o detalle">
+            </div>
             <div class="form-group">
                 <label for="fecha-historial-alertas">Fecha</label>
                 <input class="form-control" id="fecha-historial-alertas" name="fecha" type="date" value="{{ $historyFilters['fecha'] ?? '' }}">
@@ -183,10 +187,6 @@
                         <option value="{{ $actor->rut }}" @selected(($historyFilters['realizada_por'] ?? '') === $actor->rut)>{{ $actor->nombre ?: $actor->rut }}</option>
                     @endforeach
                 </select>
-            </div>
-            <div class="form-group">
-                <label for="buscar-historial-alertas">Buscar en el historial</label>
-                <input class="form-control" id="buscar-historial-alertas" name="buscar_historial" value="{{ $historyFilters['buscar_historial'] ?? '' }}" placeholder="Producto, lote, n.º de alerta, usuario o detalle">
             </div>
             <div class="form-group">
                 <label for="tipo-alerta-historial">Tipo de alerta</label>

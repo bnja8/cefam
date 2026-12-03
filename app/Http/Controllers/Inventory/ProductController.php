@@ -8,12 +8,17 @@ use App\Models\Usuario;
 use App\Services\Audit\AuditLogger;
 use App\Services\Inventory\Catalog\ProductCatalogService;
 use App\Services\Records\RecordAccessService;
-use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
+use RuntimeException;
+use Throwable;
 
 class ProductController extends Controller
 {
@@ -96,7 +101,14 @@ class ProductController extends Controller
     // Registra un producto con sus relaciones de catálogo.
     public function store(SaveProductRequest $request, ProductCatalogService $catalog, RecordAccessService $recordAccess): RedirectResponse|JsonResponse
     {
-        $productId = $catalog->create($request->validated(), $request->boolean('es_controlado'));
+        $data = $request->validated();
+        $imagePath = $this->storeProductImage($data);
+        try {
+            $productId = $catalog->create($data, $request->boolean('es_controlado'));
+        } catch (Throwable $exception) {
+            $this->deleteProductImage($imagePath);
+            throw $exception;
+        }
         $publicId = (string) DB::table('productos')->where('producto_id', $productId)->value('public_id');
 
         if ($request->expectsJson()) {
@@ -145,12 +157,24 @@ class ProductController extends Controller
         ProductCatalogService $catalog
     ): RedirectResponse|JsonResponse {
         $productId = $this->productId($productPublicId);
-        $catalog->update(
-            $productId,
-            $request->validated(),
-            $request->boolean('es_controlado'),
-            $request->boolean('activo')
-        );
+        $data = $request->validated();
+        $oldImagePath = DB::table('productos')->where('producto_id', $productId)->value('imagen_producto');
+        $imagePath = $this->storeProductImage($data);
+        try {
+            $catalog->update(
+                $productId,
+                $data,
+                $request->boolean('es_controlado'),
+                $request->boolean('activo')
+            );
+        } catch (Throwable $exception) {
+            $this->deleteProductImage($imagePath);
+            throw $exception;
+        }
+
+        if ($imagePath !== null && is_string($oldImagePath) && $oldImagePath !== $imagePath) {
+            $this->deleteProductImage($oldImagePath);
+        }
 
         if ($request->expectsJson()) {
             return response()->json(['message' => 'Datos del producto actualizados.', 'producto_id' => $productId]);
@@ -166,5 +190,35 @@ class ProductController extends Controller
         abort_unless($id, 404);
 
         return (int) $id;
+    }
+
+    private function storeProductImage(array &$data): ?string
+    {
+        $image = $data['imagen'] ?? null;
+        unset($data['imagen']);
+        if (! $image instanceof UploadedFile) {
+            return null;
+        }
+
+        $path = $image->store('productos', 'public');
+        if (! is_string($path) || $path === '') {
+            throw new RuntimeException('No se pudo guardar la imagen del producto.');
+        }
+
+        $data['imagen_producto'] = $path;
+
+        return $path;
+    }
+
+    private function deleteProductImage(?string $path): void
+    {
+        if ($path === null) {
+            return;
+        }
+
+        $disk = Storage::disk('public');
+        if ($disk->exists($path) && ! $disk->delete($path)) {
+            Log::warning('No se pudo eliminar una imagen de producto.', ['path' => $path]);
+        }
     }
 }

@@ -78,8 +78,8 @@ class SupplyIndexAction
         if ($screen === 'requests') {
             $requestFilters = $request->validate([
                 'buscar_solicitud' => ['nullable', 'string', 'max:100'],
-                'desde_solicitud' => ['nullable', 'bail', new FourDigitDate()],
-                'hasta_solicitud' => ['nullable', 'bail', new FourDigitDate(), 'after_or_equal:desde_solicitud'],
+                'desde_solicitud' => ['nullable', 'bail', new FourDigitDate],
+                'hasta_solicitud' => ['nullable', 'bail', new FourDigitDate, 'after_or_equal:desde_solicitud'],
                 'estado_solicitud_lista' => ['nullable', Rule::in(['BORRADOR', 'SOLICITADA', 'AUTORIZADA', 'RECHAZADA', 'PARCIALMENTE_ATENDIDA', 'ATENDIDA', 'CANCELADA'])],
                 'tipo' => ['nullable', Rule::in(['MEDICAMENTO', 'INSUMO_CLINICO', 'DISPOSITIVO_MEDICO'])],
                 'categoria_id' => ['nullable', 'integer', 'min:1'],
@@ -133,6 +133,7 @@ class SupplyIndexAction
                     'solicitudes_reposicion.public_id',
                     'solicitudes_reposicion.fecha_solicitud',
                     'solicitudes_reposicion.estado',
+                    'solicitudes_reposicion.origen_solicitud',
                     'solicitudes_reposicion.usuario_rut',
                     'solicitudes_reposicion.prioridad',
                     'solicitudes_reposicion.unidad_solicitante',
@@ -207,8 +208,8 @@ class SupplyIndexAction
 
         $shipmentFilters = $request->validate([
             'buscar_remesa' => ['nullable', 'string', 'max:100'],
-            'desde_remesa' => ['nullable', 'bail', new FourDigitDate()],
-            'hasta_remesa' => ['nullable', 'bail', new FourDigitDate(), 'after_or_equal:desde_remesa'],
+            'desde_remesa' => ['nullable', 'bail', new FourDigitDate],
+            'hasta_remesa' => ['nullable', 'bail', new FourDigitDate, 'after_or_equal:desde_remesa'],
             'estado_solicitud' => ['nullable', Rule::in(['BORRADOR', 'EN_REVISION', 'PARCIALMENTE_ACEPTADA', 'ACEPTADA_CON_OBSERVACIONES', 'EN_CUARENTENA', 'RECHAZADA', 'FINALIZADA', 'sin_solicitud'])],
         ]);
         $shipments = app(SedeContext::class)->scope(DB::table('remesas'), 'remesas.sede_id')

@@ -1,3 +1,53 @@
+@php
+    $navigationItems = collect($moduleNavigation['principal_items'] ?? [])->concat(
+        collect($moduleNavigation['groups'] ?? [])->flatMap(static function (array $group) {
+            return collect($group['items'] ?? [])->concat(
+                collect($group['subsections'] ?? [])->flatMap(
+                    static fn (array $subsection) => $subsection['items'] ?? []
+                )
+            );
+        })
+    );
+    $currentRouteName = request()->route()?->getName();
+    $currentRouteParts = is_string($currentRouteName) ? explode('.', $currentRouteName) : [];
+    $parentRoutes = [
+        'professionals.create' => 'professionals.index',
+        'users.create' => 'users.index',
+        'supplies.requests.create' => 'supplies.requests.index',
+        'supplies.receive.form' => 'supplies.index',
+        'recipes.create' => 'recipes.index',
+        'categories.create' => 'categories.index',
+        'inventory.transfer.form' => 'inventory.transfers.index',
+    ];
+    $exactRoute = $navigationItems->firstWhere('route', $parentRoutes[$currentRouteName] ?? $currentRouteName);
+    $currentAction = $currentRouteParts === [] ? null : end($currentRouteParts);
+    $preferredAction = match ($currentAction) {
+        'store' => 'create',
+        'edit', 'update', 'toggle', 'show', 'print' => 'index',
+        default => $currentAction,
+    };
+    $activeNavigationRoute = $exactRoute['route'] ?? (is_string($currentRouteName)
+        ? $navigationItems
+            ->map(static function (array $item) use ($currentRouteParts, $preferredAction): array {
+                $itemRouteParts = explode('.', $item['route']);
+                $sharedPrefix = 0;
+                foreach ($itemRouteParts as $index => $part) {
+                    if (($currentRouteParts[$index] ?? null) !== $part) {
+                        break;
+                    }
+                    $sharedPrefix++;
+                }
+
+                return [
+                    'route' => $item['route'],
+                    'score' => ($sharedPrefix * 100) + (end($itemRouteParts) === $preferredAction ? 1 : 0),
+                ];
+            })
+            ->filter(static fn (array $item): bool => $item['score'] > 0)
+            ->sortByDesc('score')
+            ->value('route')
+        : null);
+@endphp
 <aside class="sidebar" id="sidebar">
     @php($canViewDashboard = auth()->user()?->hasPermission('dashboard.view'))
     <div class="sidebar-header">
@@ -27,14 +77,15 @@
     </div>
     <nav class="sidebar-nav-container" id="sidebar-nav" aria-label="Navegación principal">
         @if ($canViewDashboard || !empty($moduleNavigation['principal_items']))
-            <div class="nav-group {{ request()->routeIs('dashboard', 'alerts.*') ? 'nav-group-active' : '' }}" role="group" aria-labelledby="nav-group-main-title">
+            <div class="nav-group {{ request()->routeIs('dashboard', 'alerts.map') ? 'nav-group-active' : '' }}" role="group" aria-labelledby="nav-group-main-title">
                 <span class="nav-section-title" id="nav-group-main-title"><span>{{ $isGerencia ? 'Administración institucional' : ($isSiteAdministrator ? 'Administración de sede' : 'Principal') }}</span></span>
                 @if ($canViewDashboard)
                     <a class="nav-item {{ request()->routeIs('dashboard') ? 'active' : '' }}" href="{{ route('dashboard') }}" aria-current="{{ request()->routeIs('dashboard') ? 'page' : 'false' }}" data-search-text="inicio panel de control"><i class="fa-solid fa-chart-pie" aria-hidden="true"></i><span>{{ $isGerencia ? 'Panel de Gerencia' : ($isSiteAdministrator ? 'Panel de sede' : 'Inicio / Panel de Control') }}</span></a>
                 @endif
                 @foreach ($moduleNavigation['principal_items'] ?? [] as $item)
-                    @php($itemIsActive = request()->routeIs($item['route']))
-                    <a class="nav-item {{ $itemIsActive ? 'active' : '' }}" href="{{ $item['url'] }}" aria-current="{{ $itemIsActive ? 'page' : 'false' }}" data-search-text="Principal Alertas operativas {{ $item['title'] }} {{ $item['description'] }}">
+                    @php($itemIsCurrentPage = request()->routeIs($item['route']))
+                    @php($itemIsActive = $item['route'] === $activeNavigationRoute)
+                    <a class="nav-item {{ $itemIsActive ? 'active' : '' }}" href="{{ $item['url'] }}" aria-current="{{ $itemIsCurrentPage ? 'page' : ($itemIsActive ? 'location' : 'false') }}" data-search-text="Principal Alertas operativas {{ $item['title'] }} {{ $item['description'] }}">
                         <i class="fa-solid {{ $item['icon'] }}" aria-hidden="true"></i><span>{{ $item['title'] }}</span>
                     </a>
                 @endforeach
@@ -45,19 +96,26 @@
             <div class="nav-group {{ $moduleIsActive ? 'nav-group-active' : '' }}" role="group" aria-labelledby="nav-group-{{ $module['key'] }}-title">
                 <span class="nav-section-title" id="nav-group-{{ $module['key'] }}-title"><span>{{ $module['title'] }}</span></span>
                 @foreach ($module['items'] as $item)
-                    @php($itemIsActive = request()->routeIs($item['route']))
-                    <a class="nav-item {{ $itemIsActive ? 'active' : '' }}" href="{{ $item['url'] }}" aria-current="{{ $itemIsActive ? 'page' : 'false' }}" data-search-text="{{ $module['title'] }} {{ $item['title'] }} {{ $item['description'] }}">
+                    @php($itemIsCurrentPage = request()->routeIs($item['route']))
+                    @php($itemIsActive = $item['route'] === $activeNavigationRoute)
+                    <a class="nav-item {{ $itemIsActive ? 'active' : '' }}" href="{{ $item['url'] }}" aria-current="{{ $itemIsCurrentPage ? 'page' : ($itemIsActive ? 'location' : 'false') }}" data-search-text="{{ $module['title'] }} {{ $item['title'] }} {{ $item['description'] }}">
                         <i class="fa-solid {{ $item['icon'] }}" aria-hidden="true"></i><span>{{ $item['title'] }}</span>
                     </a>
                 @endforeach
                 @foreach ($module['subsections'] as $subsection)
-                    <span class="nav-section-title" id="nav-subgroup-{{ $module['key'] }}-{{ $subsection['key'] }}-title"><span>{{ $subsection['title'] }}</span></span>
-                    @foreach ($subsection['items'] as $item)
-                        @php($itemIsActive = request()->routeIs($item['route']))
-                        <a class="nav-item {{ $itemIsActive ? 'active' : '' }}" href="{{ $item['url'] }}" aria-current="{{ $itemIsActive ? 'page' : 'false' }}" data-search-text="{{ $module['title'] }} {{ $subsection['title'] }} {{ $item['title'] }} {{ $item['description'] }}">
-                            <i class="fa-solid {{ $item['icon'] }}" aria-hidden="true"></i><span>{{ $item['title'] }}</span>
-                        </a>
-                    @endforeach
+                    @if ($subsection['items'] !== [])
+                        <div class="nav-subsection" role="group" aria-labelledby="nav-subgroup-{{ $module['key'] }}-{{ $subsection['key'] }}-title">
+                            <span class="nav-section-title" id="nav-subgroup-{{ $module['key'] }}-{{ $subsection['key'] }}-title"><span>{{ $subsection['title'] }}</span></span>
+                            @foreach ($subsection['items'] as $item)
+                                @php($itemIsCurrentPage = request()->routeIs($item['route']))
+                                @php($itemIsActive = $item['route'] === $activeNavigationRoute)
+                                @php($itemIconIsDanger = $item['route'] === 'carts.paro.create')
+                                <a class="nav-item {{ $itemIsActive ? 'active' : '' }}" href="{{ $item['url'] }}" aria-current="{{ $itemIsCurrentPage ? 'page' : ($itemIsActive ? 'location' : 'false') }}" data-search-text="{{ $module['title'] }} {{ $subsection['title'] }} {{ $item['title'] }} {{ $item['description'] }}">
+                                    <i class="fa-solid {{ $item['icon'] }}{{ $itemIconIsDanger ? ' nav-icon-danger' : '' }}" aria-hidden="true"></i><span>{{ $item['title'] }}</span>
+                                </a>
+                            @endforeach
+                        </div>
+                    @endif
                 @endforeach
             </div>
         @endforeach

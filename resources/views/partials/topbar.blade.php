@@ -6,7 +6,24 @@
     </div>
     <div class="topbar-right">
         @if ($isSiteAuditor)
-            <span class="topbar-site-label"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> Auditoría de sede: {{ $currentSedeName }}</span>
+            <span class="topbar-site-label"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> Auditoría: {{ $currentSedeName }}</span>
+            <form action="{{ route('sedes.audit.role') }}" method="post" class="topbar-site-selector">
+                @csrf
+                <label class="sr-only" for="auditor-active-role">Perfil operativo</label>
+                <select
+                    class="form-control"
+                    id="auditor-active-role"
+                    name="rol_id"
+                    onchange="this.form.submit()"
+                    aria-label="Perfil operativo en la sede auditada"
+                >
+                    @foreach ($auditorRoleOptions as $role)
+                        <option value="{{ $role->rol_id }}" @selected((int) $activeAuditorRole?->rol_id === (int) $role->rol_id)>
+                            {{ $role->nombre }}
+                        </option>
+                    @endforeach
+                </select>
+            </form>
             <form action="{{ route('sedes.audit.exit') }}" method="post">
                 @csrf
                 <button class="btn btn-outline btn-small" type="submit">Salir de Auditoría</button>
@@ -96,7 +113,7 @@
         <div class="user-profile">
             <div class="user-info">
                 <span class="user-name">{{ $userName }}</span>
-                <span class="user-role">{{ $isSiteAuditor ? 'Auditor de sede' : ($userRoles->first() ?? 'Personal CESFAM') }}</span>
+                <span class="user-role">{{ $isSiteAuditor ? ($activeAuditorRole?->nombre ?? 'Administrador de sede') : ($userRoles->first() ?? 'Personal CESFAM') }}</span>
             </div>
             <a class="user-avatar user-avatar-link" href="{{ route('profile.show') }}" aria-label="Ver perfil de {{ $userName }}" title="Ver mi perfil">{{ $userAvatar }}</a>
         </div>

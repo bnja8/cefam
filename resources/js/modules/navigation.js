@@ -42,12 +42,16 @@ export const initializeSidebar = ()  => {
             let visibleModules = 0;
             moduleGroups.forEach((group) => {
                 const links = [...group.querySelectorAll('.nav-item')];
+                const subsections = [...group.querySelectorAll('.nav-subsection')];
                 let visibleInGroup = 0;
                 links.forEach((link) => {
                     const searchableText = link.dataset.searchText || link.textContent;
                     const matches = !query || normalizeSearchText(searchableText).includes(query);
                     link.hidden = !matches;
                     if (matches) visibleInGroup += 1;
+                });
+                subsections.forEach((subsection) => {
+                    subsection.hidden = !subsection.querySelector('.nav-item:not([hidden])');
                 });
                 group.hidden = visibleInGroup === 0;
                 visibleModules += visibleInGroup;

@@ -38,14 +38,29 @@ class MedicalProfessionalService
         return $query->first(['rut', 'tipo_profesional']);
     }
 
-    public function forAttendingUser(Usuario $user, int $sedeId, bool $lockForUpdate = false): ?object
+    private function managesConsultationsAtSite(Usuario $user, int $sedeId): bool
     {
         // Gerencia may use the site's administrative consultation workflow only while its audit session targets that same site.
-        $isManagingSiteOperationally = $user->isSiteAdmin()
+        return $user->isSiteAdmin()
             || $user->isSystemAdmin()
             || ($user->isGerencia() && $this->sedeContext->currentSedeId($user) === $sedeId);
+    }
 
-        if ($isManagingSiteOperationally) {
+    public function canViewQueue(Usuario $user): bool
+    {
+        if (! $user->hasRoutePermissions('patients.consultations.queue')) {
+            return false;
+        }
+
+        $sedeId = $this->sedeContext->currentSedeId($user);
+
+        return $sedeId !== null
+            && ($this->managesConsultationsAtSite($user, $sedeId) || $this->findForSite($user, $sedeId) !== null);
+    }
+
+    public function forAttendingUser(Usuario $user, int $sedeId, bool $lockForUpdate = false): ?object
+    {
+        if ($this->managesConsultationsAtSite($user, $sedeId)) {
             return $this->findForSite($user, $sedeId, $lockForUpdate);
         }
 

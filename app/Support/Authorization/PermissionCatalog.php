@@ -12,24 +12,38 @@ class PermissionCatalog
         return config('permissions.modules', []);
     }
 
-    public static function siteRoleGroups(): array
+    public static function siteRoleGroups(bool $includeInstitutionalClinicalAccess = false): array
     {
-        return collect(self::groups())
+        $groups = collect(self::groups())
             ->reject(static fn (array $module, string $key): bool => in_array($key, [
                 'sites',
                 'institutional_inventory',
                 'audit',
             ], true))
             ->all();
+
+        if (! $includeInstitutionalClinicalAccess) {
+            $groups['patients']['actions'] = array_values(array_filter(
+                $groups['patients']['actions'],
+                static fn (array $action): bool => $action['slug'] !== 'patients.clinical.inter_site.view'
+            ));
+        }
+
+        return $groups;
     }
 
-    public static function siteRolePermissionSlugs(): array
+    public static function siteRolePermissionSlugs(bool $includeInstitutionalClinicalAccess = false): array
     {
-        $allowedModules = array_keys(self::siteRoleGroups());
+        $allowedModules = array_keys(self::siteRoleGroups($includeInstitutionalClinicalAccess));
 
         return self::definitions()
             ->whereIn('module', $allowedModules)
             ->where('locked', false)
+            ->when(
+                ! $includeInstitutionalClinicalAccess,
+                static fn (Collection $permissions): Collection => $permissions
+                    ->reject(static fn (array $permission): bool => $permission['slug'] === 'patients.clinical.inter_site.view')
+            )
             ->pluck('slug')
             ->all();
     }
@@ -77,14 +91,18 @@ class PermissionCatalog
         }
 
         return self::definitions()
-            ->reject(static fn (array $permission): bool => $permission['module'] === 'controlled_ledger')
+            ->reject(static fn (array $permission): bool => $permission['module'] === 'controlled_ledger'
+                || $permission['slug'] === 'patients.clinical.inter_site.view')
             ->pluck('slug')
             ->all();
     }
 
     public static function allSystemPermissions(): array
     {
-        return self::definitions()->pluck('slug')->all();
+        return self::definitions()
+            ->reject(static fn (array $permission): bool => $permission['slug'] === 'patients.clinical.inter_site.view')
+            ->pluck('slug')
+            ->all();
     }
 
     public static function permissionsForRoute(?string $routeName): array

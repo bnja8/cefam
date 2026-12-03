@@ -3,7 +3,9 @@
     <x-page-header title="Cola de atención médica" description="Solo muestra episodios con evaluación inicial completada y habilitados para consulta médica.">
         <x-slot:actions>
             <a class="btn btn-outline" href="{{ route('patients.followups.index') }}">Seguimientos y controles</a>
-            <a class="btn btn-outline" href="{{ route('patients.queue.index') }}">Cola de evaluación inicial</a>
+            @if (auth()->user()->hasRoutePermissions('patients.queue.index'))
+                <a class="btn btn-outline" href="{{ route('patients.queue.index') }}">Cola de evaluación inicial</a>
+            @endif
         </x-slot:actions>
     </x-page-header>
 

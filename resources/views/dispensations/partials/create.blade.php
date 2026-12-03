@@ -4,6 +4,7 @@
         <div class="card-body">
             <form id="dispensation-form" action="{{ $selectedPatientStoreUrl ?: route('dispensations.index') }}" method="post" class="stack-form" data-dispensation-form>
                 @csrf
+                <input type="hidden" name="idempotency_key" value="{{ old('idempotency_key', (string) \Illuminate\Support\Str::uuid()) }}">
                 <input type="hidden" name="transcripcion_manual" value="1">
                 <input type="hidden" name="tratamiento_sos" value="{{ old('tratamiento_sos', '0') ? '1' : '0' }}" data-treatment-sos-mode>
                 <div class="form-grid">

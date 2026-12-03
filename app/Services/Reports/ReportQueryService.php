@@ -52,20 +52,21 @@ class ReportQueryService
                 'lotes.numero_lote',
                 'entrega_detalle.cantidad',
                 'base_units.codigo as unidad_base_codigo',
+                'base_units.nombre as unidad_base_nombre',
                 PersonName::expression('usuarios', 'responsable'),
             ]);
     }
 
     public function inventory(array $filters = [])
     {
-        return DB::table('productos')
+        $query = DB::table('productos')
             ->join('lotes', 'lotes.producto_id', '=', 'productos.producto_id')
             ->join('inventario', 'inventario.lote_id', '=', 'lotes.lote_id')
             ->join('categorias_producto', 'categorias_producto.categoria_id', '=', 'productos.categoria_id')
             ->leftJoin('unidades_medida as base_units', 'base_units.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
-            ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id')
-            ->when($this->sedeContext->currentSedeId() !== null, fn ($query) => $query
-                ->where('ubicaciones.sede_id', $this->sedeContext->currentSedeId()))
+            ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id');
+
+        return $this->sedeContext->scope($query, 'ubicaciones.sede_id')
             ->leftJoin('stock_minimos_ubicacion', function ($join) {
                 $join->on('stock_minimos_ubicacion.producto_id', '=', 'lotes.producto_id')
                     ->on('stock_minimos_ubicacion.ubicacion_id', '=', 'inventario.ubicacion_id');
@@ -82,6 +83,7 @@ class ReportQueryService
                 'productos.numero_serie as codigo_producto',
                 'categorias_producto.nombre as categoria',
                 'base_units.codigo as unidad_base_codigo',
+                'base_units.nombre as unidad_base_nombre',
                 'lotes.numero_lote',
                 'lotes.fecha_vencimiento',
                 'lotes.estado',
@@ -93,13 +95,13 @@ class ReportQueryService
 
     public function expiring(array $filters = [])
     {
-        return DB::table('productos')
+        $query = DB::table('productos')
             ->join('lotes', 'lotes.producto_id', '=', 'productos.producto_id')
             ->join('inventario', 'inventario.lote_id', '=', 'lotes.lote_id')
             ->leftJoin('unidades_medida as base_units', 'base_units.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
-            ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id')
-            ->when($this->sedeContext->currentSedeId() !== null, fn ($query) => $query
-                ->where('ubicaciones.sede_id', $this->sedeContext->currentSedeId()))
+            ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'inventario.ubicacion_id');
+
+        return $this->sedeContext->scope($query, 'ubicaciones.sede_id')
             ->where('productos.activo', true)
             ->where('lotes.estado', 'ACTIVO')
             ->where('inventario.cantidad', '>', 0)
@@ -115,6 +117,7 @@ class ReportQueryService
                 'productos.nombre as producto',
                 'productos.numero_serie as codigo_producto',
                 'base_units.codigo as unidad_base_codigo',
+                'base_units.nombre as unidad_base_nombre',
                 'lotes.numero_lote',
                 'lotes.fecha_vencimiento',
                 'ubicaciones.nombre as ubicacion',
@@ -124,11 +127,17 @@ class ReportQueryService
 
     public function movements(array $filters)
     {
-        return $this->sedeContext->scope(DB::table('movimientos_inventario'), 'movimientos_inventario.sede_id')
+        $query = DB::table('movimientos_inventario')
             ->join('lotes', 'lotes.lote_id', '=', 'movimientos_inventario.lote_id')
             ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
+            ->leftJoin('unidades_medida as base_units', 'base_units.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
             ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'movimientos_inventario.ubicacion_id')
-            ->join('usuarios', 'usuarios.rut', '=', 'movimientos_inventario.usuario_rut')
+            ->join('sedes', 'sedes.sede_id', '=', 'ubicaciones.sede_id')
+            ->leftJoin('usuarios', 'usuarios.rut', '=', 'movimientos_inventario.usuario_rut');
+
+        return $this->sedeContext->scope($query, 'ubicaciones.sede_id')
+            ->when(isset($filters['sede_id']), fn ($query) => $query->where('ubicaciones.sede_id', $filters['sede_id']))
+            ->when(isset($filters['ubicacion_id']), fn ($query) => $query->where('ubicaciones.ubicacion_id', $filters['ubicacion_id']))
             ->when(isset($filters['desde']), fn ($query) => $query->where('movimientos_inventario.fecha_hora', '>=', $filters['desde']))
             ->when(isset($filters['hasta']), fn ($query) => $query->where('movimientos_inventario.fecha_hora', '<', Carbon::parse($filters['hasta'])->addDay()->toDateString()))
             ->when($filters['buscar_producto'] ?? null, fn ($query, $search) => $query->where(function ($q) use ($search) {
@@ -136,7 +145,7 @@ class ReportQueryService
             }))
             ->when($filters['buscar_lote'] ?? null, fn ($query, $search) => $query->where('lotes.numero_lote', 'like', '%'.$search.'%'))
             ->when($filters['tipo_movimiento'] ?? null, fn ($query, $type) => $query->where('movimientos_inventario.tipo_movimiento', $type))
-            ->when($filters['buscar_movimiento'] ?? null, function ($query, string $search) {
+            ->when($filters['buscar_movimiento'] ?? $filters['buscar_kardex'] ?? null, function ($query, string $search) {
                 $term = '%'.$search.'%';
                 $query->where(function ($query) use ($search, $term) {
                     $query->where('productos.nombre', 'like', $term)
@@ -145,6 +154,7 @@ class ReportQueryService
                         ->orWhere('movimientos_inventario.tipo_movimiento', 'like', $term)
                         ->orWhere('ubicaciones.nombre', 'like', $term)
                         ->orWhere('movimientos_inventario.referencia_tipo', 'like', $term)
+                        ->orWhere('movimientos_inventario.referencia_id', 'like', $term)
                         ->orWhere('movimientos_inventario.observacion', 'like', $term)
                         ->orWhere(function ($nameQuery) use ($search) {
                             PersonName::whereMatches($nameQuery, 'usuarios', $search);
@@ -154,25 +164,36 @@ class ReportQueryService
             ->orderByDesc('movimientos_inventario.fecha_hora')
             ->orderByDesc('movimientos_inventario.movimiento_id')
             ->select([
+                'movimientos_inventario.movimiento_id',
+                'movimientos_inventario.sede_id',
+                'ubicaciones.sede_id as sede_ubicacion_id',
+                'sedes.nombre as sede',
+                'ubicaciones.nombre as ubicacion',
+                'movimientos_inventario.ubicacion_id',
+                'movimientos_inventario.lote_id',
+                'lotes.producto_id',
                 'movimientos_inventario.fecha_hora',
                 'productos.nombre as producto',
+                'productos.public_id as producto_public_id',
                 'productos.numero_serie as codigo_producto',
                 'lotes.numero_lote',
                 'movimientos_inventario.tipo_movimiento',
                 'movimientos_inventario.cantidad',
                 'movimientos_inventario.unidad_base_codigo',
+                'base_units.nombre as unidad_base_nombre',
                 'movimientos_inventario.cantidad_original',
                 'movimientos_inventario.unidad_ingresada',
                 'movimientos_inventario.factor_conversion',
                 'movimientos_inventario.cantidad_envases',
                 'movimientos_inventario.unidades_sueltas',
                 'movimientos_inventario.presentacion_nombre',
-                'ubicaciones.nombre as ubicacion',
                 PersonName::expression('usuarios', 'responsable'),
                 'movimientos_inventario.referencia_tipo',
                 'movimientos_inventario.referencia_id',
                 'movimientos_inventario.observacion',
-            ]);
+            ])
+            ->selectRaw("CASE WHEN movimientos_inventario.tipo_movimiento IN ('RECEPCION', 'TRASPASO_ENTRADA', 'AJUSTE_ENTRADA') THEN 'ENTRADA' ELSE 'SALIDA' END as direccion")
+            ->selectRaw("CASE WHEN movimientos_inventario.tipo_movimiento IN ('RECEPCION', 'TRASPASO_ENTRADA', 'AJUSTE_ENTRADA') THEN movimientos_inventario.cantidad ELSE -movimientos_inventario.cantidad END as cantidad_firmada");
     }
 
     public function controlledMovements(array $filters)
@@ -194,6 +215,7 @@ class ReportQueryService
                 'movimientos_controlados.fecha_hora', 'productos.nombre as producto', 'productos.numero_serie as codigo_producto',
                 'lotes.numero_lote', 'movimientos_controlados.tipo_movimiento', 'movimientos_controlados.cantidad',
                 'base_units.codigo as unidad_base_codigo',
+                'base_units.nombre as unidad_base_nombre',
                 PersonName::expression('responsible', 'responsable'), PersonName::expression('authorizer', 'autorizador'),
                 'movimientos_controlados.firmado', 'movimientos_controlados.referencia_tipo', 'movimientos_controlados.referencia_id',
                 'movimientos_controlados.observacion',
@@ -202,11 +224,21 @@ class ReportQueryService
 
     public function kardex(array $filters)
     {
-        return $this->sedeContext->scope(DB::table('kardex_inventario'), 'kardex_inventario.sede_id')
+        return $this->movements($filters);
+    }
+
+    public function archivedInventory(array $filters = [])
+    {
+        $query = DB::table('kardex_inventario')
             ->join('lotes', 'lotes.lote_id', '=', 'kardex_inventario.lote_id')
             ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
+            ->leftJoin('unidades_medida as base_units', 'base_units.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
             ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'kardex_inventario.ubicacion_id')
-            ->leftJoin('usuarios', 'usuarios.rut', '=', 'kardex_inventario.usuario_rut')
+            ->leftJoin('usuarios', 'usuarios.rut', '=', 'kardex_inventario.usuario_rut');
+
+        return $this->sedeContext->scope($query, 'ubicaciones.sede_id')
+            ->when(isset($filters['sede_id']), fn ($query) => $query->where('ubicaciones.sede_id', $filters['sede_id']))
+            ->when(isset($filters['ubicacion_id']), fn ($query) => $query->where('ubicaciones.ubicacion_id', $filters['ubicacion_id']))
             ->when(isset($filters['desde']), fn ($query) => $query->where('kardex_inventario.fecha_hora', '>=', $filters['desde']))
             ->when(isset($filters['hasta']), fn ($query) => $query->where('kardex_inventario.fecha_hora', '<', Carbon::parse($filters['hasta'])->addDay()->toDateString()))
             ->when($filters['buscar_kardex'] ?? null, function ($query, string $search) {
@@ -231,7 +263,114 @@ class ReportQueryService
                 'kardex_inventario.motivo', 'kardex_inventario.referencia_tipo', 'kardex_inventario.referencia_id',
                 'kardex_inventario.documento_recepcion', 'kardex_inventario.observacion',
                 'productos.nombre as producto', 'productos.numero_serie as codigo_producto', 'lotes.numero_lote',
-                'ubicaciones.nombre as ubicacion', PersonName::expression('usuarios', 'responsable'),
+                'ubicaciones.nombre as ubicacion', 'base_units.codigo as unidad_base_codigo',
+                'base_units.nombre as unidad_base_nombre', PersonName::expression('usuarios', 'responsable'),
             ]);
+    }
+
+    public function inventoryReconciliation(array $filters = [])
+    {
+        $movementTotals = DB::table('movimientos_inventario')
+            ->select('lote_id', 'ubicacion_id')
+            ->selectRaw("
+                CASE
+                    WHEN SUM(CASE WHEN unidad_base_codigo IS NULL OR TRIM(unidad_base_codigo) = '' THEN 1 ELSE 0 END) > 0
+                        OR COUNT(DISTINCT NULLIF(TRIM(unidad_base_codigo), '')) > 1
+                    THEN NULL
+                    ELSE SUM(CASE
+                        WHEN tipo_movimiento IN ('RECEPCION', 'TRASPASO_ENTRADA', 'AJUSTE_ENTRADA') THEN cantidad
+                        WHEN tipo_movimiento IN ('SALIDA', 'TRASPASO_SALIDA', 'AJUSTE_SALIDA') THEN -cantidad
+                        ELSE 0
+                    END)
+                END as movimiento_neto
+            ")
+            ->selectRaw('COUNT(*) as movimientos_registrados')
+            ->selectRaw("
+                SUM(CASE
+                    WHEN referencia_tipo IS NULL OR TRIM(referencia_tipo) = ''
+                        OR (referencia_id IS NULL AND referencia_tipo NOT IN ('RECEPCION', 'AJUSTE_MANUAL', 'CARRO_PARO'))
+                    THEN 1
+                    ELSE 0
+                END) as movimientos_sin_referencia
+            ")
+            ->selectRaw("SUM(CASE WHEN unidad_base_codigo IS NULL OR TRIM(unidad_base_codigo) = '' THEN 1 ELSE 0 END) as movimientos_sin_unidad")
+            ->selectRaw("COUNT(DISTINCT NULLIF(TRIM(unidad_base_codigo), '')) as unidades_registradas")
+            ->selectRaw("
+                CASE
+                    WHEN SUM(CASE WHEN unidad_base_codigo IS NULL OR TRIM(unidad_base_codigo) = '' THEN 1 ELSE 0 END) > 0
+                        OR COUNT(DISTINCT NULLIF(TRIM(unidad_base_codigo), '')) <> 1
+                    THEN NULL
+                    ELSE MIN(NULLIF(TRIM(unidad_base_codigo), ''))
+                END as unidad_movimientos_codigo
+            ")
+            ->groupBy('lote_id', 'ubicacion_id');
+        $inventoryKeys = DB::table('inventario')->select('lote_id', 'ubicacion_id')
+            ->union(DB::table('movimientos_inventario')->select('lote_id', 'ubicacion_id'));
+        $query = DB::query()
+            ->fromSub($inventoryKeys, 'inventory_keys')
+            ->leftJoin('inventario', function ($join): void {
+                $join->on('inventario.lote_id', '=', 'inventory_keys.lote_id')
+                    ->on('inventario.ubicacion_id', '=', 'inventory_keys.ubicacion_id');
+            })
+            ->join('lotes', 'lotes.lote_id', '=', 'inventory_keys.lote_id')
+            ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
+            ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'inventory_keys.ubicacion_id')
+            ->leftJoin('unidades_medida as base_units', 'base_units.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
+            ->leftJoinSub($movementTotals, 'movement_totals', function ($join): void {
+                $join->on('movement_totals.lote_id', '=', 'inventory_keys.lote_id')
+                    ->on('movement_totals.ubicacion_id', '=', 'inventory_keys.ubicacion_id');
+            });
+
+        return $this->sedeContext->scope($query, 'ubicaciones.sede_id')
+            ->when(isset($filters['sede_id']), fn ($query) => $query->where('ubicaciones.sede_id', $filters['sede_id']))
+            ->when(isset($filters['ubicacion_id']), fn ($query) => $query->where('ubicaciones.ubicacion_id', $filters['ubicacion_id']))
+            ->when($filters['buscar_producto'] ?? null, fn ($query, $search) => $query->where(function ($q) use ($search) {
+                $q->where('productos.nombre', 'like', '%'.$search.'%')
+                    ->orWhere('productos.numero_serie', 'like', '%'.$search.'%');
+            }))
+            ->when($filters['buscar_lote'] ?? null, fn ($query, $search) => $query->where('lotes.numero_lote', 'like', '%'.$search.'%'))
+            ->orderBy('productos.nombre')
+            ->orderBy('lotes.numero_lote')
+            ->orderBy('ubicaciones.nombre')
+            ->select([
+                'inventory_keys.lote_id',
+                'inventory_keys.ubicacion_id',
+                'ubicaciones.sede_id',
+                'ubicaciones.nombre as ubicacion',
+                'productos.nombre as producto',
+                'productos.numero_serie as codigo_producto',
+                'lotes.numero_lote',
+                'base_units.codigo as unidad_base_codigo',
+                DB::raw('COALESCE(inventario.cantidad, 0) as existencia_actual'),
+                'movement_totals.movimientos_registrados',
+                'movement_totals.movimientos_sin_referencia',
+                'movement_totals.movimientos_sin_unidad',
+                'movement_totals.unidades_registradas',
+                'movement_totals.unidad_movimientos_codigo',
+            ])
+            ->selectRaw("
+                CASE
+                    WHEN COALESCE(movement_totals.movimientos_sin_unidad, 0) > 0
+                        OR COALESCE(movement_totals.unidades_registradas, 0) > 1
+                        OR COALESCE(NULLIF(TRIM(movement_totals.unidad_movimientos_codigo), ''), '')
+                            <> COALESCE(NULLIF(TRIM(base_units.codigo), ''), '')
+                    THEN NULL
+                    ELSE movement_totals.movimiento_neto
+                END as movimiento_neto
+            ")
+            ->selectRaw('NULL as existencia_esperada')
+            ->selectRaw('NULL as diferencia')
+            ->selectRaw("'HISTORIAL_INSUFICIENTE' as estado_conciliacion")
+            ->selectRaw("
+                CASE
+                    WHEN COALESCE(movement_totals.movimientos_registrados, 0) = 0 THEN 'SIN_MOVIMIENTOS_REGISTRADOS'
+                    WHEN COALESCE(movement_totals.movimientos_sin_unidad, 0) > 0
+                        OR COALESCE(movement_totals.unidades_registradas, 0) > 1
+                        OR COALESCE(NULLIF(TRIM(movement_totals.unidad_movimientos_codigo), ''), '')
+                            <> COALESCE(NULLIF(TRIM(base_units.codigo), ''), '') THEN 'INCONSISTENCIA_DE_UNIDADES'
+                    WHEN COALESCE(movement_totals.movimientos_sin_referencia, 0) > 0 THEN 'MOVIMIENTO_SIN_REFERENCIA'
+                    ELSE 'SIN_SALDO_INICIAL_VERIFICABLE'
+                END as diagnostico_trazabilidad
+            ");
     }
 }

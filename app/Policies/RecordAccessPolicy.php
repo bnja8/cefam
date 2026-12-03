@@ -37,7 +37,9 @@ class RecordAccessPolicy
 
         $sectionPermission = match ($section) {
             'pacientes', 'fichas' => $operation === 'update' ? 'patients.edit' : 'patients.view',
-            'ingresos_pacientes' => 'patients.intakes.register',
+            'ingresos_pacientes' => $operation === 'update'
+                ? (request()->routeIs('patients.intakes.state') ? 'patients.intakes.register' : 'patients.clinical.view')
+                : 'patients.clinical.view',
             'personal' => $operation === 'view' ? 'personal.view' : 'personal.edit',
             'recetas' => $operation === 'view'
                 ? 'recipes.view'

@@ -30,13 +30,14 @@ Los cambios incrementales del esquema se registran en migraciones Laravel. Los a
    ```bash
    php artisan key:generate
    php artisan migrate --seed
+   php artisan storage:link
    npm run build
    php artisan serve
    ```
 
    Para ejecutar las pruebas, se usa SQLite en memoria; la base operativa configurada en `.env.example` es MySQL (`DB_CONNECTION=mysql`). `php artisan migrate --force` crea el esquema desde cero con las migraciones y también reconoce un esquema completo que ya se haya importado. `php artisan migrate --seed` además ejecuta `DatabaseSeeder`, que carga roles, categorías, ubicaciones, el catálogo farmacéutico de referencia y la cuenta administradora inicial. Las sesiones se guardan en archivos (`SESSION_DRIVER=file`), así no dependen de una tabla `sessions` ajena al esquema de farmacia.
 
-4. Inicia Laravel con `php artisan serve` y abre la URL local que indica el comando. Para recargar los recursos CSS y JavaScript durante el desarrollo, ejecuta `npm run dev` en otra terminal; `npm run build` genera los recursos para producción.
+4. Inicia Laravel con `php artisan serve` y abre la URL local que indica el comando. Usa esa misma URL, incluido el puerto, en `APP_URL` para que se carguen las imágenes de los productos. Para recargar los recursos CSS y JavaScript durante el desarrollo, ejecuta `npm run dev` en otra terminal; `npm run build` genera los recursos para producción.
 
 Para agregar más registros de ejemplo en pacientes, autorizaciones, inventario, programas, solicitudes, remesas y movimientos, ejecuta:
 
@@ -62,7 +63,9 @@ Este seeder migra la cuenta anterior `11.111.111-1` al nuevo RUT, actualiza sus 
 
 ### Operación multi-sede
 
-- `admin_sistema` administra todas las sedes, crea nuevas sedes e infraestructura y puede cambiar la sede activa desde la barra superior. `admin_sede` opera solamente en la sede asignada y no puede consultar roles ni permisos del sistema.
+- `admin_sistema` administra todas las sedes, crea nuevas sedes e infraestructura y puede cambiar la sede activa desde la barra superior. `admin_sede` opera solamente en la sede asignada y no puede consultar roles ni permisos institucionales.
+- Cada sede precarga los perfiles Administrador de sede, Químico Farmacéutico, Técnico Farmacéutico, Bodeguero, Médico, TENS, Enfermería y Personal Administrativo, con permisos iniciales definidos en `config/permissions.php`. El administrador de sede aún puede crear roles personalizados.
+- Gerencia puede entrar en auditoría de una sede; el perfil operativo inicial es Administrador de sede y el selector del navbar permite cambiar a cualquier rol activo de esa sede. Durante la sesión, las vistas y operaciones usan los permisos del perfil seleccionado; la cuenta autenticada sigue siendo Gerencia y la auditoría registra también el rol y la sede activos. Al salir se restablece el contexto de Gerencia.
 - Cada sede tiene su propio catálogo de productos, categorías, personal de salud, programas, ubicaciones, existencias, solicitudes y operaciones. Los edificios pertenecen a una sede; los nombres de boxes deben ser únicos dentro de cada edificio, por lo que dos edificios pueden tener un «Box 1».
 - El formulario de sede requiere nombre, región, ciudad y calle. La ciudad se filtra según la región seleccionada.
 - Las fichas de pacientes y su historial clínico permanecen disponibles entre sedes. Cada receta guarda automáticamente la sede donde se emitió y muestra esa sede en su comprobante. Una receta vigente puede consultarse desde otra sede, pero la dispensación se bloquea e informa en qué sede fue registrada.
@@ -97,7 +100,7 @@ Las pantallas activas se renderizan desde las plantillas Blade en `resources/vie
 - Programas y afiliaciones de pacientes activos con cuotas de productos; no se permiten afiliaciones activas con períodos superpuestos para el mismo programa. La vigencia de una cuota debe coincidir temporalmente con la afiliación.
 - Solicitudes de reposición automáticas cuando el stock vigente alcanza el mínimo, por el déficit para recuperarlo y sin duplicar solicitudes abiertas; también se permiten solicitudes manuales. Recepción de remesas con ingreso de lotes a bodega: se permiten recepciones parciales vinculadas a la solicitud, se acumulan cantidades aceptadas por producto y solo se cierra al completar lo solicitado; los excesos se rechazan y quedan trazados los productos/lotes, cantidades rechazadas y motivos de diferencia.
 - Carro de Paro con salidas trazables; Carro Unidosis con preparación FEFO, rótulos imprimibles y confirmación QF.
-- Reportes filtrables con descargas CSV independientes de entregas y movimientos, además de exportaciones de existencias actuales y lotes próximos a vencer; impresión del navegador a PDF.
+- Reportes filtrables descargables en Excel con encabezados institucionales, filtros de columna y hojas organizadas para entregas, existencias por lote, movimientos, vencimientos, lotes agotados, medicamentos controlados e historial de alertas.
 - Respaldo MySQL automático diario a las 02:00, en almacenamiento privado, con retención configurable (30 días por defecto).
 - Libro de controlados exclusivo QF, con confirmación de identidad, validación de contraseña y descuento de existencias.
 - Atención de alertas de stock y vencimiento.
@@ -143,9 +146,14 @@ composer install --no-dev --prefer-dist --optimize-autoloader
 npm ci
 npm run build
 php artisan migrate --force
+php artisan storage:link
 php artisan config:cache
 php artisan view:cache
 ```
+
+El correo local usa `MAIL_MAILER=log`. Para habilitar notificaciones en producción, configura `MAIL_MAILER=ses`, una dirección `MAIL_FROM_ADDRESS` verificada en Amazon SES y `AWS_DEFAULT_REGION`; entrega credenciales mediante variables de entorno o un rol IAM con permiso `ses:SendEmail` (no las guardes en el repositorio). Verifica también el dominio o remitente en SES y solicita salir del entorno de pruebas para enviar a destinatarios no verificados. Los envíos se procesan en cola: mantén un worker supervisado, por ejemplo `php artisan queue:work --tries=3 --timeout=90`, y confirma que `QUEUE_CONNECTION` y la base de datos de trabajos estén configurados. En desarrollo, `MAIL_MAILER=log` escribe los mensajes en el log sin enviarlos.
+
+El disco público genera rutas del mismo origen (`/storage/...`) para que las imágenes no dependan del valor de `APP_URL`. Mantén `public/storage` enlazado a `storage/app/public` y ese directorio en almacenamiento persistente.
 
 Mantén `APP_KEY` estable y, si ejecutas más de una instancia, igual en todas. Las sesiones y la caché por archivos del ejemplo sirven para una instancia; en un despliegue distribuido configura almacenes compartidos para sesiones y caché. El programador debe ejecutar `php artisan schedule:run` cada minuto; las tareas están protegidas con `onOneServer`, que requiere una caché compartida para evitar ejecuciones duplicadas. Conserva también los respaldos en almacenamiento persistente y compartido si se generan desde varias instancias.
 

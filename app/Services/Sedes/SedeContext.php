@@ -5,6 +5,7 @@ namespace App\Services\Sedes;
 use App\Models\Usuario;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Session;
@@ -12,6 +13,8 @@ use Illuminate\Validation\ValidationException;
 
 class SedeContext
 {
+    private const AUDITOR_ROLE_SESSION_KEY = 'auditor_role_id';
+
     public function isSystemAdmin(?Usuario $user = null): bool
     {
         return ($user ?? Auth::user()) instanceof Usuario
@@ -30,6 +33,80 @@ class SedeContext
             : ($user->isSystemAdmin() ? Session::get('active_sede_id') : $user->sede_id);
 
         return is_numeric($sedeId) && (int) $sedeId > 0 ? (int) $sedeId : null;
+    }
+
+    public function currentAuditorRole(?Usuario $user = null): ?object
+    {
+        $user ??= Auth::user();
+        if (! $this->isAuditingSite($user)) {
+            return null;
+        }
+
+        $siteId = $this->currentSedeId($user);
+        $roleId = Session::get(self::AUDITOR_ROLE_SESSION_KEY);
+        $role = is_numeric($roleId)
+            ? DB::table('roles')
+                ->where('rol_id', (int) $roleId)
+                ->where('sede_id', $siteId)
+                ->where('activo', true)
+                ->first(['rol_id', 'nombre', 'slug', 'permissions_initialized'])
+            : null;
+
+        if ($role !== null) {
+            return $role;
+        }
+
+        if (Session::has(self::AUDITOR_ROLE_SESSION_KEY)) {
+            return null;
+        }
+
+        $administratorRole = DB::table('roles')
+            ->where('sede_id', $siteId)
+            ->where('slug', 'admin-sede-'.$siteId)
+            ->where('activo', true)
+            ->first(['rol_id', 'nombre', 'slug', 'permissions_initialized']);
+
+        if ($administratorRole !== null) {
+            Session::put(self::AUDITOR_ROLE_SESSION_KEY, (int) $administratorRole->rol_id);
+        }
+
+        return $administratorRole;
+    }
+
+    public function auditorRoleOptions(?Usuario $user = null): Collection
+    {
+        $user ??= Auth::user();
+        if (! $this->isAuditingSite($user)) {
+            return collect();
+        }
+
+        return DB::table('roles')
+            ->where('sede_id', $this->currentSedeId($user))
+            ->where('activo', true)
+            ->orderBy('nombre')
+            ->get(['rol_id', 'nombre', 'slug']);
+    }
+
+    public function selectAuditorRole(int $roleId, ?Usuario $user = null): object
+    {
+        $user ??= Auth::user();
+        abort_unless($this->isAuditingSite($user), 403);
+
+        $role = DB::table('roles')
+            ->where('rol_id', $roleId)
+            ->where('sede_id', $this->currentSedeId($user))
+            ->where('activo', true)
+            ->first(['rol_id', 'nombre', 'slug']);
+        abort_unless($role, 404);
+
+        Session::put(self::AUDITOR_ROLE_SESSION_KEY, $roleId);
+
+        return $role;
+    }
+
+    public function clearAuditorRole(): void
+    {
+        Session::forget(self::AUDITOR_ROLE_SESSION_KEY);
     }
 
     public function scope(Builder|EloquentBuilder $query, string $column = 'sede_id', ?Usuario $user = null): Builder|EloquentBuilder

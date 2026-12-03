@@ -89,7 +89,7 @@
         </div>
         <div class="table-responsive">
             <table class="data-table supply-request-list-table">
-                <thead><tr><th>SOLICITUD</th><th>PRODUCTOS</th><th>UNIDADES</th><th>RESPONSABLE / UNIDAD</th><th>ESTADO</th><th>ACCIÓN</th></tr></thead>
+                <thead><tr><th>SOLICITUD</th><th>ORIGEN</th><th>PRODUCTOS</th><th>UNIDADES</th><th>RESPONSABLE / UNIDAD</th><th>ESTADO</th><th>ACCIÓN</th></tr></thead>
                 <tbody>
                     @forelse ($reorderRequests as $reorderRequest)
                         <tr>
@@ -97,6 +97,7 @@
                                 <strong>Solicitud #{{ $reorderRequest->solicitud_id }}</strong>
                                 <small class="table-subtitle">{{ \Illuminate\Support\Carbon::parse($reorderRequest->fecha_solicitud)->format('d/m/Y H:i') }} · Prioridad {{ $reorderRequest->prioridad ?: 'NORMAL' }}</small>
                             </td>
+                            <td><span class="badge">{{ $reorderRequest->origen_solicitud === 'AUTOMATICA' ? 'Automática' : 'Manual' }}</span></td>
                             <td class="supply-request-products-cell">
                                 @foreach ($reorderRequest->detalles as $detail)
                                     <div class="supply-request-product-summary">
@@ -149,7 +150,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="empty-state">No se encontraron solicitudes. Prueba con otros términos o filtros.</td></tr>
+                        <tr><td colspan="7" class="empty-state">No se encontraron solicitudes. Prueba con otros términos o filtros.</td></tr>
                     @endforelse
                 </tbody>
             </table>

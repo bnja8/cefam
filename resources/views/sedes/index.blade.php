@@ -18,8 +18,8 @@
         <div class="card-body">
             <form action="{{ route('sedes.index') }}" method="get" class="form-grid site-filter-grid">
                 <div class="form-group"><label for="buscar-sede">Buscar sede</label><input class="form-control" id="buscar-sede" name="buscar" value="{{ $filters['buscar'] ?? '' }}" maxlength="120" placeholder="Nombre de la sede"></div>
-                <div class="form-group"><label for="filtrar-region">Región</label><select class="form-control" id="filtrar-region" name="region_id" data-site-filter-region-select><option value="">Todas las regiones</option>@foreach ($regiones as $region)<option value="{{ $region->region_id }}" @selected((string) $selectedRegionId === (string) $region->region_id)>{{ $region->nombre }}</option>@endforeach</select></div>
-                <div class="form-group"><label for="filtrar-ciudad">Ciudad</label><select class="form-control" id="filtrar-ciudad" name="ciudad_id" data-site-filter-city-select @disabled(empty($selectedRegionId))><option value="">Todas las ciudades</option>@foreach ($ciudades as $city)<option value="{{ $city->ciudad_id }}" @selected((string) request('ciudad_id') === (string) $city->ciudad_id)>{{ $city->nombre }}</option>@endforeach</select></div>
+                <div class="form-group"><label for="filtrar-region">Región</label><select class="form-control" id="filtrar-region" name="region_id" data-region-select><option value="">Todas las regiones</option>@foreach ($regiones as $region)<option value="{{ $region->region_id }}" data-cities-url="{{ route('facilities.cities', $region->region_id) }}" @selected((string) $selectedRegionId === (string) $region->region_id)>{{ $region->nombre }}</option>@endforeach</select></div>
+                <div class="form-group"><label for="filtrar-ciudad">Ciudad</label><select class="form-control" id="filtrar-ciudad" name="ciudad_id" data-city-select @disabled(empty($selectedRegionId))><option value="">Todas las ciudades</option>@foreach ($ciudades as $city)<option value="{{ $city->ciudad_id }}" @selected((string) request('ciudad_id') === (string) $city->ciudad_id)>{{ $city->nombre }}</option>@endforeach</select><small class="field-error" data-city-error role="alert"></small></div>
                 <div class="form-actions"><button class="btn btn-primary" type="submit"><i class="fa-solid fa-filter"></i> Filtrar</button><a class="btn btn-outline" href="{{ route('sedes.index') }}">Limpiar</a></div>
             </form>
         </div>
@@ -39,21 +39,4 @@
         </table></div>
     </section>
 
-    <script>
-        (() => {
-            const region = document.querySelector('[data-site-filter-region-select]');
-            const city = document.querySelector('[data-site-filter-city-select]');
-            if (!region || !city) return;
-            region.addEventListener('change', async () => {
-                city.replaceChildren(new Option('Todas las ciudades', ''));
-                city.disabled = !region.value;
-                if (!region.value) return;
-                const response = await fetch(`/api/regiones/${encodeURIComponent(region.value)}/ciudades`, {
-                    headers: { Accept: 'application/json' },
-                });
-                if (!response.ok) return;
-                for (const item of await response.json()) city.add(new Option(item.nombre, item.ciudad_id));
-            });
-        })();
-    </script>
 @endsection

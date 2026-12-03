@@ -52,6 +52,7 @@ class ProductCatalogQueryService
                 'productos.public_id',
                 'productos.numero_serie',
                 'productos.nombre',
+                'productos.imagen_producto',
                 'productos.presentaciones_comerciales',
                 'categorias_producto.nombre as categoria',
                 'active_barcodes.codigo_barra',

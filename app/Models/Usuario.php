@@ -42,6 +42,7 @@ class Usuario extends Authenticatable
             'bloqueada_at' => 'datetime',
             'intentos_fallidos' => 'integer',
             'sede_id' => 'integer',
+            'email_verified_at' => 'datetime',
         ];
     }
 
@@ -85,6 +86,18 @@ class Usuario extends Authenticatable
             })->exists();
     }
 
+    public function hasAnyRoleInSite(array $names, int $sedeId): bool
+    {
+        return $names !== []
+            && $sedeId > 0
+            && $this->roles()
+                ->where('roles.sede_id', $sedeId)
+                ->where(function ($query) use ($names): void {
+                    $query->whereIn('nombre', $names)->orWhereIn('slug', $names);
+                })
+                ->exists();
+    }
+
     public function isSystemAdmin(): bool
     {
         return $this->hasAnyRole(['admin_sistema']);
@@ -97,8 +110,16 @@ class Usuario extends Authenticatable
 
     public function isSiteAdmin(): bool
     {
+        $sedeContext = app(SedeContext::class);
+        $sedeId = $sedeContext->currentSedeId($this);
+
+        if ($this->isGerencia() && $sedeContext->isAuditingSite($this)) {
+            return $sedeContext->currentAuditorRole($this)?->slug === 'admin-sede-'.$sedeId;
+        }
+
         return ! $this->isSystemAdmin()
-            && $this->hasAnyRole(['admin_sede', 'Administrador', 'Administrador de sede']);
+            && $sedeId !== null
+            && $this->hasAnyRoleInSite(['admin_sede', 'Administrador', 'Administrador de sede'], $sedeId);
     }
 
     public function hasPermission(string $slug): bool
@@ -111,39 +132,87 @@ class Usuario extends Authenticatable
         return array_intersect($slugs, $this->effectivePermissions()) !== [];
     }
 
+    public function hasRoutePermissions(string $route): bool
+    {
+        $required = PermissionCatalog::permissionsForRoute($route);
+
+        return $required !== [] && array_diff($required, $this->effectivePermissions()) === [];
+    }
+
     public function effectivePermissions(): array
     {
+        $sedeContext = app(SedeContext::class);
+        if ($sedeContext->isAuditingSite($this)) {
+            $activeRole = $sedeContext->currentAuditorRole($this);
+            if ($activeRole === null) {
+                return [];
+            }
+
+            $role = Rol::query()
+                ->where('rol_id', $activeRole->rol_id)
+                ->where('sede_id', $sedeContext->currentSedeId($this))
+                ->where('activo', true)
+                ->with('permissions:permission_id,slug')
+                ->first();
+            if ($role === null) {
+                return [];
+            }
+
+            $permissions = $role->permissions->pluck('slug')
+                ->merge($role->permissions_initialized ? [] : PermissionCatalog::defaultsForRole($role->nombre));
+
+            if ($activeRole->slug === 'admin-sede-'.$sedeContext->currentSedeId($this)) {
+                $permissions = $permissions->merge(
+                    PermissionCatalog::definitions()
+                        ->where('locked', true)
+                        ->whereIn('slug', PermissionCatalog::defaultsForRole('admin_sede'))
+                        ->pluck('slug')
+                );
+            }
+
+            return $permissions
+                ->unique()
+                ->values()
+                ->all();
+        }
+
         if ($this->isSystemAdmin()) {
             return PermissionCatalog::allSystemPermissions();
         }
-        if ($this->isGerencia() && app(SedeContext::class)->isAuditingSite($this)) {
-            return PermissionCatalog::defaultsForRole('admin_sede');
-        }
+
         if ($this->isSiteAdmin()) {
+            $siteId = $sedeContext->currentSedeId($this);
             $siteRole = $this->roles()
-                ->where('roles.sede_id', $this->sede_id)
+                ->where('roles.sede_id', $siteId)
                 ->where('roles.slug', 'like', 'admin-sede-%')
                 ->with('permissions:permission_id,slug,locked')
                 ->first();
 
-            if ($siteRole !== null) {
-                // Keep protected account-management grants while honoring the site-specific permissions configured by Gerencia.
-                $protectedDefaults = PermissionCatalog::definitions()
-                    ->where('locked', true)
-                    ->whereIn('slug', PermissionCatalog::defaultsForRole('admin_sede'))
-                    ->pluck('slug');
-
-                return $siteRole->permissions->pluck('slug')
-                    ->merge($protectedDefaults)
-                    ->unique()
-                    ->values()
-                    ->all();
+            if ($siteRole === null) {
+                return [];
             }
 
-            return PermissionCatalog::defaultsForRole('admin_sede');
+            // Keep protected account-management grants while honoring the site-specific permissions configured by Gerencia.
+            $protectedDefaults = PermissionCatalog::definitions()
+                ->where('locked', true)
+                ->whereIn('slug', PermissionCatalog::defaultsForRole('admin_sede'))
+                ->pluck('slug');
+
+            return $siteRole->permissions->pluck('slug')
+                ->merge($protectedDefaults)
+                ->unique()
+                ->values()
+                ->all();
         }
 
-        $permissions = $this->roles()
+        $siteId = app(SedeContext::class)->currentSedeId($this);
+        $scopedRoles = $this->roles()->where(function ($query) use ($siteId): void {
+            $query->whereNull('roles.sede_id');
+            if ($siteId !== null) {
+                $query->orWhere('roles.sede_id', $siteId);
+            }
+        });
+        $permissions = $scopedRoles
             ->with('permissions:permission_id,slug')
             ->get()
             ->flatMap(fn (Rol $role) => $role->permissions->pluck('slug')

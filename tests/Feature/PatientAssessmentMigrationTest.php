@@ -18,6 +18,23 @@ use Tests\TestCase;
 
 class PatientAssessmentMigrationTest extends TestCase
 {
+    private string $originalDefaultConnection;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->originalDefaultConnection = config('database.default');
+        $connectionName = 'patient_assessment_migration_sqlite';
+        $connection = config('database.connections.sqlite');
+        $connection['database'] = ':memory:';
+
+        config(["database.connections.{$connectionName}" => $connection]);
+        config(['database.default' => $connectionName]);
+        DB::setDefaultConnection($connectionName);
+        DB::purge($connectionName);
+    }
+
     protected function tearDown(): void
     {
         Schema::dropIfExists('recetas');
@@ -38,6 +55,9 @@ class PatientAssessmentMigrationTest extends TestCase
         Schema::dropIfExists('personal_salud');
         Schema::dropIfExists('usuarios');
         Schema::dropIfExists('sedes');
+        DB::purge('patient_assessment_migration_sqlite');
+        config(['database.default' => $this->originalDefaultConnection]);
+        DB::setDefaultConnection($this->originalDefaultConnection);
         parent::tearDown();
     }
 
@@ -145,6 +165,7 @@ class PatientAssessmentMigrationTest extends TestCase
         Schema::create('unidades_medida', function (Blueprint $table): void {
             $table->bigIncrements('unidad_medida_id');
             $table->string('codigo');
+            $table->string('nombre');
         });
         Schema::create('productos', function (Blueprint $table): void {
             $table->bigIncrements('producto_id');
@@ -152,6 +173,7 @@ class PatientAssessmentMigrationTest extends TestCase
             $table->bigInteger('sede_id');
             $table->string('numero_serie');
             $table->string('nombre');
+            $table->string('imagen_producto')->nullable();
             $table->text('presentaciones_comerciales')->nullable();
             $table->boolean('activo');
             $table->boolean('es_controlado');
@@ -204,7 +226,7 @@ class PatientAssessmentMigrationTest extends TestCase
             $table->boolean('es_stock_critico')->nullable();
         });
         DB::table('categorias_producto')->insert(['categoria_id' => 1, 'nombre' => 'Medicamentos']);
-        DB::table('unidades_medida')->insert(['unidad_medida_id' => 1, 'codigo' => 'COM']);
+        DB::table('unidades_medida')->insert(['unidad_medida_id' => 1, 'codigo' => 'COM', 'nombre' => 'Comprimido']);
         DB::table('productos')->insert([
             'producto_id' => 1,
             'public_id' => 'product-one',
@@ -230,7 +252,10 @@ class PatientAssessmentMigrationTest extends TestCase
         ]);
 
         $sedeContext = Mockery::mock(SedeContext::class);
-        $sedeContext->shouldReceive('scope')->andReturnUsing(fn ($query) => $query);
+        $sedeContext->shouldReceive('currentSedeId')->andReturn(1);
+        $sedeContext->shouldReceive('scope')->andReturnUsing(
+            fn ($query, string $column = 'sede_id') => $query->where($column, 1)
+        );
         $results = (new InventoryStockQueryService($sedeContext))->products();
 
         $this->assertSame('LOCAL', $results->first()->proximo_lote);
@@ -352,7 +377,7 @@ class PatientAssessmentMigrationTest extends TestCase
         $sedeContext->shouldReceive('writeSedeId')->twice()->andReturn(1);
         $alerts = Mockery::mock(StockAlertService::class);
         $alerts->shouldReceive('check')->once()->with(1, 1);
-        $alerts->shouldReceive('checkForReplenishment')->once()->with(1, 'QF-TEST');
+        $alerts->shouldReceive('checkForReplenishment')->once()->with(1, 'QF-TEST', 1);
         $audit = Mockery::mock(AuditLogger::class);
         $audit->shouldReceive('record')->once();
         $service = new ControlledLedgerMovementService($audit, $alerts, $sedeContext);
