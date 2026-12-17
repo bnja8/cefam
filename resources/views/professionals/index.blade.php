@@ -12,7 +12,15 @@
     @if ($screen === 'list')
     <section class="card" id="personal-registrado">
         <div class="card-header">
-            <h2 class="card-title"><i class="fa-solid fa-user-doctor text-primary"></i> Personal registrado</h2>
+            <h2 class="card-title">
+                <i class="fa-solid fa-user-doctor text-primary"></i> Personal registrado
+                @if ($selectedSite)
+                    · {{ $selectedSite->nombre }}
+                @endif
+            </h2>
+            @if ($siteAccountUrl)
+                <a class="btn btn-primary btn-small" href="{{ $siteAccountUrl }}"><i class="fa-solid fa-user-plus" aria-hidden="true"></i> Crear cuenta para esta sede</a>
+            @endif
         </div>
         <form action="{{ route('professionals.pagination.search') }}" method="post" class="patient-filter-grid" data-live-search>
             @csrf
@@ -73,19 +81,19 @@
                             <span>Cuenta de acceso <strong>{{ $professional->usuario_rut ? 'Vinculada' : 'Sin vincular' }}</strong></span>
                         </div>
                     </x-slot:details>
-                    @if (($canManage && is_string($professional->public_id) && $professional->public_id !== '') || ($canCreateAccount && $professional->activo && $professional->usuario_rut === null))
+                    @if (isset($professional->edit_url) || $canCreateAccount)
                         <x-slot:actions>
-                            @if (is_string($professional->public_id) && $professional->public_id !== '')
-                                @if ($canManage)
-                                    <a class="btn btn-outline btn-small" href="{{ $professional->edit_url }}">Editar</a>
-                                    <form action="{{ $professional->toggle_url }}" method="post">
-                                        @csrf @method('patch')
-                                        <button class="btn btn-small {{ $professional->activo ? 'btn-outline' : 'btn-primary' }}" type="submit">{{ $professional->activo ? 'Desactivar' : 'Activar' }}</button>
-                                    </form>
-                                @endif
-                                @if ($canCreateAccount && $professional->activo && $professional->usuario_rut === null)
-                                    <a class="btn btn-primary btn-small" href="{{ $professional->create_user_url }}"><i class="fa-solid fa-user-plus" aria-hidden="true"></i> Crear cuenta</a>
-                                @endif
+                            @isset($professional->edit_url)
+                                <a class="btn btn-outline btn-small" href="{{ $professional->edit_url }}">Editar</a>
+                                <form action="{{ $professional->toggle_url }}" method="post">
+                                    @csrf @method('patch')
+                                    <button class="btn btn-small {{ $professional->activo ? 'btn-outline' : 'btn-primary' }}" type="submit">{{ $professional->activo ? 'Desactivar' : 'Activar' }}</button>
+                                </form>
+                            @endisset
+                            @if (isset($professional->create_user_url))
+                                <a class="btn btn-primary btn-small" href="{{ $professional->create_user_url }}"><i class="fa-solid fa-user-plus" aria-hidden="true"></i> Crear cuenta</a>
+                            @elseif ($canCreateAccount)
+                                <button type="button" class="btn btn-small" disabled title="{{ $professional->account_unavailable }}" aria-label="Crear cuenta. {{ $professional->account_unavailable }}"><i class="fa-solid fa-user-plus" aria-hidden="true"></i> Crear cuenta</button>
                             @endif
                         </x-slot:actions>
                     @endif

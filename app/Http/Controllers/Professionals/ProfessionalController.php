@@ -135,23 +135,32 @@ class ProfessionalController extends Controller
 
         $isJson = $request->expectsJson();
         $canManage = $user->hasPermission('personal.edit');
-        $canCreateAccount = $user->hasPermission('users.manage');
-        $professionals->getCollection()->each(function ($professional) use ($request, $recordAccess, $siteLinks, $isJson, $canManage, $canCreateAccount): void {
+        $canCreateAccount = $user->hasRoutePermissions('users.create')
+            && ($user->isSystemAdmin() || $user->isGerencia() || $user->isSiteAdmin());
+        $professionals->getCollection()->each(function ($professional) use ($request, $recordAccess, $siteLinks, $isJson, $canManage, $canCreateAccount, $siteIds): void {
             if (! $isJson) {
-                if ($canManage) {
+                if ($canManage && filled($professional->public_id)) {
                     $parameters = ['professionalPublicId' => $professional->public_id];
                     $professional->edit_url = $recordAccess->signedRoute('professionals.edit', 'personal', $professional->public_id, $parameters, $request);
                     $professional->toggle_url = $recordAccess->signedRoute('professionals.toggle', 'personal', $professional->public_id, $parameters, $request);
                 }
 
-                if ($canCreateAccount && $professional->activo && $professional->usuario_rut === null) {
-                    $professional->create_user_url = $siteLinks->signedRoute(
-                        'users.create',
-                        'usuarios',
-                        (int) $professional->sede_id,
-                        $request,
-                        ['rut' => $professional->rut]
-                    );
+                if ($canCreateAccount) {
+                    $professional->account_unavailable = match (true) {
+                        $professional->usuario_rut !== null => 'Esta persona ya tiene una cuenta vinculada.',
+                        ! $professional->activo => 'Activa el registro de personal antes de crear una cuenta.',
+                        ! in_array((string) $professional->sede_id, $siteIds, true) => 'Se requiere una sede activa.',
+                        default => null,
+                    };
+                    if ($professional->account_unavailable === null) {
+                        $professional->create_user_url = $siteLinks->signedRoute(
+                            'users.create',
+                            'usuarios',
+                            (int) $professional->sede_id,
+                            $request,
+                            ['rut' => $professional->rut]
+                        );
+                    }
                 }
 
                 return;
@@ -183,6 +192,12 @@ class ProfessionalController extends Controller
             ]);
         }
 
+        $selectedSiteId = $filters['sede_id'] ?? $sedeContext->currentSedeId($user);
+        $selectedSite = $sites->firstWhere('sede_id', $selectedSiteId);
+        $siteAccountUrl = $canCreateAccount && $selectedSite
+            ? $siteLinks->signedRoute('users.create', 'usuarios', (int) $selectedSite->sede_id, $request)
+            : null;
+
         return view('professionals.index', [
             'screen' => 'list',
             'professionals' => $professionals,
@@ -191,6 +206,8 @@ class ProfessionalController extends Controller
             'canRegister' => $user->hasPermission('personal.create'),
             'canManage' => $canManage,
             'canCreateAccount' => $canCreateAccount,
+            'selectedSite' => $selectedSite,
+            'siteAccountUrl' => $siteAccountUrl,
         ]);
     }
 

@@ -70,6 +70,12 @@
 .person-card-actions > .btn { padding-right: 10px; padding-left: 10px; }
 .person-card-actions > form { margin: 0; }
 .person-card-actions > form .btn { width: 100%; }
+#personal-registrado .person-card-actions > button:disabled {
+    color: #526b7b;
+    background: #edf2f5;
+    border-color: #d6e0e6;
+    box-shadow: none;
+}
 .person-card-unavailable { color: var(--muted); font-size: 11px; }
 .person-card-authorized-people { display: grid; gap: 7px; margin-top: 2px; padding-top: 10px; border-top: 1px solid var(--border); }
 .person-card-authorized-heading { color: var(--text); font-size: 11px; font-weight: 650; }

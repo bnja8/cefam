@@ -253,6 +253,61 @@ class PersonAdministrationApiTest extends TestCase
             ->assertJsonMissingPath('records.pacientes.email_consent');
     }
 
+    public function test_staff_account_actions_follow_the_site_and_prevent_duplicate_accounts(): void
+    {
+        $site = $this->anotherSite();
+        $actor = '12345674';
+        DB::table('usuarios')->where('rut', $actor)->update(['sede_id' => $site->sede_id]);
+        $asRole = function (string $slug) use ($actor, $site): void {
+            $role = DB::table('roles')->where('sede_id', $site->sede_id)->where('slug', $slug)->firstOrFail();
+            DB::table('usuario_rol')->where('usuario_rut', $actor)->update(['rol_id' => $role->rol_id]);
+            $this->actingAs(Usuario::findOrFail($actor));
+        };
+        $asRole('admin-sede-'.$site->sede_id);
+        $list = route('professionals.index');
+        $empty = $this->get($list)->assertOk()->assertSee('No se encontró personal')
+            ->assertSee('Crear cuenta para esta sede');
+        $this->get($empty->viewData('siteAccountUrl'))->assertOk()
+            ->assertViewHas('activeSedeId', $site->sede_id);
+
+        $rut = '123456785';
+        $staff = DB::table('personal_salud')->where('rut', $rut);
+        $staff->update(['sede_id' => $site->sede_id]);
+        $page = $this->get($list)->assertOk();
+        $link = $page->viewData('professionals')->first()->create_user_url;
+        $page->assertSee($link);
+        $form = $this->get($link)->assertOk()->assertViewHas('activeSedeId', $site->sede_id)
+            ->assertSee('name="rut" value="'.$rut.'"', false);
+        $this->postJson($form->viewData('usersStoreUrl'), [
+            'rut' => $rut, 'password' => 'Clave-temporal-2026',
+            'rol_id' => DB::table('roles')->where('sede_id', $site->sede_id)->where('nombre', 'Médico')->value('rol_id'),
+        ])->assertCreated();
+        $this->assertDatabaseHas('usuarios', ['rut' => $rut, 'sede_id' => $site->sede_id]);
+        $this->get($list)->assertOk()->assertSee('Crear cuenta para esta sede')
+            ->assertSee('disabled title="Esta persona ya tiene una cuenta vinculada."', false)
+            ->assertViewHas('professionals', fn ($rows) => ! isset($rows->first()->create_user_url));
+
+        $asRole('tecnico-farmaceutico-sede-'.$site->sede_id);
+        $this->get($list)->assertOk()->assertDontSee('Crear cuenta');
+    }
+
+    public function test_gerencia_can_open_account_creation_for_each_selected_site_from_personnel(): void
+    {
+        $sites = [DB::table('sedes')->where('nombre', 'Sede Principal')->first(), $this->anotherSite()];
+        DB::table('usuario_rol')->where('usuario_rut', '12345674')->update([
+            'rol_id' => DB::table('roles')->where('slug', 'gerencia')->value('rol_id'),
+        ]);
+        $this->actingAs(Usuario::findOrFail('12345674'));
+        foreach ($sites as $site) {
+            $page = $this->getFollowingPaginationRedirects(route('professionals.index', ['sede_id' => $site->sede_id]))
+                ->assertOk()->assertSee('Crear cuenta para esta sede');
+            $this->get($page->viewData('siteAccountUrl'))->assertOk()->assertViewHas('activeSedeId', $site->sede_id);
+        }
+        DB::table('personal_salud')->where('rut', '123456785')->update(['activo' => false]);
+        $this->get(route('professionals.index'))->assertOk()
+            ->assertSee('disabled title="Activa el registro de personal antes de crear una cuenta."', false);
+    }
+
     public function test_staff_lookup_returns_the_record_and_rejects_duplicate_registrations_across_sites(): void
     {
         $this->actingAs(Usuario::findOrFail('12345674'));
