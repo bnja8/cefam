@@ -47,7 +47,7 @@
                         <div class="form-grid">
                             <div class="form-group">
                                 <label for="atencion-preferente-estado">Estado de atención preferente *</label>
-                                <select class="form-control" id="atencion-preferente-estado" name="atencion_preferente_estado" data-detail-toggle required data-intake-dependent @disabled(! $patient)>
+                                <select class="form-control" id="atencion-preferente-estado" name="atencion_preferente_estado" required data-intake-dependent @disabled(! $patient)>
                                     <option value="POR_VERIFICAR" @selected(old('atencion_preferente_estado', 'POR_VERIFICAR') === 'POR_VERIFICAR')>Por verificar</option>
                                     <option value="ACREDITADA" @selected(old('atencion_preferente_estado') === 'ACREDITADA')>Acreditada</option>
                                     <option value="NO_APLICA" @selected(old('atencion_preferente_estado') === 'NO_APLICA')>No aplica</option>

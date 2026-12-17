@@ -18,7 +18,7 @@
             @csrf
             <div class="form-group">
                 <label for="buscar-personal">Personal</label>
-                <input class="form-control" id="buscar-personal" name="buscar" value="{{ request('buscar') }}" placeholder="Buscar por RUT o nombre">
+                <input class="form-control" id="buscar-personal" name="buscar" data-live-rut-search value="{{ request('buscar') }}" placeholder="RUT (desde 6 dígitos) o nombre">
             </div>
             <div class="form-group">
                 <label for="tipo-personal">Tipo de profesional</label>
@@ -106,7 +106,7 @@
     <section class="card" id="nuevo-personal">
         <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-user-plus text-primary"></i> Registrar personal de salud</h2></div>
         <div class="card-body">
-            <form action="{{ route('professionals.store') }}" method="post" class="form-grid" data-person-lookup data-person-lookup-url="{{ route('people.lookup') }}" data-person-type="personal_salud">
+            <form action="{{ route('professionals.store') }}" method="post" class="form-grid" data-person-lookup data-person-lookup-url="{{ route('people.lookup') }}" data-person-type="personal_salud" data-person-lookup-on-load>
                 @csrf
                 <div class="form-group"><label for="rut-personal">RUT *</label><input class="form-control" id="rut-personal" name="rut" value="{{ old('rut') }}" required maxlength="12" placeholder="12.345.678-9" data-rut-input data-person-rut aria-describedby="rut-personal-error"><small id="rut-personal-error" class="field-error" data-rut-error aria-live="polite"></small><small data-person-lookup-status aria-live="polite"></small></div>
                 <div class="form-group"><label for="nombre-personal">Nombre *</label><input class="form-control" id="nombre-personal" name="nombre" value="{{ old('nombre') }}" required maxlength="50" data-person-identity-field data-person-field="nombre"></div>

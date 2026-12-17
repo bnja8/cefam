@@ -1,12 +1,20 @@
 // Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
 const clearAutofilledFields = (form) => {
+    form.querySelectorAll('[data-staff-locked]').forEach((field) => {
+        field.disabled = false;
+        field.classList.remove('person-identity-locked');
+        field.querySelectorAll('[data-staff-option]').forEach((option) => option.remove());
+        field.value = field.dataset.staffLocked;
+        delete field.dataset.staffLocked;
+    });
     form.querySelectorAll('[data-patient-identity-field], [data-person-identity-field]').forEach((field) => {
         field.readOnly = false;
         field.disabled = false;
         field.classList.remove('patient-identity-locked', 'person-identity-locked');
     });
     form.querySelectorAll('[data-person-autofilled]').forEach((field) => {
-        field.value = '';
+        if (field.type === 'checkbox') field.checked = false;
+        else field.value = '';
         field.dispatchEvent(new Event('change', { bubbles: true }));
         delete field.dataset.personAutofilled;
     });
@@ -17,13 +25,36 @@ const clearAutofilledFields = (form) => {
     });
 };
 
-const setProfessionalIdentityMode = (form, matched) => {
+const showRegisteredStaff = (form, staff) => {
+    // Los datos de la ficha reemplazan incluso valores nulos o ingresados para otro RUT.
+    form.querySelectorAll('[data-person-identity-field]').forEach((field) => {
+        if (!field.dataset.personAutofilled) field.value = '';
+    });
+    for (const key of ['tipo_profesional', 'especialidad', 'sede_public_id']) {
+        const field = form.elements.namedItem(key);
+        if (!field) continue;
+        field.dataset.staffLocked = key === 'sede_public_id' ? field.value : '';
+        const value = staff[key] ?? '';
+        if (field instanceof HTMLSelectElement && value && ![...field.options].some((option) => option.value === value)) {
+            const option = new Option(key === 'sede_public_id' ? staff.sede_nombre : value, value);
+            option.dataset.staffOption = 'true';
+            field.add(option);
+        }
+        // No emitir change en la sede, ya que iniciaría otra consulta del mismo RUT.
+        field.value = value;
+        field.disabled = true;
+        field.classList.add('person-identity-locked');
+    }
+};
+
+const setProfessionalIdentityMode = (form, matched, unavailable = false) => {
     const notice = form.querySelector('[data-user-professional-match]');
     form.querySelectorAll('[data-user-professional-details]').forEach((container) => {
-        container.hidden = matched;
+        container.hidden = unavailable;
         container.querySelectorAll('input, select, textarea').forEach((field) => {
-            // Deshabilitar los datos ya guardados evita exigirlos en el navegador y evita enviarlos como una segunda fuente de identidad.
-            field.disabled = matched;
+            // Se muestra la ficha, pero solo el servidor aporta la identidad al crear la cuenta.
+            field.disabled = matched || unavailable;
+            field.classList.toggle('person-identity-locked', matched);
         });
     });
     if (notice) notice.hidden = !matched;
@@ -43,10 +74,17 @@ export const resolvePersonIdentityField = (form, key) => {
         || null;
 };
 
+export const resolveLookupRecord = (type, records, conflict, staffIdentity) => {
+    // El conflicto impide guardar, pero la ficha autorizada sigue siendo válida para mostrar.
+    if (type === 'usuarios') return records.usuarios || records.personal_salud || (conflict && staffIdentity);
+    if (conflict) return records[type];
+    return records[type] || records.personal_salud || records.usuarios || records.pacientes || records.personas_autorizadas;
+};
+
 const fillFields = (form, record) => {
     for (const key of [
         'nombre', 'apellidoPaterno', 'apellidoMaterno', 'fecha_nacimiento', 'telefono',
-        'direccion', 'comuna', 'sexo_registral', 'prevision',
+        'direccion', 'comuna', 'sexo_registral', 'prevision', 'email', 'email_consent',
         'contacto_emergencia_nombre', 'contacto_emergencia_telefono',
         'tipo_profesional', 'vinculo',
     ]) {
@@ -54,7 +92,8 @@ const fillFields = (form, record) => {
         const value = record[key];
         if (!field || value === null || value === undefined) continue;
 
-        field.value = value;
+        if (field.type === 'checkbox') field.checked = value === true;
+        else field.value = value;
         field.dispatchEvent(new Event('input', { bubbles: true }));
         field.dataset.personAutofilled = 'true';
         field.dispatchEvent(new Event('change', { bubbles: true }));
@@ -75,8 +114,10 @@ export const initializePersonLookup = () => {
         const fileLink = existingActions?.querySelector('[data-person-file-link]');
         const intakeLink = existingActions?.querySelector('[data-person-intake-link]');
         const siteInput = form.querySelector('[name="sede_id"]');
+        const staffSite = form.querySelector('[name="sede_public_id"]');
         const submit = form.querySelector('[type="submit"]');
-        if (!rutInput || !status || !submit) return;
+        if (!rutInput || !status || !submit || form.dataset.personLookupInitialized) return;
+        form.dataset.personLookupInitialized = 'true';
 
         let timer;
         let controller;
@@ -118,51 +159,54 @@ export const initializePersonLookup = () => {
             submit.disabled = true;
             status.textContent = 'Verificando RUT…';
             timer = window.setTimeout(async () => {
-                controller = new AbortController();
+                const currentController = new AbortController();
+                controller = currentController;
+                const timeout = window.setTimeout(() => currentController.abort(), 15000);
                 try {
                     const url = new URL(lookupUrl, window.location.origin);
                     url.searchParams.set('rut', rut);
                     url.searchParams.set('tipo', form.dataset.personType);
+                    if (staffSite?.value) url.searchParams.set('sede_public_id', staffSite.value);
                     if (form.hasAttribute('data-person-create-site')) {
                         url.searchParams.set('sede_creacion', '1');
                     }
 
                     const response = await fetch(url, {
                         headers: { Accept: 'application/json' },
-                        signal: controller.signal,
+                        signal: currentController.signal,
                     });
                     if (!response.ok) throw new Error('No se pudo verificar el RUT.');
-                    const { records } = await response.json();
+                    const { records, conflict, staffIdentity } = await response.json();
                     if (!form.isConnected || currentRequestId !== requestId) return;
 
                     const type = form.dataset.personType;
-                    const duplicate = type !== 'personas_autorizadas' && Boolean(records[type]);
-                    const record = type === 'usuarios'
-                        ? (records.usuarios || records.personal_salud)
-                        : (records[type]
-                            || records.personal_salud
-                            || records.usuarios
-                            || records.pacientes
-                            || records.personas_autorizadas);
+                    const duplicate = type !== 'personas_autorizadas' && (conflict || records[type]);
+                    const record = resolveLookupRecord(type, records, conflict, staffIdentity);
+                    if (type === 'usuarios' && (record || duplicate)) {
+                        form.querySelectorAll('[data-user-professional-details] [data-person-identity-field]')
+                            .forEach((field) => { field.value = ''; });
+                    }
                     if (record) fillFields(form, record);
 
                     if (duplicate) {
                         submit.disabled = true;
-                        rutInput.setCustomValidity(duplicateMessage(type));
-                        status.textContent = duplicateMessage(type);
+                        const message = conflict || duplicateMessage(type);
+                        rutInput.setCustomValidity(message);
+                        status.textContent = message;
                         status.classList.add('field-error');
                         rutInput.setAttribute('aria-invalid', 'true');
+                        if (type === 'usuarios' && !record) {
+                            setProfessionalIdentityMode(form, false, true);
+                        }
+                        if (type === 'personal_salud' && records.personal_salud) {
+                            showRegisteredStaff(form, records.personal_salud);
+                        }
                         form.querySelectorAll('[data-person-identity-field], [data-patient-identity-field]').forEach((field) => {
                             field.classList.add('person-identity-locked');
-                            if (field.tagName === 'SELECT') field.disabled = true;
+                            if (field.tagName === 'SELECT' || field.type === 'checkbox') field.disabled = true;
                             else field.readOnly = true;
                         });
                         if (form.hasAttribute('data-person-create-site')) {
-                            form.querySelectorAll('[data-person-identity-field]').forEach((field) => {
-                                field.classList.add('person-identity-locked');
-                                if (field.tagName === 'SELECT') field.disabled = true;
-                                else field.readOnly = true;
-                            });
                             form.querySelectorAll('[data-person-password-field]').forEach((field) => {
                                 field.disabled = true;
                                 field.value = '';
@@ -170,10 +214,11 @@ export const initializePersonLookup = () => {
                         }
                         if (type === 'pacientes') {
                             form.querySelectorAll('[data-patient-identity-field]').forEach((field) => {
-                                if (!field.dataset.personAutofilled) field.value = '';
+                                if (!field.dataset.personAutofilled) {
+                                    if (field.type === 'checkbox') field.checked = false;
+                                    else field.value = '';
+                                }
                                 field.classList.add('patient-identity-locked');
-                                if (field.tagName === 'SELECT') field.disabled = true;
-                                else field.readOnly = true;
                             });
                             if (record.file_url && fileLink) {
                                 fileLink.href = record.file_url;
@@ -210,7 +255,6 @@ export const initializePersonLookup = () => {
                             return;
                         }
 
-                        // El servidor toma estos datos de la ficha; se ocultan para que el gerente solo defina el acceso.
                         setProfessionalIdentityMode(form, true);
                         submit.disabled = originalButtonDisabled;
                         status.textContent = 'Personal encontrado en esta sede. La cuenta quedará vinculada automáticamente por RUT.';
@@ -228,17 +272,26 @@ export const initializePersonLookup = () => {
                         ? 'Datos encontrados y completados. Verifica la información antes de guardar.'
                         : 'No se encontraron datos registrados para este RUT.';
                 } catch (error) {
-                    if (error.name === 'AbortError') return;
-                    console.error(error);
-                    if (currentRequestId !== requestId) return;
+                    if (!form.isConnected || currentRequestId !== requestId) return;
+                    if (error.name !== 'AbortError') console.error(error);
                     submit.disabled = originalButtonDisabled;
                     status.textContent = 'No fue posible verificar el RUT. El servidor validará el registro antes de guardarlo.';
+                } finally {
+                    window.clearTimeout(timeout);
                 }
             }, immediate ? 0 : 300);
         };
 
         rutInput.addEventListener('input', () => verifyRut());
+        // El validador de formato se ejecuta también al perder el foco.
+        rutInput.addEventListener('blur', () => {
+            if (status.classList.contains('field-error')) {
+                rutInput.setCustomValidity(status.textContent);
+                rutInput.setAttribute('aria-invalid', 'true');
+            }
+        });
         siteInput?.addEventListener('change', () => verifyRut(true));
+        staffSite?.addEventListener('change', () => verifyRut(true));
 
         if (form.hasAttribute('data-person-lookup-on-load') && rutInput.value.trim() !== '') {
             verifyRut(true);

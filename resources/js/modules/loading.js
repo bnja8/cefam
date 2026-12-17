@@ -19,7 +19,7 @@ export const initializeSubmissionGuard = () => {
     document.addEventListener('submit', (event) => {
         const form = event.target;
         if (!(form instanceof HTMLFormElement)
-            || form.method.toLowerCase() === 'get'
+            || form.method !== 'post'
             || event.defaultPrevented) {
             return;
         }
@@ -31,9 +31,10 @@ export const initializeSubmissionGuard = () => {
         }
 
         form.dataset.submissionPending = 'true';
-        form.querySelectorAll('button[type="submit"], input[type="submit"]').forEach((control) => {
+        form.querySelectorAll('button[type="submit"]:enabled, input[type="submit"]:enabled').forEach((control) => {
             control.dataset.submissionLocked = 'true';
-            control.disabled = true;
+            // El navegador incluye la acción elegida solo si el botón sigue habilitado al serializar.
+            if (control !== event.submitter || !control.name) control.disabled = true;
             control.setAttribute('aria-busy', 'true');
         });
 

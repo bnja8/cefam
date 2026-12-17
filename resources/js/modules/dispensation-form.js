@@ -11,8 +11,6 @@ export const initializeDispensationForm = () => {
         document.addEventListener('dispensation-form:refresh', () => activePrescriptionRefresh?.());
         refreshHandlerInitialized = true;
     }
-    activePrescriptionRefresh = null;
-
     const patientSelect = document.querySelector('#paciente_rut');
     const recipeSelect = document.querySelector('#receta_id');
     const recipeSelectLabel = document.querySelector('[data-recipe-select-label]');
@@ -20,6 +18,10 @@ export const initializeDispensationForm = () => {
     const authorizedPersonSelect = document.querySelector('#persona_autorizada_id');
     const dispensationList = document.querySelector('[data-dispensation-details]');
     const dispensationForm = dispensationList?.closest('[data-dispensation-form]');
+    if (dispensationForm?.dataset.dispensationInitialized) return;
+    activePrescriptionRefresh = null;
+    if (!dispensationForm) return;
+    dispensationForm.dataset.dispensationInitialized = 'true';
     const dispensationEmpty = document.querySelector('[data-dispensation-empty]');
     const dispensationTemplate = document.querySelector('#dispensation-detail-template');
     const dispensationAddButton = document.querySelector('[data-add-row="dispensation-details"]');
@@ -138,7 +140,7 @@ export const initializeDispensationForm = () => {
         authorizedPersonPanel.hidden = !authorizedPersonFormOpen;
         authorizedPersonFields.forEach((field) => {
             field.disabled = !authorizedPersonFormOpen;
-            field.required = authorizedPersonFormOpen;
+            field.required = authorizedPersonFormOpen && !field.matches('[data-chilean-mobile-phone]');
         });
         if (authorizedPersonToggle) {
             authorizedPersonToggle.disabled = isSosMode || !patientSelect?.value;
@@ -171,9 +173,13 @@ export const initializeDispensationForm = () => {
                 if (!keepAuthorizedPersonSelection) authorizedPersonSelect.value = '';
             }
         }
-        if (clearFields) authorizedPersonFields.forEach((field) => {
-            field.value = '';
-        });
+        if (clearFields) {
+            authorizedPersonFields.forEach((field) => {
+                field.value = '';
+                field.required = false;
+            });
+            authorizedPersonPanel?.querySelector('[data-person-rut]')?.dispatchEvent(new Event('input', { bubbles: true }));
+        }
         syncAuthorizedPersonForm();
     };
     const updateDispensationMode = () => {
@@ -341,13 +347,11 @@ export const initializeDispensationForm = () => {
         recipeSelect.dispatchEvent(new Event('change', { bubbles: true }));
         updateDispensationMode();
         if (!patientSelect.value) return;
-        const storeUrl = patientSelect.dataset.dispensationStoreUrl;
-        if (!storeUrl) throw new Error('Vuelve a seleccionar al paciente para validar su contexto de acceso.');
-        if (dispensationForm) dispensationForm.action = storeUrl;
-
         try {
+            const storeUrl = patientSelect.dataset.dispensationStoreUrl;
             const url = patientSelect.dataset.dispensationOptionsUrl;
-            if (!url) throw new Error('Vuelve a seleccionar al paciente para validar su contexto de acceso.');
+            if (!storeUrl || !url) throw new Error('Vuelve a seleccionar al paciente para validar su contexto de acceso.');
+            if (dispensationForm) dispensationForm.action = storeUrl;
             const response = await fetch(url, { cache: 'no-store', headers: { Accept: 'application/json' } });
             if (!response.ok) throw new Error('No se pudieron cargar las opciones del paciente.');
             const options = await response.json();

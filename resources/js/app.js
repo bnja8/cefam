@@ -27,6 +27,7 @@ import { initializeInventoryAdjustmentConfirmation } from './modules/inventory-a
 import { initializeAuthorizedPersonForms } from './modules/authorized-person-form';
 import { initializeReferralSiteSelect } from './modules/referral-site-select';
 import { initializeSiteCitySelect } from './modules/site-city-select';
+import { initializeStaffSiteSelect } from './modules/staff-site-select';
 import { initializeDigitLimitedInputs } from './modules/digit-limited-inputs';
 import { initializeConditionalDetailFields } from './modules/conditional-detail-fields';
 import { initializeTreatmentPlanForm } from './modules/treatment-plan-form';
@@ -46,8 +47,8 @@ import { initializeSubmissionGuard } from './modules/loading';
 
 initializeSidebar();
 initializeFormSectionRestore();
-initializeSubmissionGuard();
 initializeLiveRecordSearch();
+initializeSubmissionGuard();
 initializeBarcodeLookup();
 initializeDeliveryOrderPrint();
 
@@ -62,6 +63,7 @@ const initializePage = () => {
     initializeAuthorizedPersonForms();
     initializeReferralSiteSelect();
     initializeSiteCitySelect();
+    initializeStaffSiteSelect();
     initializeDigitLimitedInputs();
     initializeConditionalDetailFields();
     initializeModuleSections();

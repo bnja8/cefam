@@ -1,7 +1,7 @@
 // Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
 export const initializePatientIntakeForm = () => {
     const form = document.querySelector('[data-patient-intake-form]');
-    if (!form) return;
+    if (!form || form.dataset.intakeInitialized) return;
 
     const rutInput = form.querySelector('[data-intake-rut]');
     const patientPublicId = form.querySelector('[data-intake-patient-public-id]');
@@ -9,6 +9,7 @@ export const initializePatientIntakeForm = () => {
     const submitButton = form.querySelector('[data-intake-submit]');
     const status = form.querySelector('[data-intake-prefill-status]');
     if (!rutInput || !patientPublicId || !sections || !submitButton || !status) return;
+    form.dataset.intakeInitialized = 'true';
 
     const dependentFields = [...form.querySelectorAll('[data-intake-dependent]')];
     const patientFields = [...form.querySelectorAll('[data-intake-patient-field]')];
@@ -21,6 +22,7 @@ export const initializePatientIntakeForm = () => {
     const preserveOldDemographics = form.dataset.hasOldDemographics === 'true';
     let lookupController;
     let lookupTimer;
+    let lookupRut;
 
     const setActive = (active) => {
         sections.hidden = !active;
@@ -135,6 +137,8 @@ export const initializePatientIntakeForm = () => {
 
     const resetForRutChange = () => {
         lookupController?.abort();
+        lookupController = null;
+        lookupRut = null;
         window.clearTimeout(lookupTimer);
         patientPublicId.value = '';
         form.action = form.dataset.emptyAction;
@@ -142,6 +146,11 @@ export const initializePatientIntakeForm = () => {
         clearPatientFields();
         clearReasonFields();
         clearBackgroundQuestions();
+        const preference = questionField('atencion_preferente_estado');
+        if (preference) {
+            preference.value = 'POR_VERIFICAR';
+            preference.dispatchEvent(new Event('change', { bubbles: true }));
+        }
         setPatientMode('empty');
         setActive(false);
     };
@@ -171,10 +180,8 @@ export const initializePatientIntakeForm = () => {
         status.textContent = 'RUT sin ficha. Completa los datos personales para crear al paciente y registrar su ingreso.';
     };
 
-    const activateExistingPatient = async (prefillUrl) => {
+    const activateExistingPatient = async (prefillUrl, currentController) => {
         const previousPatientPublicId = patientPublicId.value;
-        lookupController?.abort();
-        lookupController = new AbortController();
         patientPublicId.value = '';
         form.action = form.dataset.emptyAction;
         setPatientMode('loading');
@@ -184,11 +191,11 @@ export const initializePatientIntakeForm = () => {
         try {
             const response = await fetch(prefillUrl, {
                 headers: { Accept: 'application/json' },
-                signal: lookupController.signal,
+                signal: currentController.signal,
             });
             if (!response.ok) throw new Error('No se pudieron cargar los datos del paciente.');
             const data = await response.json();
-            if (!form.isConnected) return;
+            if (!form.isConnected || currentController !== lookupController) return;
 
             patientFields.forEach((field) => {
                 field.value = data.patient[field.dataset.intakePatientField] ?? '';
@@ -215,7 +222,8 @@ export const initializePatientIntakeForm = () => {
             setActive(true);
             status.textContent = 'Ficha encontrada. Los datos personales están bloqueados; el ingreso se agregará a esta ficha.';
         } catch (error) {
-            if (error.name === 'AbortError') return;
+            if (currentController !== lookupController || !form.isConnected) return;
+            lookupRut = null;
             console.error(error);
             setPatientMode('empty');
             setActive(false);
@@ -231,9 +239,13 @@ export const initializePatientIntakeForm = () => {
             return;
         }
 
+        // El temporizador, Enter y la pérdida de foco comparten una sola consulta por RUT.
+        if (lookupRut === normalizeRut()) return;
+        lookupRut = normalizeRut();
         lookupController?.abort();
         lookupController = new AbortController();
         const currentController = lookupController;
+        const timeout = window.setTimeout(() => currentController.abort(), 15000);
         status.textContent = 'Buscando el RUT en las fichas de pacientes…';
 
         try {
@@ -248,7 +260,7 @@ export const initializePatientIntakeForm = () => {
             if (!form.isConnected || currentController !== lookupController) return;
 
             if (result.status === 'found' && typeof result.prefill_url === 'string') {
-                await activateExistingPatient(result.prefill_url);
+                await activateExistingPatient(result.prefill_url, currentController);
                 return;
             }
             if (result.status === 'inactive') {
@@ -268,11 +280,14 @@ export const initializePatientIntakeForm = () => {
 
             activateNewPatient(preserveFormValues, result.can_create === true);
         } catch (error) {
-            if (error.name === 'AbortError') return;
+            if (currentController !== lookupController || !form.isConnected) return;
+            lookupRut = null;
             console.error(error);
             setPatientMode('empty');
             setActive(false);
             status.textContent = 'No fue posible consultar el RUT. Comprueba tu conexión e inténtalo nuevamente.';
+        } finally {
+            window.clearTimeout(timeout);
         }
     };
 
@@ -302,6 +317,7 @@ export const initializePatientIntakeForm = () => {
     questionField('fecha_nacimiento')?.addEventListener('change', calculateAge);
 
     if (patientPublicId.value) {
+        lookupRut = normalizeRut();
         setPatientMode('existing');
         setActive(true);
     } else if (preserveOldDemographics && isValidRut()) {

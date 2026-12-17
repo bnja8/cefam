@@ -1,6 +1,8 @@
 // Propósito: Separa guardar avance, finalizar, derivar y reevaluar sin duplicar operaciones.
 export const initializeAssessmentActions = () => {
     document.querySelectorAll('[data-assessment-form]').forEach((form) => {
+        if (form.dataset.assessmentInitialized) return;
+        form.dataset.assessmentInitialized = 'true';
         const actionInput = form.querySelector('[data-assessment-action]');
         const idempotencyInput = form.querySelector('[data-assessment-idempotency]');
         const priorityRadios = [...form.querySelectorAll('[name="prioridad_atencion"]')];
@@ -23,7 +25,7 @@ export const initializeAssessmentActions = () => {
         updateVitalsStatus();
 
         form.querySelectorAll('[data-assessment-submit-action]').forEach((button) => {
-            button.addEventListener('click', (event) => {
+            button.addEventListener('click', () => {
                 let action = button.dataset.assessmentSubmitAction;
                 if (action === 'FINALIZAR' && destination?.value === 'DERIVACION') {
                     action = 'DERIVAR';
@@ -36,23 +38,11 @@ export const initializeAssessmentActions = () => {
             });
         });
 
-        form.addEventListener('submit', (event) => {
-            if (form.dataset.assessmentSubmitting === 'true') {
-                event.preventDefault();
-                return;
-            }
-            form.dataset.assessmentSubmitting = 'true';
-            form.querySelectorAll('[data-assessment-submit-action]').forEach((button) => {
-                button.disabled = true;
-                button.setAttribute('aria-busy', 'true');
-            });
+        // El bloqueo y la recuperación de los botones corresponden al control global de envíos.
+        form.addEventListener('submit', () => {
             if (idempotencyInput && !idempotencyInput.value) {
                 idempotencyInput.value = crypto.randomUUID();
             }
-        });
-
-        form.addEventListener('app:page-loaded', () => {
-            delete form.dataset.assessmentSubmitting;
         });
     });
 };

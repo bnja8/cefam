@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Search;
 
 use App\Http\Controllers\Controller;
 use App\Models\Usuario;
+use App\Rules\AvailableStaffRut;
 use App\Services\Records\RecordAccessService;
 use App\Services\Sedes\SedeContext;
 use App\Support\People\Rut;
@@ -23,6 +24,7 @@ class PersonLookupController extends Controller
             'rut' => ['required', 'string', 'max:12'],
             'tipo' => ['nullable', Rule::in(['usuarios', 'pacientes', 'personal_salud', 'personas_autorizadas'])],
             'sede_creacion' => ['nullable', 'boolean'],
+            'sede_public_id' => ['nullable', 'uuid'],
         ]);
         $rut = Rut::limpiarRut($data['rut']);
         if (! Rut::validarRut($rut)) {
@@ -47,6 +49,12 @@ class PersonLookupController extends Controller
         $hasInstitutionalPersonnelScope = $user instanceof Usuario
             && ($user->isSystemAdmin()
                 || ($user->isGerencia() && ! $sedeContext->isAuditingSite($user)));
+        $staffSiteId = $hasInstitutionalPersonnelScope ? null : $sedeContext->currentSedeId($user);
+        if ($type === 'personal_salud' && $hasInstitutionalPersonnelScope && isset($data['sede_public_id'])) {
+            $staffSiteId = DB::table('sedes')->where('public_id', $data['sede_public_id'])
+                ->where('activa', true)->value('sede_id');
+            abort_if($staffSiteId === null, 404);
+        }
         $tablePermissions = [
             'usuarios' => 'users.view',
             'pacientes' => 'patients.view',
@@ -77,12 +85,15 @@ class PersonLookupController extends Controller
 
             $query = DB::table($table)->join('personas', 'personas.persona_id', '=', "{$table}.persona_id");
             Rut::whereEquals($query, "{$table}.rut", $rut);
+            if ($table === 'pacientes' && $type === 'pacientes' && $user->hasPermission('patients.edit')) {
+                $columns[] = 'pacientes.email';
+                $columns[] = 'pacientes.email_consent_at';
+            }
             if ($table === 'usuarios' && $type === 'personal_salud') {
-                $siteId = app(SedeContext::class)->currentSedeId($user);
-                if ($siteId === null) {
+                if ($staffSiteId === null) {
                     continue;
                 }
-                $query->where('usuarios.sede_id', $siteId);
+                $query->where('usuarios.sede_id', $staffSiteId);
             }
             if ($table === 'usuarios' && $type === 'usuarios') {
                 if (($data['sede_creacion'] ?? false) && $user->hasPermission('sites.manage')) {
@@ -98,6 +109,12 @@ class PersonLookupController extends Controller
             }
             $staffLookupSedeId = null;
             if ($table === 'personal_salud') {
+                if ($type === 'personal_salud') {
+                    $query->leftJoin('sedes', 'sedes.sede_id', '=', 'personal_salud.sede_id');
+                    $columns[] = 'personal_salud.especialidad';
+                    $columns[] = 'sedes.public_id as sede_public_id';
+                    $columns[] = 'sedes.nombre as sede_nombre';
+                }
                 if ($type === 'usuarios') {
                     $staffLookupSedeId = $this->accountLookupSiteId(
                         $user,
@@ -124,6 +141,10 @@ class PersonLookupController extends Controller
             $record = $table === 'personal_salud'
                 ? $query->first(array_merge($columns, ['usuario_rut']))
                 : $query->first($columns);
+            if ($record && property_exists($record, 'email_consent_at')) {
+                $record->email_consent = $record->email_consent_at !== null;
+                unset($record->email_consent_at);
+            }
             if ($table === 'personal_salud'
                 && $type === 'personal_salud'
                 && $record === null
@@ -159,7 +180,33 @@ class PersonLookupController extends Controller
             }
         }
 
-        return response()->json(['records' => $records]);
+        $response = ['records' => $records];
+        if ($user instanceof Usuario && (
+            ($type === 'personal_salud' && $user->hasPermission('personal.create'))
+            || ($type === 'usuarios' && $user->hasPermission('users.manage'))
+        )) {
+            $targetSiteId = $type === 'personal_salud'
+                ? $staffSiteId
+                : ($siteScopeId ?? $sedeContext->currentSedeId($user));
+            // No se revelan la identidad ni la sede de registros fuera del alcance local.
+            $response['conflict'] = (new AvailableStaffRut($type, $targetSiteId))->conflict($rut);
+            if ($type === 'usuarios' && $response['conflict'] && $targetSiteId !== null
+                && ! isset($records['usuarios']) && ! isset($records['personal_salud'])
+                && $hasInstitutionalPersonnelScope && $user->hasPermission('personal.view')
+                && ! ($data['sede_creacion'] ?? false)) {
+                // Solo para visualización institucional. Una ficha de otra sede nunca es candidata a vinculación.
+                $staff = DB::table('personal_salud')
+                    ->join('personas', 'personas.persona_id', '=', 'personal_salud.persona_id')
+                    ->where('personal_salud.activo', true);
+                Rut::whereEquals($staff, 'personal_salud.rut', $rut);
+                $response['staffIdentity'] = $staff->first([
+                    'personas.nombres as nombre', 'personas.apellido_paterno as apellidoPaterno',
+                    'personas.apellido_materno as apellidoMaterno', 'personas.fecha_nacimiento', 'personas.telefono',
+                ]);
+            }
+        }
+
+        return response()->json($response);
     }
 
     private function accountLookupSiteId(

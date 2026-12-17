@@ -15,7 +15,7 @@
         <div class="card-body">
             <form action="{{ route('authorized-people.pagination.search') }}" method="post" class="form-grid" data-live-search>
                 @csrf
-                <div class="form-group"><label for="buscar-autorizacion">Buscar autorización</label><input class="form-control" id="buscar-autorizacion" name="buscar" value="{{ $filters['buscar'] ?? '' }}" placeholder="Nombre, RUT, vínculo o paciente"></div>
+                <div class="form-group"><label for="buscar-autorizacion">Buscar autorización</label><input class="form-control" id="buscar-autorizacion" name="buscar" data-live-rut-search value="{{ $filters['buscar'] ?? '' }}" placeholder="Nombre, RUT (desde 6 dígitos), vínculo o paciente"></div>
                 <x-patient-search id="paciente-autorizacion" name="paciente_rut" label="Paciente" :selected-patient="$selectedPatientFilter" placeholder="Todos los pacientes" help-text="Deja vacío para incluir todos los pacientes." />
                 <div class="form-group"><label for="estado-autorizacion">Estado</label><select class="form-control" id="estado-autorizacion" name="estado"><option value="" @selected(($filters['estado'] ?? null) === null)>Todos</option><option value="activo" @selected(($filters['estado'] ?? null) === 'activo')>Activa</option><option value="inactivo" @selected(($filters['estado'] ?? null) === 'inactivo')>Revocada</option></select></div>
                 <div class="form-actions"><button class="btn btn-primary" type="submit"><i class="fa-solid fa-magnifying-glass"></i> Buscar</button><a class="btn btn-outline" href="{{ route('authorized-people.index') }}">Limpiar</a></div>

@@ -5,8 +5,8 @@ export const initializeAttentionPreference = () => {
         if (!form) return;
         const type = form.querySelector('[name="atencion_preferente_tipo"]');
         const reason = form.querySelector('[name="atencion_preferente_fundamento"]');
-        const typeGroup = type?.closest('[data-detail-for]');
-        const reasonGroup = reason?.closest('[data-detail-for]');
+        const typeGroup = type?.closest('[data-detail-for], [data-attention-preference-fields]');
+        const reasonGroup = reason?.closest('[data-detail-for], [data-attention-preference-fields]');
 
         const update = () => {
             const accredited = toggle.value === 'ACREDITADA';

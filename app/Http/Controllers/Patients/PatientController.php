@@ -49,13 +49,23 @@ class PatientController extends Controller
             'q' => ['required', 'string', 'min:2', 'max:100'],
         ]);
         $term = $filters['q'];
-        $patients = DB::table('pacientes')
-            ->where('activo', true)
-            ->where(function ($query) use ($term) {
-                $query->where(fn ($rutQuery) => Rut::whereMatches($rutQuery, 'pacientes.rut', $term))
-                    ->orWhere(fn ($nameQuery) => PersonName::whereMatches($nameQuery, 'pacientes', $term));
-            })
-            ->tap(fn ($query) => PersonName::orderBy($query, 'pacientes'))
+        $query = DB::table('pacientes')->where('activo', true);
+        if (preg_match('/^[0-9Kk.\s-]+$/u', $term)) {
+            $rut = Rut::limpiarRut($term);
+            if (Rut::validarRut($rut)) {
+                $query->where('pacientes.rut', $rut);
+            } elseif (preg_match('/^\d{6,8}$/', $rut) && ! str_contains($term, '-')) {
+                // El prefijo sobre el RUT normalizado permite usar el índice y acota las sugerencias.
+                $query->where('pacientes.rut', 'like', $rut.'%')->orderBy('pacientes.rut');
+            } else {
+                return response()->json([]);
+            }
+        } else {
+            PersonName::whereMatches($query, 'pacientes', $term);
+            PersonName::orderBy($query, 'pacientes');
+        }
+
+        $patients = $query
             ->limit(10)
             ->get(['rut', 'public_id', PersonName::expression('pacientes', 'nombre_completo')])
             ->each(function ($patient) use ($request, $recordAccess): void {

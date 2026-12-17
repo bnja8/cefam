@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Modules;
 
 use App\Http\Controllers\Controller;
 use App\Models\Usuario;
+use App\Rules\AvailableStaffRut;
 use App\Rules\UniquePersonContact;
 use App\Rules\PatientBirthDate;
 use App\Services\Audit\AuditLogger;
@@ -14,6 +15,7 @@ use App\Services\People\PersonaService;
 use App\Services\Records\RecordAccessService;
 use App\Services\Sedes\SedeContext;
 use App\Services\Sedes\SedeManagementLinkService;
+use App\Services\Sedes\StaffSiteTransfer;
 use App\Support\People\ChileanMobilePhone;
 use App\Support\People\Rut;
 use Illuminate\Http\JsonResponse;
@@ -29,7 +31,10 @@ use Illuminate\View\View;
 
 class UserManagementController extends Controller
 {
-    public function __construct(private readonly ModuleUserManagementService $management) {}
+    public function __construct(
+        private readonly ModuleUserManagementService $management,
+        private readonly StaffSiteTransfer $transfers
+    ) {}
 
     public function storeUser(
         Request $request,
@@ -55,12 +60,13 @@ class UserManagementController extends Controller
         ]);
         $data = $request->validate([
             'rut' => [
+                'bail',
                 'required',
                 'string',
                 'max:9',
                 'regex:/^\d{7,8}[0-9K]$/',
                 fn ($attribute, $value, $fail) => Rut::validarRut($value) ?: $fail('El RUT ingresado no es válido.'),
-                Rule::unique('usuarios', 'rut'),
+                new AvailableStaffRut('usuarios', $managementSedeId),
             ],
             // El nombre es opcional en esta primera validación porque puede provenir de la ficha de personal.
             'nombre' => ['nullable', 'string', 'max:50'],
@@ -251,6 +257,7 @@ class UserManagementController extends Controller
                 'usuarios.email',
                 'usuarios.email_verified_at',
                 'usuarios.activo',
+                'usuarios.sede_id',
                 'usuario_rol.rol_id',
                 'personal_salud.rut as personal_rut',
             ]);
@@ -265,6 +272,9 @@ class UserManagementController extends Controller
             ]), $request
         );
         $roles = $this->management->availableRoles((int) $user->rol_id, $managementSedeId);
+        $sites = $user->sede_id !== null && $this->transfers->allowed($request->user(), $userRut)
+            ? $this->transfers->destinations(true)
+            : collect();
 
         if ($request->expectsJson()) {
             return response()->json([
@@ -273,6 +283,7 @@ class UserManagementController extends Controller
                     'roles' => $roles,
                     'personal' => $this->management->availablePersonal($userRut, $managementSedeId),
                     'canChangeRole' => $userRut !== Auth::id(),
+                    'sites' => $sites,
                 ],
             ]);
         }
@@ -281,6 +292,7 @@ class UserManagementController extends Controller
             'user' => $user,
             'canToggleAccount' => $user->rut !== $request->user()?->rut,
             'roles' => $roles,
+            'sites' => $sites,
             'personal' => $this->management->availablePersonal($userRut, $managementSedeId),
             'managementSedeId' => $managementSedeId,
             'usersIndexUrl' => $siteLinks->signedRoute('users.index', 'usuarios', $managementSedeId, $request),
@@ -300,6 +312,19 @@ class UserManagementController extends Controller
         $this->authorizeAdministrator($audit, 'usuarios', $userRut);
         $user = $this->management->usersForManagementSite($managementSedeId)->where('rut', $userRut)->first();
         abort_unless($user, 404);
+
+        $actor = $request->user();
+        $canTransfer = $user->sede_id !== null && $this->transfers->allowed($actor, $userRut);
+        $site = $request->validate([
+            'sede_id' => ['prohibited'],
+            'sede_public_id' => $canTransfer
+                ? ['sometimes', 'uuid', Rule::exists('sedes', 'public_id')->where('activa', true)]
+                : ['prohibited'],
+        ]);
+        $targetSiteId = isset($site['sede_public_id'])
+            ? (int) DB::table('sedes')->where('public_id', $site['sede_public_id'])->value('sede_id')
+            : $user->sede_id;
+        $moving = (int) $targetSiteId !== (int) $user->sede_id;
 
         $emailInput = $request->input('email', $user->email);
         $request->merge([
@@ -323,7 +348,9 @@ class UserManagementController extends Controller
             'telefono' => ['nullable', 'string', 'regex:/^\+56 9 \d{8}$/'],
             'email' => ['nullable', 'email:rfc', 'max:254', new UniquePersonContact('email', $userRut)],
         ];
-        if ($userRut !== Auth::id()) {
+        if ($moving) {
+            $rules['rol_destino_id'] = ['required', 'integer'];
+        } elseif ($userRut !== Auth::id()) {
             $currentRoleId = DB::table('usuario_rol')
                 ->where('usuario_rut', $userRut)
                 ->value('rol_id');
@@ -341,7 +368,7 @@ class UserManagementController extends Controller
                 },
             ];
         }
-        $rules['personal_rut'] = [
+        $rules['personal_rut'] = $moving ? ['prohibited'] : [
             'nullable',
             'string',
             Rule::exists('personal_salud', 'rut')->where(fn ($query) => $query
@@ -358,7 +385,10 @@ class UserManagementController extends Controller
             abort_unless($requestedRole && $this->management->canAssignRole($requestedRole, $managementSedeId), 403);
         }
 
-        DB::transaction(function () use ($data, $userRut, $user, $emailChanged, $personas) {
+        DB::transaction(function () use ($data, $userRut, $user, $emailChanged, $personas, $actor, $moving, $targetSiteId) {
+            if ($moving) {
+                $this->transfers->moveAccount($actor, $userRut, $user->sede_id, $targetSiteId, $data['rol_destino_id']);
+            }
             $personas->update($userRut, [
                 'nombre' => $data['nombre'],
                 'apellidoPaterno' => $data['apellidoPaterno'],
@@ -379,7 +409,7 @@ class UserManagementController extends Controller
             DB::table('usuarios')->where('rut', $userRut)->update($changes);
             $personas->syncContactClaims($userRut);
 
-            if (array_key_exists('personal_rut', $data)) {
+            if (! $moving && array_key_exists('personal_rut', $data)) {
                 DB::table('personal_salud')->where('usuario_rut', $userRut)->update(['usuario_rut' => null]);
                 if ($data['personal_rut'] !== null) {
                     DB::table('personal_salud')->where('rut', $data['personal_rut'])
@@ -388,11 +418,15 @@ class UserManagementController extends Controller
                 }
             }
 
-            if ($userRut !== Auth::id()) {
+            if (! $moving && $userRut !== Auth::id()) {
                 DB::table('usuario_rol')->where('usuario_rut', $userRut)->delete();
                 DB::table('usuario_rol')->insert(['usuario_rut' => $userRut, 'rol_id' => $data['rol_id']]);
             }
         });
+        if ($moving) {
+            $managementSedeId = $targetSiteId;
+            $data['rol_id'] = $data['rol_destino_id'];
+        }
         if ($emailChanged && ! empty($data['email'])) {
             $emailContacts->sendVerification('usuario', $userRut);
         }

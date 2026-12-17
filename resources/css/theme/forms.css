@@ -150,6 +150,13 @@ textarea:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2
 .notice { padding: 14px 16px; border-radius: 8px; font-size: 12.5px; }
 .patient-identity-locked { background: #edf1f4 !important; color: #52616b !important; border-color: #c5cfd5 !important; cursor: not-allowed; }
 .person-identity-locked { background: #edf1f4 !important; color: #52616b !important; border-color: #c5cfd5 !important; cursor: not-allowed; }
+[data-person-lookup] .btn-primary:disabled {
+    background: #edf1f4;
+    color: #52616b;
+    border-color: #c5cfd5;
+    box-shadow: none;
+    transform: none;
+}
 
 [data-assessment-form] {
     display: grid;

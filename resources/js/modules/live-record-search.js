@@ -1,5 +1,6 @@
 // Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
-import { beginListingRequest, finishListingRequest } from './listing-requests';
+import { beginListingRequest, finishListingRequest } from './listing-requests.js';
+import { personSearchTerm } from './rut-validation.js';
 
 const SEARCH_DELAY = 450;
 
@@ -69,6 +70,7 @@ export const initializeLiveRecordSearch = () => {
 
     document.addEventListener('submit', async (event) => {
         const form = event.target;
+        window.clearTimeout(timers.get(form));
         if (!(form instanceof HTMLFormElement) || form.method.toLowerCase() !== 'post'
             || !form.hasAttribute('data-live-search') || form.hasAttribute('data-no-partial-navigation')) return;
 
@@ -120,7 +122,7 @@ export const initializeLiveRecordSearch = () => {
             }
         } finally {
             finishListingRequest(listingId, controller);
-            controllers.delete(form);
+            if (controllers.get(form) === controller) controllers.delete(form);
             container.removeAttribute('aria-busy');
         }
     });
@@ -135,8 +137,16 @@ export const initializeLiveRecordSearch = () => {
         const previousTimer = timers.get(form);
         if (previousTimer !== undefined) window.clearTimeout(previousTimer);
 
+        let delay = SEARCH_DELAY;
+        if (input.hasAttribute('data-live-rut-search')) {
+            controllers.get(form)?.abort();
+            const search = personSearchTerm(input.value, delay);
+            if (!search) return;
+            delay = search.delay;
+        }
+
         if (form.method.toLowerCase() === 'post') {
-            timers.set(form, window.setTimeout(() => form.requestSubmit(), SEARCH_DELAY));
+            timers.set(form, window.setTimeout(() => form.requestSubmit(), delay));
             return;
         }
         if (form.method.toLowerCase() !== 'get') return;
@@ -169,7 +179,7 @@ export const initializeLiveRecordSearch = () => {
                 console.error('No se pudo actualizar la búsqueda.', error);
                 navigateTo(url);
             }
-        }, SEARCH_DELAY));
+        }, delay));
     });
 
     document.addEventListener('click', (event) => {

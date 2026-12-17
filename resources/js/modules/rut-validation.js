@@ -29,12 +29,27 @@ const isValidRut = (rut) => {
     return verifier === normalizedRut.slice(-1);
 };
 
+// Solo para buscadores. Los formularios de registro siguen exigiendo el RUT válido.
+export const personSearchTerm = (value, delay) => {
+    const term = value.trim();
+    if (!/^[\d\s.Kk-]+$/.test(term)) return { term, delay };
+    const rut = cleanRut(term);
+    if (!isValidRut(rut)) {
+        if (!/^\d{6,8}$/.test(rut) || term.includes('-')) return null;
+        return { term: rut, delay: 600, prefix: true };
+    }
+    // Ocho cifras pueden ser un RUT corto válido o el inicio de uno de nueve.
+    return { term: rut, delay: /^\d{8}$/.test(rut) ? 800 : delay };
+};
+
 // Activa la validación de RUT en los formularios.
 export const initializeRutValidation = () => {
     window.limpiarRut = cleanRut;
     window.validarRut = isValidRut;
 
     document.querySelectorAll('[data-rut-input], input[name="rut"], input[name$="_rut"], [data-rut-search-input]').forEach((input) => {
+        if (input.dataset.rutInitialized) return;
+        input.dataset.rutInitialized = 'true';
         const formatRutField = () => {
             if (!input.matches('[data-rut-input]')
                 && !/^[\d\s.-]*[0-9Kk]?$/i.test(input.value)) return;
@@ -45,7 +60,7 @@ export const initializeRutValidation = () => {
         const error = document.getElementById(input.getAttribute('aria-describedby'));
         // Valida el campo y actualiza sus mensajes de accesibilidad.
         const validateRutField = () => {
-            if (!shouldValidate) return true;
+            if (!shouldValidate || input.matches(':disabled')) return true;
             const value = input.value.trim();
             const valid = value === '' ? !input.required : isValidRut(value);
             input.setCustomValidity(valid ? '' : 'El RUT ingresado no es válido.');
@@ -63,6 +78,7 @@ export const initializeRutValidation = () => {
             validateRutField();
         });
         input.form?.addEventListener('submit', (event)  => {
+            if (input.matches(':disabled')) return;
             if (!validateRutField()) {
                 event.preventDefault();
                 input.reportValidity();

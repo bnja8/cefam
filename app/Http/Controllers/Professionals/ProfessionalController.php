@@ -5,12 +5,14 @@ namespace App\Http\Controllers\Professionals;
 
 use App\Http\Controllers\Controller;
 use App\Models\Usuario;
+use App\Rules\AvailableStaffRut;
 use App\Rules\PatientBirthDate;
 use App\Services\Audit\AuditLogger;
 use App\Services\People\PersonaService;
 use App\Services\Records\RecordAccessService;
 use App\Services\Sedes\SedeContext;
 use App\Services\Sedes\SedeManagementLinkService;
+use App\Services\Sedes\StaffSiteTransfer;
 use App\Support\People\ChileanMobilePhone;
 use App\Support\People\PersonName;
 use App\Support\People\Rut;
@@ -26,6 +28,8 @@ use Illuminate\View\View;
 
 class ProfessionalController extends Controller
 {
+    public function __construct(private readonly StaffSiteTransfer $transfers) {}
+
     private const PROFESSIONAL_TYPES = [
         'Médico General',
         'Médico Cirujano',
@@ -209,23 +213,19 @@ class ProfessionalController extends Controller
         ]);
         $sedeContext = app(SedeContext::class);
         $canChooseSede = $this->canChooseSede($user);
+        $sedeId = $canChooseSede
+            ? DB::table('sedes')->where('public_id', $request->string('sede_public_id')->toString())
+                ->where('activa', true)->value('sede_id')
+            : $sedeContext->writeSedeId();
         $rules = [
             'rut' => [
+                'bail',
                 'required',
                 'string',
                 'max:9',
                 'regex:/^\d{7,8}[0-9K]$/',
                 fn ($attribute, $value, $fail) => Rut::validarRut($value) ?: $fail('El RUT ingresado no es válido.'),
-                Rule::unique('personal_salud', 'rut'),
-                function ($attribute, $value, $fail): void {
-                    $query = DB::table('personal_salud');
-                    Rut::whereEquals($query, 'personal_salud.rut', $value);
-                    $storedRut = $query->value('rut');
-
-                    if (is_string($storedRut) && $storedRut !== $value) {
-                        $fail('Ya existe un registro de personal de salud con este RUT.');
-                    }
-                },
+                new AvailableStaffRut('personal_salud', $sedeId),
             ],
             'nombre' => ['required', 'string', 'max:50'],
             'apellidoPaterno' => ['required', 'string', 'max:50'],
@@ -243,16 +243,8 @@ class ProfessionalController extends Controller
             'sede_public_id.exists' => 'La sede seleccionada no está activa. Elige una sede disponible.',
             'sede_public_id.uuid' => 'Selecciona una sede de la lista.',
         ]);
-        if ($canChooseSede) {
-            $sedeId = (int) DB::table('sedes')
-                ->where('public_id', $data['sede_public_id'])
-                ->where('activa', true)
-                ->value('sede_id');
-            unset($data['sede_public_id']);
-            abort_unless($sedeId > 0, 422);
-        } else {
-            $sedeId = $sedeContext->writeSedeId();
-        }
+        unset($data['sede_public_id']);
+        abort_unless($sedeId > 0, 422);
 
         $publicId = (string) Str::uuid();
         $accountRut = DB::transaction(function () use ($data, $sedeId, $publicId, $audit, $personas): ?string {
@@ -328,8 +320,10 @@ class ProfessionalController extends Controller
         abort_unless($professional, 404);
         $user = Auth::user();
         abort_unless($user instanceof Usuario, 403);
-        $canChooseSede = $this->canChooseSede($user);
-        $sites = $this->siteOptions($canChooseSede, (int) $professional->sede_id);
+        $canChooseSede = $this->transfers->allowed($user, $professional->usuario_rut);
+        $sites = $canChooseSede
+            ? $this->transfers->destinations($professional->usuario_rut !== null)
+            : $this->siteOptions(false, (int) $professional->sede_id);
 
         $updateRoute = $request->routeIs('api.v1.*') ? 'api.v1.professionals.update' : 'professionals.update';
         $professional->update_url = $recordAccess->signedRoute(
@@ -349,6 +343,7 @@ class ProfessionalController extends Controller
                     'sites' => $sites->map(fn ($site) => [
                         'public_id' => $site->public_id,
                         'nombre' => $site->nombre,
+                        'roles' => $site->roles ?? [],
                     ]),
                 ],
             ]);
@@ -377,8 +372,11 @@ class ProfessionalController extends Controller
             ]);
         abort_unless($professional, 404);
 
-        $canChooseSede = $this->canChooseSede($user);
+        $canChooseSede = $this->transfers->allowed($user, $professional->usuario_rut);
+        $previousSedeId = (int) $professional->sede_id;
         $rules = [
+            'sede_id' => ['prohibited'],
+            'rol_destino_id' => $canChooseSede && $professional->usuario_rut !== null ? ['nullable', 'integer'] : ['prohibited'],
             'nombre' => ['required', 'string', 'max:50'],
             'apellidoPaterno' => ['required', 'string', 'max:50'],
             'apellidoMaterno' => ['required', 'string', 'max:50'],
@@ -390,29 +388,30 @@ class ProfessionalController extends Controller
         ];
         $rules['sede_public_id'] = $canChooseSede
             ? ['required', 'uuid', Rule::exists('sedes', 'public_id')->where('activa', true)]
-            : ['prohibited'];
+            : ['sometimes', 'uuid', Rule::exists('sedes', 'public_id')->where('sede_id', $previousSedeId)];
         $data = $request->validate($rules, [
             'sede_public_id.required' => 'Selecciona la sede a la que quedará asignado el personal.',
-            'sede_public_id.exists' => 'La sede seleccionada no está activa. Elige una sede disponible.',
+            'sede_public_id.exists' => $canChooseSede ? 'Selecciona una sede activa.' : 'Solo Gerencia puede cambiar la sede del personal.',
             'sede_public_id.uuid' => 'Selecciona una sede de la lista.',
         ]);
         $data['activo'] = $request->boolean('activo');
-        $previousSedeId = (int) $professional->sede_id;
         $targetSedeId = $previousSedeId;
         if ($canChooseSede) {
             $targetSedeId = (int) DB::table('sedes')
                 ->where('public_id', $data['sede_public_id'])
                 ->where('activa', true)
                 ->value('sede_id');
-            unset($data['sede_public_id']);
             abort_unless($targetSedeId > 0, 422);
         }
+        $roleId = $data['rol_destino_id'] ?? null;
+        unset($data['sede_public_id'], $data['rol_destino_id'], $data['sede_id']);
 
-        DB::transaction(function () use ($sedeContext, $professionalPublicId, $targetSedeId, $data, $personas): void {
+        DB::transaction(function () use ($sedeContext, $professionalPublicId, $previousSedeId, $targetSedeId, $data, $personas, $user, $roleId): void {
             $lockedProfessional = $sedeContext->scope(DB::table('personal_salud'), 'personal_salud.sede_id')
                 ->where('public_id', $professionalPublicId)
+                ->where('sede_id', $previousSedeId)
                 ->lockForUpdate()
-                ->first(['rut', 'sede_id']);
+                ->first(['rut', 'sede_id', 'usuario_rut']);
             abort_unless($lockedProfessional, 404);
 
             $targetSiteIsActive = DB::table('sedes')
@@ -421,6 +420,10 @@ class ProfessionalController extends Controller
                 ->lockForUpdate()
                 ->exists();
             abort_unless($targetSiteIsActive, 422);
+
+            if ($targetSedeId !== $previousSedeId && $lockedProfessional->usuario_rut !== null) {
+                $this->transfers->moveAccount($user, $lockedProfessional->usuario_rut, $previousSedeId, $targetSedeId, $roleId);
+            }
 
             $personas->update($lockedProfessional->rut, [
                 'nombre' => $data['nombre'],
@@ -432,7 +435,7 @@ class ProfessionalController extends Controller
             unset($data['nombre'], $data['apellidoPaterno'], $data['apellidoMaterno'], $data['fecha_nacimiento'], $data['telefono']);
             DB::table('personal_salud')
                 ->where('rut', $lockedProfessional->rut)
-                ->where('sede_id', $lockedProfessional->sede_id)
+                ->where('public_id', $professionalPublicId)
                 ->update($data + ['sede_id' => $targetSedeId]);
             $personas->syncContactClaims($lockedProfessional->rut);
         });
@@ -485,7 +488,7 @@ class ProfessionalController extends Controller
     private function canChooseSede(Usuario $user): bool
     {
         return $user->isSystemAdmin()
-            || ($user->isGerencia() && ! $user->isSiteAdmin());
+            || ($user->isGerencia() && ! app(SedeContext::class)->isAuditingSite($user));
     }
 
     private function siteOptions(bool $canChooseAnySite, ?int $currentSedeId): Collection

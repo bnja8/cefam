@@ -5,6 +5,7 @@ namespace Tests\Feature;
 
 use App\Models\Usuario;
 use App\Services\Records\RecordAccessService;
+use App\Services\Sedes\SiteRoleTemplateService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -231,6 +232,180 @@ class PersonAdministrationApiTest extends TestCase
         $this->assertDatabaseHas('personas_autorizadas', ['persona_autorizada_id' => $authorizedPersonId, 'activo' => true]);
         $this->assertDatabaseHas('programas_salud', ['programa_id' => $program['programa_id'], 'nombre' => 'Programa API actualizado', 'activo' => false]);
         $this->assertDatabaseHas('usuarios', ['rut' => '111111111', 'activo' => false]);
+    }
+
+    public function test_patient_lookup_prefills_contact_and_consent_only_for_the_patient_form(): void
+    {
+        $this->actingAs(Usuario::findOrFail('12345674'));
+        $rut = '123456785';
+        DB::table('pacientes')->where('rut', $rut)->update([
+            'email' => 'paciente@example.test',
+            'email_consent_at' => now(),
+        ]);
+
+        $this->getJson(route('people.lookup', ['rut' => $rut, 'tipo' => 'pacientes']))->assertOk()
+            ->assertJsonPath('records.pacientes.email', 'paciente@example.test')
+            ->assertJsonPath('records.pacientes.email_consent', true)
+            ->assertJsonMissingPath('records.pacientes.email_consent_at');
+
+        $this->getJson(route('people.lookup', ['rut' => $rut, 'tipo' => 'personal_salud']))->assertOk()
+            ->assertJsonMissingPath('records.pacientes.email')
+            ->assertJsonMissingPath('records.pacientes.email_consent');
+    }
+
+    public function test_staff_lookup_returns_the_record_and_rejects_duplicate_registrations_across_sites(): void
+    {
+        $this->actingAs(Usuario::findOrFail('12345674'));
+        $source = DB::table('sedes')->where('nombre', 'Sede Principal')->first();
+        $target = $this->anotherSite();
+        $rut = '123456785';
+        DB::table('personal_salud')->where('rut', $rut)->update(['especialidad' => 'Pediatría']);
+        $lookup = route('people.lookup', ['rut' => '12.345.678-5', 'tipo' => 'personal_salud']);
+        $this->getJson($lookup)->assertOk()
+            ->assertJsonPath('records.personal_salud.nombre', 'María')
+            ->assertJsonPath('records.personal_salud.especialidad', 'Pediatría')
+            ->assertJsonPath('records.personal_salud.tipo_profesional', 'Médico Cirujano')
+            ->assertJsonPath('records.personal_salud.sede_public_id', $source->public_id)
+            ->assertJsonPath('records.personal_salud.tiene_cuenta', false)
+            ->assertJsonPath('conflict', 'Ya existe un registro de personal de salud con este RUT.');
+
+        $role = DB::table('roles')->where('sede_id', $source->sede_id)->where('nombre', 'Médico')->value('rol_id');
+        $this->postJson(route('users.store'), [
+            'rut' => $rut, 'rol_id' => $role, 'password' => 'Clave-temporal-2026',
+        ])->assertCreated()->assertJsonPath('data.personal_rut', $rut);
+
+        $message = 'Este personal ya se encuentra en una sede activa. Solo Gerencia puede cambiarlo de sede.';
+        $this->getJson($lookup)->assertOk()->assertJsonPath('conflict', $message)
+            ->assertJsonPath('records.personal_salud.tiene_cuenta', true);
+        $this->postJson(route('professionals.store'), [
+            'rut' => '12.345.678-5', 'sede_public_id' => $target->public_id,
+            'nombre' => 'Otra', 'apellidoPaterno' => 'Ficha', 'apellidoMaterno' => 'Duplicada',
+            'tipo_profesional' => 'Enfermera', 'fecha_nacimiento' => '1990-01-01',
+        ])->assertUnprocessable()->assertJsonPath('errors.rut.0', $message);
+
+        $admin = DB::table('roles')->where('slug', 'admin-sede-'.$target->sede_id)->value('rol_id');
+        DB::table('usuario_rol')->where('usuario_rut', '12345674')->update(['rol_id' => $admin]);
+        DB::table('usuarios')->where('rut', '12345674')->update(['sede_id' => $target->sede_id]);
+        $this->actingAs(Usuario::findOrFail('12345674'));
+        $this->getJson($lookup)->assertOk()->assertJsonPath('conflict', $message)
+            ->assertJsonMissingPath('records.personal_salud.nombre')->assertJsonMissingPath('records.usuarios');
+        $this->getJson(route('people.lookup', ['rut' => $rut, 'tipo' => 'usuarios']))
+            ->assertOk()->assertJsonPath('conflict', $message)->assertJsonMissingPath('records.usuarios')
+            ->assertJsonMissingPath('staffIdentity');
+        $this->postJson(route('users.store'), [
+            'rut' => $rut, 'rol_id' => $admin, 'password' => 'Clave-temporal-2026',
+        ])->assertUnprocessable()->assertJsonPath('errors.rut.0', $message);
+        $this->assertDatabaseHas('personal_salud', ['rut' => $rut, 'sede_id' => $source->sede_id, 'usuario_rut' => $rut]);
+    }
+
+    public function test_account_conflict_keeps_visible_staff_details_without_linking_across_sites(): void
+    {
+        $this->actingAs(Usuario::findOrFail('12345674'));
+        $staff = DB::table('personal_salud')->where('rut', '123456785')->first();
+        $other = $this->anotherSite();
+        DB::table('usuarios')->insert([
+            'rut' => $staff->rut, 'persona_id' => $staff->persona_id, 'sede_id' => $other->sede_id,
+            'public_id' => (string) Str::uuid(), 'password_hash' => bcrypt('Test-only-password'), 'activo' => true,
+        ]);
+        $lookup = route('people.lookup', ['rut' => '12.345.678-5', 'tipo' => 'usuarios']);
+        $message = 'Este personal ya se encuentra en una sede activa. Solo Gerencia puede cambiarlo de sede.';
+        $this->getJson($lookup)->assertOk()->assertJsonPath('conflict', $message)
+            ->assertJsonMissingPath('records.usuarios')
+            ->assertJsonPath('records.personal_salud.nombre', 'María')
+            ->assertJsonPath('records.personal_salud.apellidoPaterno', 'González')
+            ->assertJsonPath('records.personal_salud.apellidoMaterno', 'López')
+            ->assertJsonPath('records.personal_salud.fecha_nacimiento', '1958-03-12')
+            ->assertJsonPath('records.personal_salud.telefono', '912345678');
+
+        $third = $this->anotherSite('Sede adicional');
+        $this->withSession(['active_sede_id' => $third->sede_id])->getJson($lookup)
+            ->assertOk()->assertJsonPath('conflict', $message)
+            ->assertJsonMissingPath('records.personal_salud')->assertJsonMissingPath('records.usuarios')
+            ->assertJsonPath('staffIdentity.nombre', 'María');
+        $this->assertDatabaseHas('personal_salud', ['rut' => $staff->rut, 'usuario_rut' => null, 'sede_id' => $staff->sede_id]);
+        $this->assertDatabaseHas('usuarios', ['rut' => $staff->rut, 'sede_id' => $other->sede_id]);
+    }
+
+    public function test_an_account_created_first_can_only_be_registered_as_staff_at_its_own_site(): void
+    {
+        $this->actingAs(Usuario::findOrFail('12345674'));
+        $source = DB::table('sedes')->where('nombre', 'Sede Principal')->first();
+        $target = $this->anotherSite();
+        $identity = [
+            'rut' => '11.111.111-1', 'nombre' => 'Prueba', 'apellidoPaterno' => 'Cuenta',
+            'apellidoMaterno' => 'Local', 'fecha_nacimiento' => '1990-01-01',
+        ];
+        $this->postJson(route('users.store'), $identity + [
+            'rol_id' => DB::table('roles')->where('sede_id', $source->sede_id)->where('nombre', 'Médico')->value('rol_id'),
+            'password' => 'Clave-temporal-2026',
+        ])->assertCreated()->assertJsonPath('data.personal_rut', null);
+
+        $staff = $identity + ['tipo_profesional' => 'Médico General'];
+        $this->getJson(route('people.lookup', [
+            'rut' => $identity['rut'], 'tipo' => 'personal_salud', 'sede_public_id' => $target->public_id,
+        ]))->assertOk()->assertJsonMissingPath('records.usuarios')
+            ->assertJsonPath('conflict', 'Este personal ya se encuentra en una sede activa. Solo Gerencia puede cambiarlo de sede.');
+        $this->postJson(route('professionals.store'), $staff + ['sede_public_id' => $target->public_id])
+            ->assertUnprocessable()->assertJsonValidationErrors('rut');
+        $this->postJson(route('professionals.store'), $staff + ['sede_public_id' => $source->public_id])
+            ->assertCreated()->assertJsonPath('data.cuenta_vinculada', true);
+        $this->assertDatabaseHas('personal_salud', ['rut' => '111111111', 'usuario_rut' => '111111111', 'sede_id' => $source->sede_id]);
+    }
+
+    public function test_only_institutional_gerencia_can_transfer_staff_and_their_account_with_a_destination_role(): void
+    {
+        $this->actingAs(Usuario::findOrFail('12345674'));
+        $source = DB::table('sedes')->where('nombre', 'Sede Principal')->first();
+        $target = $this->anotherSite();
+        $staff = DB::table('personal_salud')->where('rut', '123456785')->first();
+        $sourceRole = DB::table('roles')->where('sede_id', $source->sede_id)->where('nombre', 'Médico')->value('rol_id');
+        $targetRole = DB::table('roles')->where('sede_id', $target->sede_id)->where('nombre', 'Médico')->value('rol_id');
+        $accountId = $this->postJson(route('users.store'), [
+            'rut' => $staff->rut, 'rol_id' => $sourceRole, 'password' => 'Clave-temporal-2026',
+        ])->assertCreated()->json('data.public_id');
+        $staffUrl = fn ($action) => $this->signedRecordUrl('professionals.'.$action, 'personal', $staff->public_id, 'professionalPublicId');
+        $userUrl = fn ($action) => $this->signedRecordUrl('users.'.$action, 'usuarios', $accountId, 'userPublicId');
+        $data = [
+            'rut' => $staff->rut, 'nombre' => 'María', 'apellidoPaterno' => 'González', 'apellidoMaterno' => 'López',
+            'fecha_nacimiento' => '1958-03-12', 'tipo_profesional' => 'Médico Cirujano', 'activo' => true,
+            'sede_public_id' => $target->public_id,
+        ];
+        $this->getJson($staffUrl('edit'))->assertOk()->assertJsonPath('options.canChooseSede', false);
+        $this->putJson($staffUrl('update'), $data)->assertUnprocessable()->assertJsonValidationErrors('sede_public_id');
+        $this->putJson($userUrl('update'), $data)->assertUnprocessable()->assertJsonValidationErrors('sede_public_id');
+
+        $gerencia = DB::table('roles')->where('slug', 'gerencia')->value('rol_id');
+        DB::table('usuario_rol')->where('usuario_rut', '12345674')->update(['rol_id' => $gerencia]);
+        $this->actingAs(Usuario::findOrFail('12345674'))->withSession(['auditor_site_id' => $source->sede_id]);
+        $this->putJson($staffUrl('update'), $data)->assertUnprocessable()->assertJsonValidationErrors('sede_public_id');
+        session()->forget(['auditor_site_id', 'auditor_role_id']);
+        $this->get($staffUrl('edit'))->assertOk()->assertSee('name="rol_destino_id"', false);
+        $this->putJson($staffUrl('update'), $data + ['rol_destino_id' => $sourceRole])
+            ->assertUnprocessable()->assertJsonValidationErrors('rol_destino_id');
+        $this->assertDatabaseHas('usuarios', ['rut' => $staff->rut, 'sede_id' => $source->sede_id]);
+        $this->putJson($staffUrl('update'), $data + ['rol_destino_id' => $targetRole])->assertOk();
+        $this->assertDatabaseHas('personal_salud', ['rut' => $staff->rut, 'sede_id' => $target->sede_id, 'usuario_rut' => $staff->rut]);
+        $this->assertDatabaseHas('usuarios', ['rut' => $staff->rut, 'sede_id' => $target->sede_id, 'auth_session_version' => 1]);
+        $this->assertDatabaseHas('usuario_rol', ['usuario_rut' => $staff->rut, 'rol_id' => $targetRole]);
+        $this->assertDatabaseMissing('usuario_rol', ['usuario_rut' => $staff->rut, 'rol_id' => $sourceRole]);
+
+        $this->get($userUrl('edit'))->assertOk()->assertSee('name="rol_destino_id"', false);
+        $data['sede_public_id'] = $source->public_id;
+        $this->putJson($userUrl('update'), $data + ['rol_destino_id' => $sourceRole])->assertOk();
+        $this->assertDatabaseHas('personal_salud', ['rut' => $staff->rut, 'sede_id' => $source->sede_id]);
+        $this->assertDatabaseHas('usuarios', ['rut' => $staff->rut, 'sede_id' => $source->sede_id, 'auth_session_version' => 2]);
+    }
+
+    private function anotherSite(string $name = 'Sede destino'): object
+    {
+        $city = DB::table('ciudades')->first();
+        $id = DB::table('sedes')->insertGetId([
+            'public_id' => (string) Str::uuid(), 'nombre' => $name, 'activa' => true,
+            'region_id' => $city->region_id, 'ciudad_id' => $city->ciudad_id, 'calle' => 'Calle 123',
+        ]);
+        app(SiteRoleTemplateService::class)->provisionForSite($id);
+
+        return DB::table('sedes')->where('sede_id', $id)->first();
     }
 
     public function test_existing_role_rules_and_validation_errors_are_preserved(): void

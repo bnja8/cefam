@@ -86,22 +86,30 @@ export const initializeDynamicForms = () => {
         return new Intl.DateTimeFormat('es-CL').format(new Date(year, month - 1, day));
     };
     const fetchLotOptions = async (select, productId) => {
-        const requestId = String(Number(select.dataset.optionsRequest || 0) + 1);
-        select.dataset.optionsRequest = requestId;
         select._optionsController?.abort();
+        if (!productId) return null;
         const controller = new AbortController();
         select._optionsController = controller;
         const url = new URL(select.dataset.optionsUrl, window.location.origin);
         url.searchParams.set('producto_id', productId);
-        const response = await fetch(url, {
-            headers: { Accept: 'application/json' },
-            signal: controller.signal,
-        });
-        const result = await response.json();
-        if (requestId !== select.dataset.optionsRequest) return null;
-        if (!response.ok) throw new Error(result.message || 'No se pudieron cargar los lotes.');
-        if (!Array.isArray(result?.lotes)) throw new Error('La respuesta no contiene la lista de lotes.');
-        return result;
+        const timeout = window.setTimeout(() => controller.abort(new Error('Se agotó el tiempo para cargar los lotes.')), 15000);
+        try {
+            const response = await fetch(url, {
+                headers: { Accept: 'application/json' },
+                signal: controller.signal,
+            });
+            const result = await response.json();
+            controller.signal.throwIfAborted();
+            if (!response.ok) throw new Error(result.message || 'No se pudieron cargar los lotes.');
+            if (!Array.isArray(result?.lotes)) throw new Error('La respuesta no contiene la lista de lotes.');
+            return result;
+        } catch (error) {
+            if (select._optionsController !== controller) return null;
+            if (controller.signal.aborted) throw controller.signal.reason;
+            throw error;
+        } finally {
+            window.clearTimeout(timeout);
+        }
     };
 
     const bindInventoryAdjustmentRow = (row) => {
@@ -144,12 +152,11 @@ export const initializeDynamicForms = () => {
         };
         const updateLots = async () => {
             const selectedLot = lot.value || lot.dataset.selectedLot || '';
-            lot.replaceChildren(new Option(product.value ? 'Cargando lotes?' : 'Selecciona un producto primero', ''));
+            lot.replaceChildren(new Option(product.value ? 'Cargando lotes…' : 'Selecciona un producto primero', ''));
             lot.disabled = !product.value;
             lotOptions = new Map();
             updateAvailableLocations();
             updateStockLabel();
-            if (!product.value) return;
             try {
                 const result = await fetchLotOptions(lot, product.value);
                 if (!result || !lot.isConnected) return;
@@ -202,11 +209,10 @@ export const initializeDynamicForms = () => {
         };
         const updateLots = async () => {
             const selectedLot = lot.value || lot.dataset.selectedLot || '';
-            lot.replaceChildren(new Option(product.value ? 'Cargando lotes?' : 'Selecciona un producto primero', ''));
+            lot.replaceChildren(new Option(product.value ? 'Cargando lotes…' : 'Selecciona un producto primero', ''));
             lot.disabled = !product.value;
             origin.value = '';
             updateDestinationLocations();
-            if (!product.value) return;
             try {
                 const result = await fetchLotOptions(lot, product.value);
                 if (!result || !lot.isConnected) return;
@@ -290,6 +296,8 @@ export const initializeDynamicForms = () => {
     document.querySelectorAll('[data-program-quota-row]').forEach(bindProgramQuotaRow);
 
     document.querySelectorAll('[data-add-row]').forEach((button)  => {
+        if (button.dataset.addRowBound) return;
+        button.dataset.addRowBound = 'true';
         button.addEventListener('click', ()  => {
             const target = document.getElementById(button.dataset.addRow);
             const template = document.getElementById(`${button.dataset.addRow.replace(/-details$/, '')}-detail-template`);
@@ -371,6 +379,8 @@ export const initializeDynamicForms = () => {
     document.querySelectorAll('[data-adjustment-row]').forEach(bindInventoryAdjustmentRow);
     document.querySelectorAll('[data-transfer-row]').forEach(bindTransferRow);
     document.querySelectorAll('[data-distinct-products-list]').forEach((list)  => {
+        if (list.dataset.distinctProductsBound) return;
+        list.dataset.distinctProductsBound = 'true';
         list.addEventListener('change', (event)  => {
             if (event.target.matches('[data-distinct-products]')) refreshDistinctProductOptions(list);
         });

@@ -79,15 +79,12 @@ const initializeProgress = (form) => {
 
     const update = () => {
         const controls = requiredControlsFor(form);
-        if (controls.length < 5) {
-            progress.hidden = true;
-            return;
-        }
+        progress.toggleAttribute('hidden', controls.length < 5);
+        if (controls.length < 5) return;
 
         const completeCount = controls.filter((control) => isComplete(control, form)).length;
         const percent = Math.round((completeCount / controls.length) * 100);
         const complete = completeCount === controls.length;
-        progress.hidden = false;
         progress.dataset.complete = String(complete);
         track.setAttribute('aria-valuenow', String(percent));
         bar.style.setProperty('--form-progress', `${percent}%`);
@@ -99,7 +96,10 @@ const initializeProgress = (form) => {
 
     form.addEventListener('input', update);
     form.addEventListener('change', update);
-    new MutationObserver(update).observe(form, {
+    new MutationObserver((records) => {
+        // Los cambios de la propia barra nunca deben provocar otro cálculo.
+        if (records.some(({ target }) => !progress.contains(target))) update();
+    }).observe(form, {
         attributes: true,
         attributeFilter: ['disabled', 'hidden', 'required'],
         childList: true,

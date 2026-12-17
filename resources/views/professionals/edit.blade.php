@@ -14,18 +14,7 @@
                 <div class="form-group"><label for="fecha_nacimiento">Fecha de nacimiento *</label><input class="form-control" id="fecha_nacimiento" name="fecha_nacimiento" type="date" min="{{ \App\Rules\PatientBirthDate::MINIMUM_DATE }}" max="{{ now()->toDateString() }}" value="{{ old('fecha_nacimiento', $professional->fecha_nacimiento) }}" required></div>
                 <x-phone-input id="telefono-personal" :value="$professional->telefono" />
                 @if ($canChooseSede)
-                    @php($currentSitePublicId = $sites->firstWhere('sede_id', (int) $professional->sede_id)?->public_id)
-                    <div class="form-group">
-                        <label for="sede-personal-edit">Sede de asignación *</label>
-                        <select class="form-control" id="sede-personal-edit" name="sede_public_id" required>
-                            <option value="">Selecciona una sede activa</option>
-                            @foreach ($sites as $site)
-                                <option value="{{ $site->public_id }}" @selected(old('sede_public_id', $currentSitePublicId) === $site->public_id)>{{ $site->nombre }}</option>
-                            @endforeach
-                        </select>
-                        <small>Al guardar, el profesional quedará asociado a la sede seleccionada.</small>
-                        @error('sede_public_id')<small class="field-error">{{ $message }}</small>@enderror
-                    </div>
+                    <x-staff-site-select :sites="$sites" :current-site-id="$professional->sede_id" :with-account="$professional->usuario_rut !== null" />
                 @else
                     <div class="form-group">
                         <label for="sede-personal-edit">Sede asignada</label>

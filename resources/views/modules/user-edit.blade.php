@@ -14,6 +14,9 @@
                 <div class="form-group"><label for="fecha_nacimiento">Fecha de nacimiento *</label><input class="form-control" id="fecha_nacimiento" name="fecha_nacimiento" type="date" min="{{ \App\Rules\PatientBirthDate::MINIMUM_DATE }}" max="{{ now()->toDateString() }}" value="{{ old('fecha_nacimiento', $user->fecha_nacimiento) }}" required></div>
                 <x-phone-input id="telefono" :value="$user->telefono" />
                 <div class="form-group"><label for="email">Correo electrónico</label><input class="form-control" id="email" type="email" name="email" value="{{ old('email', $user->email) }}" maxlength="254" autocomplete="email">@if ($user->email)<small class="muted">{{ $user->email_verified_at ? 'Correo confirmado' : 'Pendiente de confirmación' }}</small>@endif @error('email')<small class="field-error">{{ $message }}</small>@enderror</div>
+                @if ($sites->isNotEmpty())
+                    <x-staff-site-select :sites="$sites" :current-site-id="$user->sede_id" :with-account="true" />
+                @endif
                 @if ($canToggleAccount)
                     <div class="form-group"><label for="rol_id">Rol *</label><select class="form-control" id="rol_id" name="rol_id" required>@foreach ($roles as $role)<option value="{{ $role->rol_id }}" @selected(old('rol_id', $user->rol_id) == $role->rol_id)>{{ $role->nombre }}{{ ! $role->activo ? ' (desactivado)' : '' }}</option>@endforeach</select></div>
                 @else

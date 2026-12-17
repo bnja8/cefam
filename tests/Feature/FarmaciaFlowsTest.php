@@ -663,6 +663,41 @@ class FarmaciaFlowsTest extends TestCase
             ->assertDontSee('María González López');
     }
 
+    public function test_patient_picker_searches_by_prefix_from_six_digits_and_by_exact_valid_rut(): void
+    {
+        DB::enableQueryLog();
+        try {
+            foreach (['12', '1.234', '12.345', '12.345.678-9'] as $partial) {
+                $this->getJson(route('patients.api.search', ['q' => $partial]))
+                    ->assertOk()->assertExactJson([]);
+            }
+            $this->assertStringNotContainsString('from pacientes', str_replace(
+                ['"', '`'], '', strtolower(implode("\n", array_column(DB::getQueryLog(), 'query')))
+            ));
+        } finally {
+            DB::disableQueryLog();
+            DB::flushQueryLog();
+        }
+
+        foreach (['123456793' => true, '123456807' => false] as $rut => $active) {
+            $personaId = DB::table('personas')->insertGetId([
+                'rut' => (string) $rut, 'nombres' => 'Prueba', 'apellido_paterno' => 'Prefijo',
+                'apellido_materno' => 'Paciente', 'fecha_nacimiento' => '1990-01-01',
+            ], 'persona_id');
+            DB::table('pacientes')->insert(['rut' => (string) $rut, 'persona_id' => $personaId, 'activo' => $active]);
+        }
+        foreach (['123.456', '123456', '1.234.567'] as $prefix) {
+            $this->getJson(route('patients.api.search', ['q' => $prefix]))
+                ->assertOk()->assertJsonCount(2)
+                ->assertJsonPath('0.rut', '123456785')->assertJsonPath('1.rut', '123456793');
+        }
+        $this->getJson(route('patients.api.search', ['q' => '234567']))->assertOk()->assertExactJson([]);
+        foreach (['12.345.678', '12.345.678-5', '123456785'] as $rut) {
+            $this->getJson(route('patients.api.search', ['q' => $rut]))
+                ->assertOk()->assertJsonCount(1)->assertJsonPath('0.rut', '123456785');
+        }
+    }
+
     public function test_dispensation_patient_search_returns_only_matching_active_patients(): void
     {
         $inactivePatientRut = Rut::limpiarRut('15.876.543-8');

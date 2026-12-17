@@ -1,4 +1,6 @@
 // Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
+import { personSearchTerm } from './rut-validation.js';
+
 let dismissalHandlerInitialized = false;
 
 export const initializePatientSearch = () /* Callback que procesa el paso actual. */ => {
@@ -33,9 +35,16 @@ export const initializePatientSearch = () /* Callback que procesa el paso actual
 
         let timer;
         let controller;
+        let currentTerm;
+        let prefixMatches;
         let activeIndex = -1;
 
         const closeResults = () => {
+            window.clearTimeout(timer);
+            controller?.abort();
+            currentTerm = null;
+            prefixMatches = null;
+            results.replaceChildren();
             results.hidden = true;
             input.setAttribute('aria-expanded', 'false');
             input.removeAttribute('aria-activedescendant');
@@ -94,66 +103,85 @@ export const initializePatientSearch = () /* Callback que procesa el paso actual
             patientValue.dispatchEvent(new CustomEvent('patient:selected', { detail: patient, bubbles: true }));
         };
 
-        input.addEventListener('input', ()  => {
-            updateHelpText(defaultHelpText);
-            patientValue.value = '';
-            delete patientValue.dataset.dispensationOptionsUrl;
-            delete patientValue.dataset.dispensationStoreUrl;
-            delete patientValue.dataset.prescriptionStoreUrl;
-            updatePrescriptionFormAction();
-            patientValue.dispatchEvent(new Event('change', { bubbles: true }));
-            input.setCustomValidity(input.required || input.value.trim() ? 'Selecciona un paciente de los resultados.' : '');
-            controller?.abort();
-            window.clearTimeout(timer);
+        const renderPatients = (patients) => {
+            results.replaceChildren();
+            if (patients.length === 0) {
+                showMessage('No se encontraron pacientes activos.');
+                return;
+            }
 
-            const term = input.value.trim();
-            if (term.length < 2) {
-                closeResults();
+            patients.forEach((patient, index)  => {
+                const option = document.createElement('button');
+                option.type = 'button';
+                option.className = 'search-result patient-search-result';
+                option.id = `${input.id}-option-${index}`;
+                option.setAttribute('role', 'option');
+                option.setAttribute('aria-selected', 'false');
+                const name = document.createElement('strong');
+                name.textContent = patient.nombre_completo;
+                const rut = document.createElement('small');
+                rut.textContent = patient.rut;
+                option.append(name, rut);
+                option.addEventListener('click', ()  => choosePatient(patient));
+                results.append(option);
+            });
+            results.hidden = false;
+            input.setAttribute('aria-expanded', 'true');
+        };
+
+        input.addEventListener('input', () => {
+            const search = personSearchTerm(input.value, 250);
+            if (search && search.term === currentTerm) return;
+            const previous = prefixMatches;
+            closeResults();
+            updateHelpText(defaultHelpText);
+            if (patientValue.value) {
+                patientValue.value = '';
+                delete patientValue.dataset.dispensationOptionsUrl;
+                delete patientValue.dataset.dispensationStoreUrl;
+                delete patientValue.dataset.prescriptionStoreUrl;
+                updatePrescriptionFormAction();
+                patientValue.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+            input.setCustomValidity(input.required || input.value.trim() ? 'Selecciona un paciente de los resultados.' : '');
+            if (!search) {
+                updateHelpText('Ingresa al menos seis dígitos del RUT. Si está completo, revisa el dígito verificador.');
+                return;
+            }
+            const { term, delay } = search;
+            if (term.length < 2) return;
+            currentTerm = term;
+            if (search.prefix && previous && term.startsWith(previous.term)) {
+                prefixMatches = previous;
+                renderPatients(previous.patients.filter((patient) => patient.rut.startsWith(term)));
                 return;
             }
 
             timer = window.setTimeout(async () /* Ejecuta la acción al finalizar la espera. */ => {
+                if (!input.isConnected) return;
                 controller = new AbortController();
+                const { signal } = controller;
                 showMessage('Buscando pacientes…');
                 try {
                     const url = new URL(input.dataset.patientSearchUrl, window.location.origin);
                     url.searchParams.set('q', term);
                     const response = await fetch(url, {
                         headers: { Accept: 'application/json' },
-                        signal: controller.signal,
+                        signal,
                     });
                     if (!response.ok) throw new Error('No se pudo completar la búsqueda de pacientes.');
                     const patients = await response.json();
-                    if (!input.isConnected || input.value.trim() !== term) return;
-                    results.replaceChildren();
-                    if (patients.length === 0) {
-                        showMessage('No se encontraron pacientes activos.');
-                        return;
-                    }
-
-                    patients.forEach((patient, index)  => {
-                        const option = document.createElement('button');
-                        option.type = 'button';
-                        option.className = 'search-result patient-search-result';
-                        option.id = `${input.id}-option-${index}`;
-                        option.setAttribute('role', 'option');
-                        option.setAttribute('aria-selected', 'false');
-                        const name = document.createElement('strong');
-                        name.textContent = patient.nombre_completo;
-                        const rut = document.createElement('small');
-                        rut.textContent = patient.rut;
-                        option.append(name, rut);
-                        option.addEventListener('click', ()  => choosePatient(patient));
-                        results.append(option);
-                    });
-                    results.hidden = false;
-                    input.setAttribute('aria-expanded', 'true');
+                    if (!input.isConnected || signal.aborted) return;
+                    // Si se alcanzó el límite del servidor podría haber más coincidencias.
+                    if (search.prefix && patients.length < 10) prefixMatches = { term, patients };
+                    renderPatients(patients);
                 } catch (error) {
-                    if (error.name === 'AbortError') return;
+                    if (signal.aborted || !input.isConnected) return;
+                    currentTerm = null;
                     console.error(error);
                     showMessage('No se pudo buscar. Intenta nuevamente.');
                 }
-            }, 250);
+            }, delay);
         });
 
         input.addEventListener('keydown', (event)  => {

@@ -12,7 +12,7 @@
     'prescriptionStoreUrl' => null,
     'selectUrlField' => null,
     'placeholder' => 'Buscar por nombre o RUT',
-    'helpText' => 'Escribe al menos dos caracteres y selecciona un resultado.',
+    'helpText' => 'Escribe al menos dos letras del nombre o los primeros seis dígitos del RUT y selecciona un resultado.',
 ])
 
 @php
