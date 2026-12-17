@@ -1,4 +1,5 @@
 <?php
+// Propósito: Migra incrementalmente la estructura o los datos y conserva una reversión segura cuando el contexto lo permite.
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\QueryException;

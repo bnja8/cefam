@@ -1,4 +1,5 @@
 <?php
+// Propósito: Migra incrementalmente la estructura o los datos y conserva una reversión segura cuando el contexto lo permite.
 // Actualiza el esquema de datos: 2026 11 12 000001 expand pharmaceutical product catalog.
 
 

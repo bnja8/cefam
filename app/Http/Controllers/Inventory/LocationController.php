@@ -1,4 +1,5 @@
 <?php
+// Propósito: Coordina las solicitudes HTTP, aplica autorización y transforma datos para una interfaz o respuesta JSON.
 
 namespace App\Http\Controllers\Inventory;
 
@@ -24,7 +25,9 @@ class LocationController extends Controller
     {
         $this->authorizeLocationManager($audit, 'inventory.catalog.view');
         $hasActiveSede = app(SedeContext::class)->currentSedeId(Auth::user()) !== null;
-        $locationPage = $locations->paginate()->withQueryString();
+        $locationPage = $locations
+            ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('page'))
+            ->withQueryString();
         $canManageLocations = (Auth::user()?->hasPermission('inventory.catalog.manage') ?? false) && $hasActiveSede;
         if ($canManageLocations) {
             $locationPage->getCollection()->each(function (object $location) use ($recordAccess, $request): void {

@@ -1,4 +1,5 @@
 <?php
+// Propósito: Verifica una conducta funcional o estructural y protege una regla frente a regresiones.
 
 namespace Tests\Feature;
 
@@ -111,12 +112,11 @@ class RecordAccessSecurityTest extends TestCase
         $this->actingAs($this->administrator());
         $url = $this->getJson('/api/v1/patients')->assertOk()->json('data.0.edit_url');
         $otherUserRut = '198765432';
+        $this->insertCanonicalIdentity($otherUserRut, 'Otro', 'Usuario', 'Prueba');
         DB::table('usuarios')->insert([
             'rut' => $otherUserRut,
+            'persona_id' => DB::table('personas')->where('rut', $otherUserRut)->value('persona_id'),
             'public_id' => (string) Str::uuid(),
-            'nombre' => 'Otro',
-            'apellidoPaterno' => 'Usuario',
-            'apellidoMaterno' => 'Prueba',
             'password_hash' => Hash::make('Other-user-secret-2026'),
             'activo' => true,
         ]);
@@ -147,12 +147,11 @@ class RecordAccessSecurityTest extends TestCase
             'permission_id' => DB::table('permissions')->where('slug', 'patients.view')->value('permission_id'),
         ]);
         $readerRut = '187654321';
+        $this->insertCanonicalIdentity($readerRut, 'Lector', 'Paciente', 'Prueba');
         DB::table('usuarios')->insert([
             'rut' => $readerRut,
+            'persona_id' => DB::table('personas')->where('rut', $readerRut)->value('persona_id'),
             'public_id' => (string) Str::uuid(),
-            'nombre' => 'Lector',
-            'apellidoPaterno' => 'Paciente',
-            'apellidoMaterno' => 'Prueba',
             'password_hash' => Hash::make('Reader-user-secret-2026'),
             'activo' => true,
         ]);
@@ -199,12 +198,11 @@ class RecordAccessSecurityTest extends TestCase
             'permission_id' => DB::table('permissions')->where('slug', 'patients.view')->value('permission_id'),
         ]);
         $readerRut = '176543218';
+        $this->insertCanonicalIdentity($readerRut, 'Lector', 'General', 'Prueba');
         DB::table('usuarios')->insert([
             'rut' => $readerRut,
+            'persona_id' => DB::table('personas')->where('rut', $readerRut)->value('persona_id'),
             'public_id' => (string) Str::uuid(),
-            'nombre' => 'Lector',
-            'apellidoPaterno' => 'General',
-            'apellidoMaterno' => 'Prueba',
             'password_hash' => Hash::make('Reader-user-secret-2026'),
             'activo' => true,
         ]);
@@ -327,13 +325,12 @@ class RecordAccessSecurityTest extends TestCase
             ]);
         }
         $readerRut = '155555552';
+        $this->insertCanonicalIdentity($readerRut, 'Lector', 'Farmacia', 'Prueba');
         DB::table('usuarios')->insert([
             'rut' => $readerRut,
+            'persona_id' => DB::table('personas')->where('rut', $readerRut)->value('persona_id'),
             'public_id' => (string) Str::uuid(),
             'sede_id' => $siteId,
-            'nombre' => 'Lector',
-            'apellidoPaterno' => 'Farmacia',
-            'apellidoMaterno' => 'Prueba',
             'password_hash' => Hash::make('Pharmacy-reader-secret-2026'),
             'activo' => true,
         ]);
@@ -416,17 +413,27 @@ class RecordAccessSecurityTest extends TestCase
             'nombre' => 'Sede con antecedentes del paciente',
             'activa' => true,
         ]);
-        $prescription = DB::table('recetas')
+        $sourcePrescription = DB::table('recetas')
             ->where('numero_receta', 'DEMO-REC-001')
-            ->first(['receta_id', 'public_id', 'paciente_rut', 'ficha_id']);
-        $this->assertNotNull($prescription);
-        $fichaId = app(PatientFileService::class)->ensureForPatient($prescription->paciente_rut);
-        DB::table('recetas')->where('receta_id', $prescription->receta_id)->update([
+            ->first(['paciente_rut', 'profesional_rut']);
+        $this->assertNotNull($sourcePrescription);
+        $fichaId = app(PatientFileService::class)->ensureForPatient($sourcePrescription->paciente_rut);
+        $prescriptionId = DB::table('recetas')->insertGetId([
+            'public_id' => (string) Str::uuid(),
+            'paciente_rut' => $sourcePrescription->paciente_rut,
+            'profesional_rut' => $sourcePrescription->profesional_rut,
+            'numero_receta' => 'INTERSITE-TEST-'.Str::uuid(),
+            'fecha_emision' => now()->toDateString(),
+            'fecha_vencimiento' => now()->addYear()->toDateString(),
+            'tipo_receta' => 'ESTANDAR',
             'ficha_id' => $fichaId,
             'sede_id' => $siteBId,
         ]);
+        $prescription = DB::table('recetas')
+            ->where('receta_id', $prescriptionId)
+            ->first(['receta_id', 'public_id', 'paciente_rut', 'ficha_id']);
         $ficha = DB::table('fichas_pacientes')->where('ficha_id', $fichaId)->first(['public_id']);
-        $patientPublicId = DB::table('pacientes')->where('rut', $prescription->paciente_rut)->value('public_id');
+        $patientPublicId = DB::table('pacientes')->where('rut', $sourcePrescription->paciente_rut)->value('public_id');
 
         $roleId = DB::table('roles')->insertGetId([
             'public_id' => (string) Str::uuid(),
@@ -451,13 +458,12 @@ class RecordAccessSecurityTest extends TestCase
             ]);
         }
         $userRut = '145555553';
+        $this->insertCanonicalIdentity($userRut, 'Profesional', 'Local', 'Prueba');
         DB::table('usuarios')->insert([
             'rut' => $userRut,
+            'persona_id' => DB::table('personas')->where('rut', $userRut)->value('persona_id'),
             'public_id' => (string) Str::uuid(),
             'sede_id' => $siteAId,
-            'nombre' => 'Profesional',
-            'apellidoPaterno' => 'Local',
-            'apellidoMaterno' => 'Prueba',
             'password_hash' => Hash::make('Local-clinical-reader-secret-2026'),
             'activo' => true,
         ]);
@@ -620,11 +626,7 @@ class RecordAccessSecurityTest extends TestCase
 
         DB::table('usuarios')->where('rut', $userRut)->update(['activo' => false]);
         $this->actingAs(Usuario::query()->findOrFail($userRut));
-        $this->getJson($fileUrl)
-            ->assertOk()
-            ->assertJsonPath('data.canViewClinical', false)
-            ->assertJsonPath('data.canViewInterSite', false)
-            ->assertJsonPath('data.prescriptions', []);
+        $this->getJson($fileUrl)->assertUnauthorized();
         DB::table('usuarios')->where('rut', $userRut)->update(['activo' => true]);
 
         $otherProfessionalRut = (string) DB::table('usuarios')
@@ -634,21 +636,14 @@ class RecordAccessSecurityTest extends TestCase
             'atendido_por_rut' => $otherProfessionalRut,
         ]);
         $this->actingAs(Usuario::query()->findOrFail($userRut));
-        $this->getJson($fileUrl)
-            ->assertOk()
-            ->assertJsonPath('data.canViewInterSite', false)
-            ->assertJsonPath('data.prescriptions', []);
+        $this->getJson($fileUrl)->assertForbidden();
         DB::table('ingresos_pacientes')->where('ingreso_id', $activeIntakeId)->update([
             'atendido_por_rut' => $userRut,
         ]);
 
         DB::table('sedes')->where('sede_id', $siteAId)->update(['activa' => false]);
         $this->actingAs(Usuario::query()->findOrFail($userRut));
-        $this->getJson($fileUrl)
-            ->assertOk()
-            ->assertJsonPath('data.canViewClinical', false)
-            ->assertJsonPath('data.canViewInterSite', false)
-            ->assertJsonPath('data.prescriptions', []);
+        $this->getJson($fileUrl)->assertForbidden();
         DB::table('sedes')->where('sede_id', $siteAId)->update(['activa' => true]);
 
         DB::table('ingresos_pacientes')->where('ingreso_id', $activeIntakeId)->update([
@@ -656,14 +651,10 @@ class RecordAccessSecurityTest extends TestCase
             'atendido_por_rut' => null,
         ]);
         $this->actingAs(Usuario::query()->findOrFail($userRut));
-        $this->getJson($fileUrl)
-            ->assertOk()
-            ->assertJsonPath('data.canViewInterSite', false)
-            ->assertJsonPath('data.prescriptions', [])
-            ->assertJsonPath('data.deliveries', []);
-        $this->get($prescriptionUrl)->assertNotFound();
-        $this->getJson($orderDataUrl)->assertNotFound();
-        $this->get($receiptUrl)->assertNotFound();
+        $this->getJson($fileUrl)->assertForbidden();
+        $this->get($prescriptionUrl)->assertForbidden();
+        $this->getJson($orderDataUrl)->assertForbidden();
+        $this->get($receiptUrl)->assertForbidden();
     }
 
     public function test_shipment_documents_require_effective_permission_and_are_scoped_to_the_active_site_and_shipment(): void
@@ -726,13 +717,12 @@ class RecordAccessSecurityTest extends TestCase
             'permission_id' => $permissionId,
         ]);
         $userRut = '155555551';
+        $this->insertCanonicalIdentity($userRut, 'Consulta', 'Remesas', 'Prueba');
         DB::table('usuarios')->insert([
             'rut' => $userRut,
+            'persona_id' => DB::table('personas')->where('rut', $userRut)->value('persona_id'),
             'public_id' => (string) Str::uuid(),
             'sede_id' => $siteAId,
-            'nombre' => 'Consulta',
-            'apellidoPaterno' => 'Remesas',
-            'apellidoMaterno' => 'Prueba',
             'password_hash' => Hash::make('Shipment-document-reader-secret-2026'),
             'activo' => true,
         ]);
@@ -811,13 +801,12 @@ class RecordAccessSecurityTest extends TestCase
         ]);
 
         $userRut = '177777774';
+        $this->insertCanonicalIdentity($userRut, 'Funcionario', 'Multisede', 'Prueba');
         DB::table('usuarios')->insert([
             'rut' => $userRut,
+            'persona_id' => DB::table('personas')->where('rut', $userRut)->value('persona_id'),
             'public_id' => (string) Str::uuid(),
             'sede_id' => $siteAId,
-            'nombre' => 'Funcionario',
-            'apellidoPaterno' => 'Multisede',
-            'apellidoMaterno' => 'Prueba',
             'password_hash' => Hash::make('Multi-site-role-secret-2026'),
             'activo' => true,
         ]);
@@ -912,6 +901,20 @@ class RecordAccessSecurityTest extends TestCase
         $this->postJson($selectedPatient['prescription_store_url'], [
             'paciente_rut' => $otherPatientRut,
         ])->assertForbidden();
+    }
+
+    private function insertCanonicalIdentity(
+        string $rut,
+        string $nombres,
+        string $apellidoPaterno,
+        string $apellidoMaterno
+    ): void {
+        DB::table('personas')->insert([
+            'rut' => $rut,
+            'nombres' => $nombres,
+            'apellido_paterno' => $apellidoPaterno,
+            'apellido_materno' => $apellidoMaterno,
+        ]);
     }
 
     private function administrator(): Usuario

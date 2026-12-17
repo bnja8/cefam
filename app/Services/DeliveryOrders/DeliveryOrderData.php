@@ -1,4 +1,5 @@
 <?php
+// Propósito: Orquesta reglas de negocio y operaciones de base de datos que mantienen la consistencia del dominio.
 
 namespace App\Services\DeliveryOrders;
 
@@ -47,20 +48,21 @@ class DeliveryOrderData
 
         $totalDispensedByProduct = DB::table('entrega_detalle')
             ->join('entregas', 'entregas.entrega_id', '=', 'entrega_detalle.entrega_id')
-            ->where('entregas.estado', 'CONFIRMADA')
-            ->select('entregas.receta_id', 'entrega_detalle.producto_id')
-            ->selectRaw('SUM(entrega_detalle.cantidad) as cantidad_dispensada')
-            ->groupBy('entregas.receta_id', 'entrega_detalle.producto_id');
-        $details = DB::table('entrega_detalle')
-            ->join('productos', 'productos.producto_id', '=', 'entrega_detalle.producto_id')
             ->join('lotes', 'lotes.lote_id', '=', 'entrega_detalle.lote_id')
+            ->where('entregas.estado', 'CONFIRMADA')
+            ->select('entregas.receta_id', 'lotes.producto_id')
+            ->selectRaw('SUM(entrega_detalle.cantidad) as cantidad_dispensada')
+            ->groupBy('entregas.receta_id', 'lotes.producto_id');
+        $details = DB::table('entrega_detalle')
+            ->join('lotes', 'lotes.lote_id', '=', 'entrega_detalle.lote_id')
+            ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
             ->leftJoin('unidades_medida', 'unidades_medida.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
             ->leftJoin('receta_detalle', function ($join) use ($order) {
-                $join->on('receta_detalle.producto_id', '=', 'entrega_detalle.producto_id')
+                $join->on('receta_detalle.producto_id', '=', 'lotes.producto_id')
                     ->where('receta_detalle.receta_id', '=', $order->receta_id);
             })
             ->leftJoinSub($totalDispensedByProduct, 'total_dispensado', function ($join) use ($order) {
-                $join->on('total_dispensado.producto_id', '=', 'entrega_detalle.producto_id')
+                $join->on('total_dispensado.producto_id', '=', 'lotes.producto_id')
                     ->where('total_dispensado.receta_id', '=', $order->receta_id);
             })
             ->where('entrega_detalle.entrega_id', $order->entrega_id)
@@ -70,7 +72,7 @@ class DeliveryOrderData
             ->get([
                 'entrega_detalle.entrega_detalle_id',
                 'entrega_detalle.public_id',
-                'entrega_detalle.producto_id',
+                'lotes.producto_id as producto_id',
                 'entrega_detalle.cantidad',
                 'entrega_detalle.dosis',
                 'entrega_detalle.horario',

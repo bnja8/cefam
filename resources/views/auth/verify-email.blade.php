@@ -1,9 +1,11 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 <!doctype html>
 <html lang="es">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Confirmar correo | Farmacia Asistencial</title>
+    @include('partials.resource-preloads')
     @unless (app()->environment('testing'))
         @vite(['resources/css/app.css'])
     @endunless

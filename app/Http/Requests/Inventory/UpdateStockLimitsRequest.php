@@ -1,7 +1,9 @@
 <?php
+// Propósito: Valida y normaliza los datos recibidos antes de ejecutar la operación solicitada.
 
 namespace App\Http\Requests\Inventory;
 
+use App\Support\Formatting\NumberFormat;
 use Illuminate\Validation\Validator;
 
 class UpdateStockLimitsRequest extends InventoryRequest
@@ -52,7 +54,7 @@ class UpdateStockLimitsRequest extends InventoryRequest
                 if ($maximum !== null && $minimum !== null && (float) $maximum < (float) $minimum) {
                     $validator->errors()->add(
                         'stock_maximo',
-                        'El stock máximo debe ser mayor o igual al stock mínimo.'
+                        'Ingresa un máximo de al menos '.NumberFormat::format($minimum).' o deja el campo vacío si no quieres fijar un límite.'
                     );
                 }
             },

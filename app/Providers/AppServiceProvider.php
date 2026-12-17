@@ -1,4 +1,5 @@
 <?php
+// Propósito: Registra servicios, configuraciones o enlaces necesarios durante el arranque.
 
 // Registra los servicios y comportamientos de la aplicación.
 

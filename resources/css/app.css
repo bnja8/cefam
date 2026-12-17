@@ -1,5 +1,7 @@
 
-@import '@fortawesome/fontawesome-free/css/all.min.css';
+@import '@fortawesome/fontawesome-free/css/fontawesome.min.css';
+@import '@fortawesome/fontawesome-free/css/solid.min.css';
+@import '@fortawesome/fontawesome-free/css/regular.min.css';
 @import 'tailwindcss';
 
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
@@ -42,4 +44,33 @@
 @import './theme/permissions.css';
 @import './print/prescriptions.css';
 @import './theme/modern-polish.css';
+@import './theme/management-dashboard.css';
+@import './theme/facilities.css';
+@import './theme/sites.css';
+@import './theme/forms-experience.css';
 @import './print/mobile-safe.css';
+
+/* Las fuentes institucionales usan swap para evitar que texto e iconos aparezcan por fases. */
+@font-face {
+    font-family: 'Inter Variable';
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+    src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2-variations');
+}
+
+@font-face {
+    font-family: 'Font Awesome 6 Free';
+    font-style: normal;
+    font-weight: 900;
+    font-display: swap;
+    src: url('@fortawesome/fontawesome-free/webfonts/fa-solid-900.woff2') format('woff2');
+}
+
+@font-face {
+    font-family: 'Font Awesome 6 Free';
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url('@fortawesome/fontawesome-free/webfonts/fa-regular-400.woff2') format('woff2');
+}

@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends('layouts.app')
 @section('content')
     <x-page-header :title="'Solicitud de ajuste #'.$adjustmentRequest->grupo_ajuste_id" description="Detalle de los medicamentos, cantidades y resolución de la solicitud">
@@ -102,7 +103,7 @@
                         aria-labelledby="adjustment-confirmation-title"
                     >
                         <header class="delivery-order-dialog-header">
-                            <span class="delivery-order-dialog-icon" aria-hidden="true"><img src="{{ asset('logo.jpg') }}" alt=""></span>
+                            <span class="delivery-order-dialog-icon" aria-hidden="true"><img src="{{ asset('icono.jpg') }}" alt=""></span>
                             <div>
                                 <h2 id="adjustment-confirmation-title" data-adjustment-confirmation-title>Confirmar solicitud</h2>
                                 <p>Revisión de medicamentos y cantidades antes de resolver</p>

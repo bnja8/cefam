@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends('layouts.app')
 @section('content')
     <x-page-header :title="$screen === 'stock' ? 'Inventario y Existencias' : ($screen === 'catalog' ? 'Catálogo de productos' : ($screen === 'categories' ? 'Categorías de productos' : ($screen === 'category-create' ? 'Nueva categoría' : ($screen === 'product-create' ? 'Agregar producto' : ($screen === 'transfers' ? 'Historial de traspasos' : ($screen === 'transfer' ? 'Traspasar existencias' : ($screen === 'adjustments' ? 'Solicitudes de ajustes' : 'Solicitar ajuste')))))))" description="Control de existencias con trazabilidad por lote, ubicación y vencimiento">
@@ -69,7 +70,7 @@
         </div>
         <p class="muted inventory-status" data-inventory-status role="status" aria-live="polite"></p>
         <div class="table-responsive">
-            <table class="data-table searchable-table inventory-table" data-inventory-api="{{ route('inventory.api.index') }}" data-inventory-page-url="{{ route('inventory.index') }}">
+            <table class="data-table searchable-table inventory-table" data-inventory-api="{{ route('inventory.api.index') }}">
                 <thead><tr><th>PRODUCTO</th><th>VISUALIZACIÓN</th><th>CÓDIGO INTERNO</th><th>CONTROL PSICOTRÓPICO</th><th>STOCK REGISTRADO</th><th>DISPONIBLE</th><th>VENCIDO</th><th>BLOQUEADO</th><th>LOTE CON VENCIMIENTO MÁS PRÓXIMO</th><th>LOTES</th><th>ESTADO</th><th>ACCIÓN</th></tr></thead>
                 <tbody id="inventory-product-rows">
                 @forelse ($productStock as $item)
@@ -100,11 +101,7 @@
                 </tbody>
             </table>
         </div>
-        <div class="pagination-wrap inventory-pagination" data-inventory-pagination data-current-page="{{ $productStock->currentPage() }}" data-last-page="{{ $productStock->lastPage() }}">
-            <a class="btn btn-outline btn-small {{ $productStock->onFirstPage() ? 'pagination-disabled' : '' }}" href="{{ $productStock->url(max(1, $productStock->currentPage() - 1)) }}" data-inventory-previous aria-disabled="{{ $productStock->onFirstPage() ? 'true' : 'false' }}" @if ($productStock->onFirstPage()) tabindex="-1" @endif>Anterior</a>
-            <span class="muted" data-inventory-page-label>Página {{ $productStock->currentPage() }} de {{ $productStock->lastPage() }}</span>
-            <a class="btn btn-outline btn-small {{ $productStock->hasMorePages() ? '' : 'pagination-disabled' }}" href="{{ $productStock->url(min($productStock->lastPage(), $productStock->currentPage() + 1)) }}" data-inventory-next aria-disabled="{{ $productStock->hasMorePages() ? 'false' : 'true' }}" @unless ($productStock->hasMorePages()) tabindex="-1" @endunless>Siguiente</a>
-        </div>
+        <x-record-pagination :paginator="$productStock" driver="inventory-api" />
     </section>
     @endif
 
@@ -271,15 +268,17 @@
                     <div class="detail-heading"><h3>Medicamentos a trasladar</h3><button class="btn btn-outline btn-small" type="button" data-add-row="transfer-details"><i class="fa-solid fa-plus"></i> Agregar medicamento</button></div>
                     <x-barcode-scanner-test />
                     <div id="transfer-details" class="detail-rows" data-next-index="1" data-max-rows="30">
+                        @foreach ($transferDetails as $index => $detail)
                         <div class="detail-row inventory-adjustment-detail-row" data-transfer-row>
-                            <x-product-search id="transfer-product-0" name="detalles[0][producto_id]" barcode-url="{{ route('products.barcode.lookup') }}" search-url="{{ route('recipes.products.search') }}" search-label="Producto *" search-help="Escribe el nombre y selecciona un medicamento." :show-availability="false" :show-scanner-status="true" />
-                            <div class="form-group"><label>Lote *</label><select class="form-control" name="detalles[0][lote_id]" data-transfer-lot data-options-url="{{ route('inventory.transfer.options') }}" required><option value="">Selecciona un producto primero</option></select></div>
-                            <div class="form-group"><label>Desde *</label><select class="form-control" name="detalles[0][origen_id]" data-transfer-origin required><option value="">Ubicación de origen</option>@foreach ($locations as $location)<option value="{{ $location->ubicacion_id }}">{{ $location->nombre }}</option>@endforeach</select></div>
-                            <div class="form-group"><label>Hacia *</label><select class="form-control" name="detalles[0][destino_id]" required><option value="">Ubicación de destino</option>@foreach ($locations as $location)<option value="{{ $location->ubicacion_id }}">{{ $location->nombre }}</option>@endforeach</select></div>
-                            <div class="form-group"><label>Cantidad *</label><input class="form-control" name="detalles[0][cantidad]" type="number" min="0.01" step="0.01" required></div>
-                            <div class="form-group"><label>Observación</label><input class="form-control" name="detalles[0][observacion]" maxlength="1000"></div>
+                            <x-product-search id="transfer-product-{{ $index }}" name="detalles[{{ $index }}][producto_id]" barcode-url="{{ route('products.barcode.lookup') }}" search-url="{{ route('recipes.products.search') }}" search-label="Producto *" search-help="Escribe el nombre y selecciona un medicamento." :product="$detail['product']" :show-availability="false" :show-scanner-status="true" />
+                            <div class="form-group"><label>Lote *</label><select class="form-control" name="detalles[{{ $index }}][lote_id]" data-transfer-lot data-options-url="{{ route('inventory.transfer.options') }}" data-selected-lot="{{ $detail['lote_id'] ?? '' }}" required><option value="">Selecciona un producto primero</option></select></div>
+                            <div class="form-group"><label>Desde *</label><select class="form-control" name="detalles[{{ $index }}][origen_id]" data-transfer-origin required><option value="">Ubicación de origen</option>@foreach ($locations as $location)<option value="{{ $location->ubicacion_id }}" @selected((string) ($detail['origen_id'] ?? '') === (string) $location->ubicacion_id)>{{ $location->nombre }}</option>@endforeach</select></div>
+                            <div class="form-group"><label>Hacia *</label><select class="form-control" name="detalles[{{ $index }}][destino_id]" required><option value="">Ubicación de destino</option>@foreach ($locations as $location)<option value="{{ $location->ubicacion_id }}" @selected((string) ($detail['destino_id'] ?? '') === (string) $location->ubicacion_id)>{{ $location->nombre }}</option>@endforeach</select></div>
+                            <div class="form-group"><label>Cantidad *</label><input class="form-control" name="detalles[{{ $index }}][cantidad]" type="number" min="0.01" step="0.01" value="{{ $detail['cantidad'] ?? '' }}" required></div>
+                            <div class="form-group"><label>Observación</label><input class="form-control" name="detalles[{{ $index }}][observacion]" maxlength="1000" value="{{ $detail['observacion'] ?? '' }}"></div>
                             <button class="icon-btn detail-remove" type="button" aria-label="Eliminar medicamento" disabled><i class="fa-solid fa-trash"></i></button>
                         </div>
+                        @endforeach
                     </div>
                     <template id="transfer-detail-template">
                         <div class="detail-row inventory-adjustment-detail-row" data-transfer-row>

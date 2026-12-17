@@ -1,3 +1,4 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
 const initializeAdjustmentConfirmation = (dialog) => {
     const form = dialog.querySelector('[data-adjustment-resolution-form]');
     const decisionInput = dialog.querySelector('[data-adjustment-decision]');

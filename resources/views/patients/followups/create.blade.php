@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends('layouts.app')
 @section('content')
     <x-page-header title="Registrar episodio de control" description="Se creará un nuevo episodio. La consulta anterior permanecerá finalizada y vinculada al control.">

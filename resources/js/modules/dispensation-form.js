@@ -1,7 +1,18 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
 import { createDispensationPrescriptionRows } from './dispensation-prescription-rows';
 import { formatQuantity } from './format';
 
+let refreshHandlerInitialized = false;
+let activePrescriptionRefresh = null;
+
+// Inicializa el formulario, sus verificaciones visuales y la carga contextual del paciente.
 export const initializeDispensationForm = () => {
+    if (!refreshHandlerInitialized) {
+        document.addEventListener('dispensation-form:refresh', () => activePrescriptionRefresh?.());
+        refreshHandlerInitialized = true;
+    }
+    activePrescriptionRefresh = null;
+
     const patientSelect = document.querySelector('#paciente_rut');
     const recipeSelect = document.querySelector('#receta_id');
     const recipeSelectLabel = document.querySelector('[data-recipe-select-label]');
@@ -30,6 +41,9 @@ export const initializeDispensationForm = () => {
     const authorizedPersonPatient = document.querySelector('[data-authorized-person-patient]');
     const authorizedPersonFields = [...document.querySelectorAll('[data-new-authorized-person-field]')];
     const authorizationDialog = document.querySelector('[data-controlled-auth]');
+    const productImageDialog = document.querySelector('[data-dispensation-product-image-dialog]');
+    const productImage = productImageDialog?.querySelector('[data-dispensation-product-image]');
+    const productImageTitle = productImageDialog?.querySelector('[data-dispensation-product-image-title]');
     const authorizerRut = authorizationDialog?.querySelector('[data-controlled-authorizer-rut]');
     const authorizerPassword = authorizationDialog?.querySelector('[data-controlled-authorizer-password]');
     const authorizationConfirm = authorizationDialog?.querySelector('[data-controlled-auth-confirm]');
@@ -451,13 +465,45 @@ export const initializeDispensationForm = () => {
     dispensationList?.addEventListener('change', (event)  => {
         const row = event.target.closest('[data-dispensation-row]');
         if (row) dispensationRows.update(row);
-        if (event.target.matches('[data-product-select]')) updateControlledAuthorization();
+        if (event.target.matches('[data-product-select]')) {
+            row?.querySelector('[data-delivery-quantity]')?.setCustomValidity('');
+            updateControlledAuthorization();
+        }
     });
     dispensationList?.addEventListener('input', (event)  => {
         const row = event.target.closest('[data-dispensation-row]');
-        if (row) dispensationRows.update(row);
+        if (row) {
+            event.target.closest('[data-delivery-quantity]')?.setCustomValidity('');
+            dispensationRows.update(row);
+        }
+    });
+    dispensationList?.addEventListener('click', (event)  => {
+        const trigger = event.target.closest('[data-product-image-trigger]');
+        if (!trigger || trigger.disabled || !productImageDialog || !productImage) return;
+
+        const row = trigger.closest('[data-dispensation-row]');
+        const imageUrl = row?.querySelector('[data-product-select]')?.selectedOptions[0]?.dataset.imageUrl;
+        if (!imageUrl) return;
+
+        const productName = trigger.textContent.trim();
+        productImage.src = imageUrl;
+        productImage.alt = `Imagen de ${productName}`;
+        if (productImageTitle) productImageTitle.textContent = productName;
+        productImageDialog.showModal();
     });
     dispensationForm?.addEventListener('submit', (event)  => {
+        const insufficientStockRow = [...dispensationList?.querySelectorAll('[data-dispensation-row]') || []]
+            .find((row) => ['empty', 'warning'].includes(
+                row.querySelector('[data-prescription-fefo]')?.dataset.state || '',
+            ));
+        if (insufficientStockRow) {
+            event.preventDefault();
+            const quantity = insufficientStockRow.querySelector('[data-delivery-quantity]');
+            quantity?.setCustomValidity('La cantidad solicitada supera el stock FEFO disponible en esta sede.');
+            quantity?.reportValidity();
+            return;
+        }
+
         if (!hasControlledProduct() || authorizationConfirmed) {
             authorizationConfirmed = false;
             return;
@@ -483,6 +529,5 @@ export const initializeDispensationForm = () => {
     }
     dispensationRows.render();
     applyPrescription();
-
-    document.addEventListener('dispensation-form:refresh', applyPrescription);
+    activePrescriptionRefresh = applyPrescription;
 };

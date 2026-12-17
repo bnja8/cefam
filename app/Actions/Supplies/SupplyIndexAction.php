@@ -1,4 +1,5 @@
 <?php
+// Propósito: Implementa un caso de uso concreto y reutilizable sobre el dominio de la aplicación.
 
 namespace App\Actions\Supplies;
 
@@ -35,9 +36,18 @@ class SupplyIndexAction
                 return response()->json(['productos' => $this->receiptProductOptions()]);
             }
 
+            $oldDetails = $request->old('detalles');
+            $details = collect(is_array($oldDetails) ? $oldDetails : [])
+                ->filter(static fn ($detail, $index): bool => is_int($index) && $index >= 0 && $index < PHP_INT_MAX && is_array($detail))
+                ->take(100)
+                ->map(static fn (array $detail): array => array_filter($detail, 'is_scalar'));
+            $productIds = $details->pluck('producto_id')->filter(static fn ($id): bool => filter_var($id, FILTER_VALIDATE_INT) !== false);
+
             return view('supplies.index', [
                 'screen' => 'request-create',
-                'products' => $this->receiptProductOptions(),
+                'requestDetails' => $details->isEmpty() ? collect([[]]) : $details,
+                'selectedProducts' => DB::table('productos')->where('activo', true)->whereIn('producto_id', $productIds)
+                    ->get(['producto_id', 'nombre'])->keyBy('producto_id'),
                 'locations' => app(SedeContext::class)->scope(DB::table('ubicaciones'))->orderBy('nombre')->get(['ubicacion_id', 'nombre']),
             ]);
         }
@@ -128,7 +138,7 @@ class SupplyIndexAction
                 })
                 ->orderByDesc('solicitudes_reposicion.fecha_solicitud')
                 ->orderByDesc('solicitudes_reposicion.solicitud_id')
-                ->paginate(15, [
+                ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('solicitudes_page'), [
                     'solicitudes_reposicion.solicitud_id',
                     'solicitudes_reposicion.public_id',
                     'solicitudes_reposicion.fecha_solicitud',
@@ -239,7 +249,7 @@ class SupplyIndexAction
             })
             ->orderByDesc('remesas.fecha_recepcion')
             ->orderByDesc('remesas.remesa_id')
-            ->paginate(15, [
+            ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('remesas_page'), [
                 'remesas.remesa_id',
                 'remesas.public_id',
                 'remesas.codigo_remesa',

@@ -1,4 +1,5 @@
 <?php
+// Propósito: Implementa un caso de uso concreto y reutilizable sobre el dominio de la aplicación.
 
 namespace App\Actions\Carts;
 
@@ -7,6 +8,7 @@ use App\Rules\FourDigitDate;
 use App\Services\Records\RecordAccessService;
 use App\Services\Sedes\SedeContext;
 use App\Support\People\PersonName;
+use App\View\Presenters\UnidosisFormPresenter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -16,6 +18,8 @@ use Illuminate\View\View;
 
 class CartIndexAction
 {
+    public function __construct(private readonly UnidosisFormPresenter $unidosisForm) {}
+
     public function index(Request $request, RecordAccessService $recordAccess): View|JsonResponse
     {
         $user = Auth::user();
@@ -23,6 +27,7 @@ class CartIndexAction
         /** @var Usuario $user */
         $sedeContext = app(SedeContext::class);
         $screen = $request->route('screen', 'stock');
+        $isJson = $request->routeIs('api.v1.*') || $request->expectsJson();
 
         $stockFilters = $screen === 'stock' ? $request->validate([
             'buscar_stock' => ['nullable', 'string', 'max:100'],
@@ -92,7 +97,7 @@ class CartIndexAction
             ? (clone $stockQuery)
                 ->when(($stockFilters['estado_producto'] ?? 'activo') !== 'todos', fn ($query) => $query
                     ->where('productos.activo', ($stockFilters['estado_producto'] ?? 'activo') === 'activo'))
-                ->paginate(15, $stockColumns, 'stock_page')
+                ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('stock_page'), $stockColumns, 'stock_page')
                 ->withQueryString()
             : null;
         $preparations = $screen === 'preparations' ? $sedeContext->scope(DB::table('preparaciones_unidosis'), 'preparaciones_unidosis.sede_id')
@@ -122,7 +127,7 @@ class CartIndexAction
             })
             ->orderByDesc('preparaciones_unidosis.fecha_preparacion')
             ->orderByDesc('preparaciones_unidosis.preparacion_id')
-            ->paginate(15, [
+            ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('preparaciones_page'), [
                 'preparaciones_unidosis.preparacion_id',
                 'preparaciones_unidosis.public_id',
                 'preparaciones_unidosis.fecha_preparacion',
@@ -137,7 +142,7 @@ class CartIndexAction
             ], 'preparaciones_page')
             ->withQueryString() : null;
         if ($preparations) {
-            $preparations->getCollection()->each(function ($preparation) use ($request, $recordAccess): void {
+            $preparations->getCollection()->each(function ($preparation) use ($request, $recordAccess, $isJson): void {
                 if (! is_string($preparation->public_id) || $preparation->public_id === '') {
                     $preparation->confirmation_url = null;
                     $preparation->print_url = null;
@@ -145,13 +150,15 @@ class CartIndexAction
                     return;
                 }
 
-                $preparation->confirmation_url = $recordAccess->signedRoute(
-                    'api.v1.carts.unidosis.confirm',
-                    'unidosis',
-                    $preparation->public_id,
-                    ['preparationPublicId' => $preparation->public_id],
-                    $request
-                );
+                if ($isJson) {
+                    $preparation->confirmation_url = $recordAccess->signedRoute(
+                        'api.v1.carts.unidosis.confirm',
+                        'unidosis',
+                        $preparation->public_id,
+                        ['preparationPublicId' => $preparation->public_id],
+                        $request
+                    );
+                }
                 $preparation->print_url = $recordAccess->signedRoute(
                     'carts.unidosis.print',
                     'unidosis',
@@ -184,7 +191,7 @@ class CartIndexAction
             })
             ->orderByDesc('movimientos_inventario.fecha_hora')
             ->orderByDesc('movimientos_inventario.movimiento_id')
-            ->paginate(15, [
+            ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('uso_page'), [
                 'movimientos_inventario.movimiento_id',
                 'movimientos_inventario.fecha_hora',
                 'movimientos_inventario.cantidad',
@@ -232,7 +239,7 @@ class CartIndexAction
                 ->whereDate('tratamientos.fecha_inicio', '<=', now()->toDateString())
                 ->where(fn ($query) => $query->whereNull('tratamientos.fecha_termino')->orWhereDate('tratamientos.fecha_termino', '>=', now()->toDateString()))
                 ->where('pacientes.activo', true)
-                ->orderBy('pacientes.apellidoPaterno')->orderBy('pacientes.apellidoMaterno')
+                ->tap(fn ($query) => PersonName::orderBy($query, 'pacientes'))
                 ->orderBy('recetas.fecha_emision')->orderBy('recetas.numero_receta')
                 ->get([
                     'recetas.receta_id',
@@ -244,11 +251,12 @@ class CartIndexAction
             $recipeIds = $unidosisRecipes->pluck('receta_id')->all();
             $dispensed = DB::table('entrega_detalle')
                 ->join('entregas', 'entregas.entrega_id', '=', 'entrega_detalle.entrega_id')
+                ->join('lotes', 'lotes.lote_id', '=', 'entrega_detalle.lote_id')
                 ->whereIn('entregas.receta_id', $recipeIds)
                 ->where('entregas.estado', 'CONFIRMADA')
-                ->select('entregas.receta_id', 'entrega_detalle.producto_id')
+                ->select('entregas.receta_id', 'lotes.producto_id')
                 ->selectRaw('SUM(entrega_detalle.cantidad) as cantidad')
-                ->groupBy('entregas.receta_id', 'entrega_detalle.producto_id');
+                ->groupBy('entregas.receta_id', 'lotes.producto_id');
             $prepared = DB::table('preparacion_unidosis_detalle')
                 ->join('preparaciones_unidosis', 'preparaciones_unidosis.preparacion_id', '=', 'preparacion_unidosis_detalle.preparacion_id')
                 ->whereIn('preparaciones_unidosis.receta_id', $recipeIds)
@@ -325,12 +333,32 @@ class CartIndexAction
             'paroCart' => $carts->firstWhere('tipo_carro', 'PARO'),
             'isPharmacist' => $user->hasAnyRoleInSite(
                 ['Químico Farmacéutico'],
-                app(SedeContext::class)->currentSedeId($user) ?? 0
+                $sedeContext->currentSedeId($user) ?? 0
             ),
         ];
 
-        return ($request->routeIs('api.v1.*') || $request->expectsJson())
-            ? response()->json(['data' => $data])
-            : view('carts.index', $data);
+        if ($isJson) {
+            return response()->json(['data' => $data]);
+        }
+
+        $unidosisRecipes->each(function (object $recipe): void {
+            $recipe->details_json = $this->unidosisForm->encodeDetails($recipe->detalles);
+        });
+
+        $canConfirmUnidosis = $screen === 'preparations'
+            && $data['isPharmacist']
+            && $user->hasRoutePermissions('carts.unidosis.confirm');
+        if ($canConfirmUnidosis) {
+            $preparations->getCollection()->each(function (object $preparation) use ($recordAccess, $request): void {
+                if ($preparation->estado === 'PREPARANDO' && is_string($preparation->public_id) && $preparation->public_id !== '') {
+                    $preparation->confirmation_url = $recordAccess->signedRoute(
+                        'carts.unidosis.confirm', 'unidosis', $preparation->public_id,
+                        ['preparationPublicId' => $preparation->public_id], $request,
+                    );
+                }
+            });
+        }
+
+        return view('carts.index', [...$data, 'canConfirmUnidosis' => $canConfirmUnidosis]);
     }
 }

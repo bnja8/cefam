@@ -1,3 +1,4 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
 const resolveBarcode = async (target, barcode) /* Callback que procesa el paso actual. */ => {
     const productSelect = target.matches('[data-product-select]')
         ? target
@@ -32,7 +33,8 @@ const resolveBarcode = async (target, barcode) /* Callback que procesa el paso a
                 option.dataset.controlled = String(Number(result.es_controlado));
                 productSelect.add(option);
             }
-        if (typeof result.fefo_url === 'string') option.dataset.fefoUrl = result.fefo_url;
+            if (typeof result.fefo_url === 'string') option.dataset.fefoUrl = result.fefo_url;
+            if (typeof result.imagen_url === 'string') option.dataset.imageUrl = result.imagen_url;
             productSelect.value = option.value;
             productSelect.dispatchEvent(new Event('change', { bubbles: true }));
             status.textContent = result.lote_fefo
@@ -47,6 +49,49 @@ const resolveBarcode = async (target, barcode) /* Callback que procesa el paso a
         status.textContent = error instanceof Error ? error.message : 'Ocurrió un error al buscar el código.';
     }
 };
+const fefoLotsCache = new WeakMap();
+const fefoRequests = new WeakMap();
+const fefoCacheDuration = 30_000;
+
+const loadFefoLots = (productSelect, fefoUrl) => {
+    const cached = fefoLotsCache.get(productSelect);
+    if (cached?.url === fefoUrl && Date.now() - cached.checkedAt < fefoCacheDuration) {
+        return Promise.resolve(cached.lots);
+    }
+
+    const pending = fefoRequests.get(productSelect);
+    if (pending?.url === fefoUrl) return pending.promise;
+
+    const url = new URL(fefoUrl, window.location.origin);
+    const request = fetch(url, { headers: { Accept: 'application/json' } })
+        .then(async (response) => {
+            if (!response.ok) {
+                throw new Error(response.status === 403
+                    ? 'No fue posible consultar el stock FEFO. Recarga la página e inténtalo nuevamente.'
+                    : 'No se pudo consultar la disponibilidad FEFO.');
+            }
+            const result = await response.json();
+            if (!Array.isArray(result?.lotes)) {
+                throw new Error('La respuesta no contiene la disponibilidad por lote.');
+            }
+            fefoLotsCache.set(productSelect, {
+                url: fefoUrl,
+                checkedAt: Date.now(),
+                lots: result.lotes,
+            });
+
+            return result.lotes;
+        })
+        .finally(() => {
+            if (fefoRequests.get(productSelect)?.promise === request) {
+                fefoRequests.delete(productSelect);
+            }
+        });
+    fefoRequests.set(productSelect, { url: fefoUrl, promise: request });
+
+    return request;
+};
+
 const refreshFefoPreview = async (productSelect) => {
     const row = productSelect.closest('[data-dispensation-row]');
     const summary = row?.querySelector('[data-prescription-fefo]');
@@ -73,16 +118,11 @@ const refreshFefoPreview = async (productSelect) => {
     status.dataset.state = 'loading';
     status.textContent = 'Consultando lotes vigentes en vitrina según FEFO…';
     try {
-        const url = new URL(fefoUrl, window.location.origin);
-        const response = await fetch(url, { headers: { Accept: 'application/json' } });
-        const result = await response.json();
+        const lots = await loadFefoLots(productSelect, fefoUrl);
         if (requestId !== productSelect.dataset.fefoRequest) return;
-        if (!response.ok) throw new Error(result.message || 'No se pudo consultar la disponibilidad FEFO.');
 
         const requested = Number(quantityInput?.value || 0);
         let remaining = requested;
-        const lots = result?.lotes;
-        if (!Array.isArray(lots)) throw new Error('La respuesta no contiene la disponibilidad por lote.');
         const availability = lots
             .map((lot)  => `(vence ${formatDate(lot.fecha_vencimiento)}; ${formatQuantity(lot.cantidad_disponible)} disp.)`)
             .join(' ');
@@ -155,6 +195,28 @@ const formatDate = (value) => {
     const [year, month, day] = value.split('-').map(Number);
     return new Intl.DateTimeFormat('es-CL').format(new Date(year, month - 1, day));
 };
+let scannerActive = false;
+let scannerBuffer = '';
+let lastScannerKeyAt = 0;
+let scannerInput = null;
+let rapidScan = true;
+let scannerHandlersInitialized = false;
+
+const updateScannerIndicator = () => {
+    document.querySelectorAll('[data-barcode-scanner-test]').forEach((indicator) => {
+        indicator.dataset.scannerState = scannerActive ? 'active' : 'inactive';
+        const status = indicator.querySelector('[data-scanner-test-status]');
+        const button = indicator.querySelector('[data-barcode-scanner-toggle]');
+        if (status) status.textContent = scannerActive
+            ? 'Lector activo. Escanea un medicamento y se agregará a la lista.'
+            : 'Lector inactivo. Activa el lector para escanear.';
+        if (button) {
+            button.setAttribute('aria-pressed', String(scannerActive));
+            button.textContent = scannerActive ? 'Detener lector' : 'Activar lector';
+        }
+    });
+};
+
 export const initializeBarcodeLookup = () => {
     document.addEventListener('change', (event)  => {
         const select = event.target.closest('[data-product-select]');
@@ -167,27 +229,9 @@ export const initializeBarcodeLookup = () => {
     });
 };
 export const initializeBarcodeScanner = () => {
-    let scannerActive = false;
-    let scannerBuffer = '';
-    let lastScannerKeyAt = 0;
-    let scannerInput = null;
-    let rapidScan = true;
-    const indicators = [...document.querySelectorAll('[data-barcode-scanner-test]')];
-
-    const updateIndicator = () => {
-        indicators.forEach((indicator) => {
-            indicator.dataset.scannerState = scannerActive ? 'active' : 'inactive';
-            const status = indicator.querySelector('[data-scanner-test-status]');
-            const button = indicator.querySelector('[data-barcode-scanner-toggle]');
-            if (status) status.textContent = scannerActive
-                ? 'Lector activo. Escanea un medicamento y se agregará a la lista.'
-                : 'Lector inactivo. Activa el lector para escanear.';
-            if (button) {
-                button.setAttribute('aria-pressed', String(scannerActive));
-                button.textContent = scannerActive ? 'Detener lector' : 'Activar lector';
-            }
-        });
-    };
+    updateScannerIndicator();
+    if (scannerHandlersInitialized) return;
+    scannerHandlersInitialized = true;
 
     document.addEventListener('click', (event) => {
         const button = event.target.closest('[data-barcode-scanner-toggle]');
@@ -195,7 +239,7 @@ export const initializeBarcodeScanner = () => {
         scannerActive = !scannerActive;
         scannerBuffer = '';
         scannerInput = null;
-        updateIndicator();
+        updateScannerIndicator();
         if (scannerActive) {
             const form = button.closest('form');
             const searchInput = [...(form?.querySelectorAll('[data-product-search-input]') || [])]
@@ -258,5 +302,12 @@ export const initializeBarcodeScanner = () => {
             return;
         }
         if (event.key.length === 1 && scannerBuffer.length < 100) scannerBuffer += event.key;
+    });
+
+    document.addEventListener('app:before-navigation', () => {
+        scannerActive = false;
+        scannerBuffer = '';
+        scannerInput = null;
+        updateScannerIndicator();
     });
 };

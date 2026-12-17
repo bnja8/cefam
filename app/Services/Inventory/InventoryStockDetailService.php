@@ -1,4 +1,5 @@
 <?php
+// Propósito: Orquesta reglas de negocio y operaciones de base de datos que mantienen la consistencia del dominio.
 
 namespace App\Services\Inventory;
 
@@ -66,7 +67,7 @@ class InventoryStockDetailService
             ->orderBy('ubicaciones.nombre')
             ->orderBy('lotes.lote_id')
             ->orderBy('inventario.ubicacion_id')
-            ->paginate(25, [
+            ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('page'), [
                 'lotes.lote_id',
                 'lotes.public_id as lote_public_id',
                 'lotes.numero_lote',

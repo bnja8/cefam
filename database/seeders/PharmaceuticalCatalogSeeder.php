@@ -1,4 +1,5 @@
 <?php
+// Propósito: Carga datos semilla de forma coherente con las reglas y dependencias del dominio.
 
 namespace Database\Seeders;
 

@@ -1,4 +1,5 @@
 <?php
+// Propósito: Implementa un caso de uso concreto y reutilizable sobre el dominio de la aplicación.
 
 namespace App\Actions\Supplies;
 
@@ -311,8 +312,13 @@ class SupplySearchAndDetailAction
             ]);
         abort_unless($supplyRequest, 404);
         $requester = DB::table('usuarios')
-            ->where('rut', $supplyRequest->usuario_rut)
-            ->first(['nombre', 'apellidoPaterno', 'apellidoMaterno']);
+            ->join('personas', 'personas.persona_id', '=', 'usuarios.persona_id')
+            ->where('usuarios.rut', $supplyRequest->usuario_rut)
+            ->first([
+                'personas.nombres as nombre',
+                'personas.apellido_paterno as apellidoPaterno',
+                'personas.apellido_materno as apellidoMaterno',
+            ]);
 
         $details = DB::table('solicitud_reposicion_detalle')
             ->join('productos', 'productos.producto_id', '=', 'solicitud_reposicion_detalle.producto_id')

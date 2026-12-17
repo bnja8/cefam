@@ -1,3 +1,4 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
 export const initializeAuthorizedPersonForms = () => {
     document.querySelectorAll('[data-authorized-person-inline-form]').forEach((form) => {
         const toggle = document.querySelector('[data-authorized-person-form-toggle]');

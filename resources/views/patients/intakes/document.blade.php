@@ -1,10 +1,11 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends('layouts.print-document')
 @section('title', 'Ingreso '.$intake->numero_ingreso)
 @section('content')
     <article class="prescription-print-sheet intake-print-sheet">
         <header class="prescription-print-header">
             <div class="prescription-print-brand">
-                <span class="prescription-print-brand-mark" aria-hidden="true"><img src="{{ asset('logo.jpg') }}" alt=""></span>
+                <span class="prescription-print-brand-mark" aria-hidden="true"><img src="{{ asset('icono.jpg') }}" alt=""></span>
                 <div><span>Farmacia asistencial</span><strong>{{ $intake->sede_nombre }}</strong></div>
             </div>
             <div class="prescription-print-title">
@@ -25,6 +26,7 @@
             <div class="prescription-print-fact"><span>Tipo de atención</span><strong>{{ str_replace('_', ' ', $intake->tipo_atencion) }}</strong></div>
             <div class="prescription-print-fact"><span>Estado</span><strong>{{ str_replace('_', ' ', $intake->estado) }}</strong></div>
             <div class="prescription-print-fact"><span>Sede</span><strong>{{ $intake->sede_nombre }}</strong></div>
+            <div class="prescription-print-fact"><span>Atención preferente</span><strong>{{ str_replace('_', ' ', $intake->atencion_preferente_estado ?: 'POR_VERIFICAR') }}</strong></div>
         </section>
 
         @if ($followUpSource)

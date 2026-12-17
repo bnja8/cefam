@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends('layouts.app')
 @section('content')
     <x-page-header :title="$screen === 'create' ? 'Registrar persona autorizada' : 'Personas Autorizadas'" description="Personas habilitadas para retirar medicamentos por un paciente">
@@ -12,7 +13,8 @@
     <section class="card" id="personas-autorizadas">
         <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-users-gear text-primary"></i> Personas Autorizadas</h2></span></div>
         <div class="card-body">
-            <form action="{{ route('authorized-people.index') }}" method="get" class="form-grid" data-live-search>
+            <form action="{{ route('authorized-people.pagination.search') }}" method="post" class="form-grid" data-live-search>
+                @csrf
                 <div class="form-group"><label for="buscar-autorizacion">Buscar autorización</label><input class="form-control" id="buscar-autorizacion" name="buscar" value="{{ $filters['buscar'] ?? '' }}" placeholder="Nombre, RUT, vínculo o paciente"></div>
                 <x-patient-search id="paciente-autorizacion" name="paciente_rut" label="Paciente" :selected-patient="$selectedPatientFilter" placeholder="Todos los pacientes" help-text="Deja vacío para incluir todos los pacientes." />
                 <div class="form-group"><label for="estado-autorizacion">Estado</label><select class="form-control" id="estado-autorizacion" name="estado"><option value="" @selected(($filters['estado'] ?? null) === null)>Todos</option><option value="activo" @selected(($filters['estado'] ?? null) === 'activo')>Activa</option><option value="inactivo" @selected(($filters['estado'] ?? null) === 'inactivo')>Revocada</option></select></div>
@@ -38,7 +40,7 @@
                         </div>
                     </x-slot:details>
                     <x-slot:actions>
-                        @if (auth()->user()->hasAnyRole(['Administrador']))
+                        @if ($showAdministratorActions)
                             @if (isset($authorizedPerson->edit_url, $authorizedPerson->toggle_url))
                                 <a class="btn btn-outline btn-small" href="{{ $authorizedPerson->edit_url }}">Editar</a>
                                 <form action="{{ $authorizedPerson->toggle_url }}" method="post">
@@ -76,9 +78,11 @@
                     @csrf
                     <x-patient-search id="persona_autorizada-paciente" :selected-patient="$selectedPatient" required class="form-span" />
                     <div class="form-group"><label for="persona-autorizada-rut">RUT de la persona autorizada *</label><input class="form-control" id="persona-autorizada-rut" name="rut" value="{{ old('rut') }}" required maxlength="12" placeholder="12.345.678-9" data-rut-input data-person-rut aria-describedby="persona-autorizada-rut-error"><small id="persona-autorizada-rut-error" class="field-error" data-rut-error aria-live="polite"></small><small data-person-lookup-status aria-live="polite"></small></div>
-                    <div class="form-group"><label for="persona-autorizada-nombre">Nombre *</label><input class="form-control" id="persona-autorizada-nombre" name="nombre" value="{{ old('nombre') }}" required maxlength="50"></div>
-                    <div class="form-group"><label for="persona-autorizada-apellido-paterno">Apellido paterno *</label><input class="form-control" id="persona-autorizada-apellido-paterno" name="apellidoPaterno" value="{{ old('apellidoPaterno') }}" required maxlength="50"></div>
-                    <div class="form-group"><label for="persona-autorizada-apellido-materno">Apellido materno *</label><input class="form-control" id="persona-autorizada-apellido-materno" name="apellidoMaterno" value="{{ old('apellidoMaterno') }}" required maxlength="50"></div>
+                    <div class="form-group"><label for="persona-autorizada-nombre">Nombre *</label><input class="form-control" id="persona-autorizada-nombre" name="nombre" value="{{ old('nombre') }}" required maxlength="50" data-person-identity-field data-person-field="nombre"></div>
+                    <div class="form-group"><label for="persona-autorizada-apellido-paterno">Apellido paterno *</label><input class="form-control" id="persona-autorizada-apellido-paterno" name="apellidoPaterno" value="{{ old('apellidoPaterno') }}" required maxlength="50" data-person-identity-field data-person-field="apellidoPaterno"></div>
+                    <div class="form-group"><label for="persona-autorizada-apellido-materno">Apellido materno *</label><input class="form-control" id="persona-autorizada-apellido-materno" name="apellidoMaterno" value="{{ old('apellidoMaterno') }}" required maxlength="50" data-person-identity-field data-person-field="apellidoMaterno"></div>
+                    <div class="form-group"><label for="persona-autorizada-fecha-nacimiento">Fecha de nacimiento *</label><input class="form-control" id="persona-autorizada-fecha-nacimiento" name="fecha_nacimiento" type="date" min="{{ \App\Rules\PatientBirthDate::MINIMUM_DATE }}" max="{{ now()->toDateString() }}" value="{{ old('fecha_nacimiento') }}" required data-person-identity-field data-person-field="fecha_nacimiento"></div>
+                    <x-phone-input id="persona-autorizada-telefono" :identity-field="true" />
                     <div class="form-group"><label for="persona-autorizada-vinculo">Vínculo con el paciente *</label><input class="form-control" id="persona-autorizada-vinculo" name="vinculo" value="{{ old('vinculo') }}" required maxlength="100" placeholder="Hija, cuidador/a, apoderado"></div>
                     <div class="form-actions"><button class="btn btn-primary" type="submit"><i class="fa-solid fa-floppy-disk"></i> Guardar autorización</button></div>
                 </form>

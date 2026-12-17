@@ -1,4 +1,5 @@
 <?php
+// Propósito: Verifica una conducta funcional o estructural y protege una regla frente a regresiones.
 
 
 namespace Tests\Unit;

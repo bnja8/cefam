@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends(request()->boolean('vista_previa') ? 'layouts.prescription-preview' : 'layouts.app')
 @section('content')
     @if (request()->boolean('vista_previa'))
@@ -14,7 +15,7 @@
         <header class="prescription-print-header">
             <div class="prescription-print-brand">
                 <span class="prescription-print-brand-mark" aria-hidden="true">
-                    <img src="{{ asset('logo.jpg') }}" alt="">
+                    <img src="{{ asset('icono.jpg') }}" alt="">
                 </span>
                 <div>
                     <span>Farmacia asistencial</span>

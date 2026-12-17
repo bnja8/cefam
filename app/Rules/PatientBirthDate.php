@@ -1,4 +1,5 @@
 <?php
+// Propósito: Define una regla de validación reutilizable para datos ingresados por usuarios.
 
 namespace App\Rules;
 

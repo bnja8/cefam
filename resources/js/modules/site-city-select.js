@@ -1,3 +1,4 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
 export const initializeSiteCitySelect = () => {
     const region = document.querySelector('[data-region-select]');
     const city = region?.form.querySelector('[data-city-select]');

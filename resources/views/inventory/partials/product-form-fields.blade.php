@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @php
     $ingredientRows = old('principios_activos', $ingredients ?? []);
     if (! is_array($ingredientRows) || $ingredientRows === []) {

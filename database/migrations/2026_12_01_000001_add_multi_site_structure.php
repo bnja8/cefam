@@ -1,4 +1,5 @@
 <?php
+// Propósito: Migra incrementalmente la estructura o los datos y conserva una reversión segura cuando el contexto lo permite.
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
@@ -232,7 +233,7 @@ return new class extends Migration
 
             DB::table($tableName)->whereNull('sede_id')->update(['sede_id' => $legacySiteId]);
 
-            if (! Schema::hasForeignKey($tableName, $tableName.'_sede_fk')) {
+            if (! Schema::hasForeignKey($tableName, ['sede_id'])) {
                 Schema::table($tableName, function (Blueprint $table) use ($tableName): void {
                     $table->foreign('sede_id', $tableName.'_sede_fk')->references('sede_id')->on('sedes');
                 });

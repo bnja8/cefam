@@ -1,4 +1,5 @@
 <?php
+// Propósito: Contiene utilidades compartidas que resuelven una responsabilidad técnica específica.
 
 namespace App\Support\Inventory;
 

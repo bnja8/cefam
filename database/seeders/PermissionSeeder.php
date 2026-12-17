@@ -1,4 +1,5 @@
 <?php
+// Propósito: Carga datos semilla de forma coherente con las reglas y dependencias del dominio.
 
 namespace Database\Seeders;
 
@@ -11,9 +12,19 @@ class PermissionSeeder extends Seeder
     public function run(): void
     {
         foreach (PermissionCatalog::definitions() as $permission) {
+            if (\Illuminate\Support\Facades\Schema::hasTable('modulos_permisos')) {
+                DB::table('modulos_permisos')->updateOrInsert(
+                    ['codigo' => $permission['module']],
+                    ['nombre' => $permission['module_name']]
+                );
+            }
+            $columns = collect($permission)->only(['name', 'module', 'action', 'locked']);
+            if (\Illuminate\Support\Facades\Schema::hasColumn('permissions', 'module_name')) {
+                $columns = $columns->merge(['module_name' => $permission['module_name']]);
+            }
             DB::table('permissions')->updateOrInsert(
                 ['slug' => $permission['slug']],
-                collect($permission)->only(['name', 'module', 'module_name', 'action', 'locked'])->all()
+                $columns->all()
             );
         }
 

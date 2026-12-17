@@ -1,20 +1,20 @@
 <?php
+// Propósito: Implementa un caso de uso concreto y reutilizable sobre el dominio de la aplicación.
 
 namespace App\Actions\Dispensations;
 
+use App\Services\Sedes\SedeContext;
 use App\Support\People\PersonName;
-use App\Services\Records\RecordAccessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use App\Services\Sedes\SedeContext;
+use Illuminate\Support\Facades\Storage;
 
 class DispensationPatientOptionsAction
 {
     public function patientOptions(
         string $patientPublicId,
-        Request $request,
-        RecordAccessService $recordAccess
+        Request $request
     ): JsonResponse
     {
         $patient = DB::table('pacientes')->where('public_id', $patientPublicId)->where('activo', true)->first(['rut']);
@@ -50,10 +50,11 @@ class DispensationPatientOptionsAction
 
         $dispensedByProduct = DB::table('entrega_detalle')
             ->join('entregas', 'entregas.entrega_id', '=', 'entrega_detalle.entrega_id')
+            ->join('lotes', 'lotes.lote_id', '=', 'entrega_detalle.lote_id')
             ->where('entregas.estado', 'CONFIRMADA')
-            ->select('entregas.receta_id', 'entrega_detalle.producto_id')
+            ->select('entregas.receta_id', 'lotes.producto_id')
             ->selectRaw('SUM(entrega_detalle.cantidad) as cantidad_dispensada')
-            ->groupBy('entregas.receta_id', 'entrega_detalle.producto_id');
+            ->groupBy('entregas.receta_id', 'lotes.producto_id');
         $preparedByProduct = DB::table('preparacion_unidosis_detalle')
             ->join('preparaciones_unidosis', 'preparaciones_unidosis.preparacion_id', '=', 'preparacion_unidosis_detalle.preparacion_id')
             ->join('receta_detalle', 'receta_detalle.receta_detalle_id', '=', 'preparacion_unidosis_detalle.receta_detalle_id')
@@ -109,6 +110,7 @@ class DispensationPatientOptionsAction
                 'productos.producto_id',
                 'productos.public_id',
                 'productos.nombre as producto',
+                'productos.imagen_producto',
                 'productos.es_controlado',
                 'unidades_medida.codigo as unidad_base_codigo',
                 'receta_detalle.receta_detalle_id',
@@ -147,9 +149,9 @@ class DispensationPatientOptionsAction
         $response = [
             'programa_activo' => $activeProgram,
             'recetas' => $recipes->filter(fn ($recipe) => in_array((string) $recipe->receta_id, $remainingRecipeIds, true))
-                ->map(function ($recipe) use ($prescriptionDetails, $recordAccess, $request) {
+                ->map(function ($recipe) use ($prescriptionDetails) {
                     $details = $prescriptionDetails->get($recipe->receta_id, collect())
-                        ->map(function ($detail) use ($recordAccess, $request) {
+                        ->map(function ($detail) {
                             $detail->cantidad_pendiente = max(
                                 0,
                                 (float) $detail->cantidad_indicada
@@ -158,14 +160,12 @@ class DispensationPatientOptionsAction
                             );
                             $publicId = (string) $detail->public_id;
                             $detail->fefo_url = $publicId !== ''
-                                ? $recordAccess->signedRoute(
-                                    'products.api.fefo',
-                                    'productos',
-                                    $publicId,
-                                    ['productPublicId' => $publicId],
-                                    $request
-                                )
+                                ? route('dispensations.products.fefo', ['productPublicId' => $publicId])
                                 : null;
+                            $detail->imagen_url = $detail->imagen_producto
+                                ? Storage::disk('public')->url($detail->imagen_producto)
+                                : null;
+                            unset($detail->imagen_producto);
 
                             return $detail;
                         })
@@ -192,15 +192,21 @@ class DispensationPatientOptionsAction
                 })
                 ->values(),
             'personas_autorizadas' => DB::table('personas_autorizadas')->where('paciente_rut', $patientRut)->where('activo', true)
-                ->orderBy('apellidoPaterno')->orderBy('apellidoMaterno')->orderBy('nombre')
+                ->tap(fn ($query) => PersonName::orderBy($query, 'personas_autorizadas'))
                 ->get(['persona_autorizada_id', 'rut', PersonName::expression('personas_autorizadas', 'nombre_completo')]),
         ];
         if ($request->user()?->hasPermission('patients.clinical.view')) {
             $background = DB::table('antecedentes_pacientes')
-                ->where('paciente_rut', $patientRut)
-                ->where('sede_id', $siteId)
-                ->orderByDesc('antecedente_id')
-                ->first(['alergias', 'medicamentos_habituales', 'enfermedades_cronicas', 'medicamentos_ges']);
+                ->join('ingresos_pacientes', 'ingresos_pacientes.ingreso_id', '=', 'antecedentes_pacientes.ingreso_id')
+                ->where('ingresos_pacientes.paciente_rut', $patientRut)
+                ->where('ingresos_pacientes.sede_id', $siteId)
+                ->orderByDesc('antecedentes_pacientes.antecedente_id')
+                ->first([
+                    'antecedentes_pacientes.alergias',
+                    'antecedentes_pacientes.medicamentos_habituales',
+                    'antecedentes_pacientes.enfermedades_cronicas',
+                    'antecedentes_pacientes.medicamentos_ges',
+                ]);
             $response['antecedentes_clinicos'] = $background ? [
                 'alergias' => $background->alergias,
                 'medicamentos_habituales' => $background->medicamentos_habituales,

@@ -1,6 +1,7 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 <dialog class="delivery-order-dialog permission-confirmation-dialog" data-permission-confirmation aria-labelledby="permission-confirmation-title" aria-describedby="permission-confirmation-description">
     <header class="delivery-order-dialog-header">
-        <span class="delivery-order-dialog-icon" aria-hidden="true"><img src="{{ asset('logo.jpg') }}" alt=""></span>
+        <span class="delivery-order-dialog-icon" aria-hidden="true"><img src="{{ asset('icono.jpg') }}" alt=""></span>
         <div>
             <h2 id="permission-confirmation-title">Confirmar permisos</h2>
             <p data-confirmation-role></p>

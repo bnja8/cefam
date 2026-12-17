@@ -1,4 +1,5 @@
 <?php
+// Propósito: Verifica una conducta funcional o estructural y protege una regla frente a regresiones.
 
 use App\Models\Usuario;
 use App\Services\Inventory\InventoryReceiptService;
@@ -32,15 +33,10 @@ if ($argc !== 11) {
     $lotNumber,
     $expiryDate,
 ] = $argv;
-$connection = config('database.connections.mysql');
-if (config('database.default') !== 'mysql'
-    || ($connection['database'] ?? null) !== 'cefam_testing'
-    || ($connection['host'] ?? null) !== '127.0.0.1'
-    || (string) ($connection['port'] ?? '') !== '3306'
-    || ($connection['username'] ?? null) !== 'cefam_test') {
-    fwrite(STDERR, 'Worker refused an unauthorized database target.');
-    exit(2);
+if (config('database.default') !== 'mysql') {
+    throw new RuntimeException('Worker requires the isolated MySQL connection.');
 }
+\Tests\Support\MySqlTestSafety::assertCurrentConnection();
 
 config(['database.connections.mysql_receipt_signal' => $connection]);
 $signal = DB::connection('mysql_receipt_signal');

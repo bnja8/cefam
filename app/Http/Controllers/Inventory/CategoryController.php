@@ -1,4 +1,5 @@
 <?php
+// Propósito: Coordina las solicitudes HTTP, aplica autorización y transforma datos para una interfaz o respuesta JSON.
 
 namespace App\Http\Controllers\Inventory;
 
@@ -23,7 +24,7 @@ class CategoryController extends Controller
     {
         $this->authorizePermission('inventory.catalog.view', $audit, 'categorias_producto');
         $categories = DB::table('categorias_producto')->orderByDesc('categoria_id')
-            ->paginate(25, ['categoria_id', 'public_id', 'nombre', 'descripcion'], 'categories_page')
+            ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('categories_page'), ['categoria_id', 'public_id', 'nombre', 'descripcion'], 'categories_page')
             ->withQueryString();
         if (Auth::user()?->hasPermission('inventory.catalog.manage')) {
             $categories->getCollection()->each(function (object $category) use ($recordAccess, $request): void {

@@ -1,4 +1,5 @@
 <?php
+// Propósito: Verifica una conducta funcional o estructural y protege una regla frente a regresiones.
 
 namespace Tests\Feature;
 
@@ -6,6 +7,7 @@ use Database\Seeders\AdministratorSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class AdministratorSeederTest extends TestCase
@@ -47,5 +49,35 @@ class AdministratorSeederTest extends TestCase
 
         $this->assertNotNull($admin);
         $this->assertTrue(Hash::check($password, $admin->password_hash));
+    }
+
+    public function test_legacy_administrator_account_moves_its_identity_to_the_new_rut(): void
+    {
+        $personaId = DB::table('personas')->insertGetId([
+            'rut' => '111111111',
+            'nombres' => 'Administración',
+            'apellido_paterno' => 'CESFAM',
+            'apellido_materno' => 'Farmacia',
+            'fecha_nacimiento' => '1970-01-01',
+            'telefono' => null,
+        ]);
+        DB::table('usuarios')->insert([
+            'rut' => '111111111',
+            'persona_id' => $personaId,
+            'public_id' => (string) Str::uuid(),
+            'password_hash' => Hash::make('Legacy-account-secret-2026'),
+            'activo' => true,
+        ]);
+
+        $this->seed(AdministratorSeeder::class);
+
+        $this->assertDatabaseMissing('usuarios', ['rut' => '111111111']);
+        $this->assertDatabaseHas('usuarios', ['rut' => '12345674']);
+        $this->assertDatabaseMissing('personas', ['rut' => '111111111']);
+        $this->assertDatabaseHas('personas', [
+            'rut' => '12345674',
+            'nombres' => 'Administración',
+            'apellido_paterno' => 'CESFAM',
+        ]);
     }
 }

@@ -1,4 +1,5 @@
 <?php
+// Propósito: Orquesta reglas de negocio y operaciones de base de datos que mantienen la consistencia del dominio.
 
 namespace App\Services\Inventory;
 
@@ -18,7 +19,8 @@ class InventoryLocationService
 
     public function paginate(): LengthAwarePaginator
     {
-        return $this->sedeContext->scope(DB::table('ubicaciones'))->orderBy('nombre')->paginate(25);
+        return $this->sedeContext->scope(DB::table('ubicaciones'))->orderBy('nombre')
+            ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('page'));
     }
 
     // Obtiene una ubicación y determina si su tipo está bloqueado por historial.

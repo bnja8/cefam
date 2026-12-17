@@ -1,4 +1,5 @@
 <?php
+// Propósito: Implementa un caso de uso concreto y reutilizable sobre el dominio de la aplicación.
 
 namespace App\Actions\Carts;
 

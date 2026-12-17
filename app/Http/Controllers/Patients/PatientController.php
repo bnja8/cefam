@@ -1,11 +1,12 @@
 <?php
+// Propósito: Coordina las solicitudes HTTP, aplica autorización y transforma datos para una interfaz o respuesta JSON.
 
 namespace App\Http\Controllers\Patients;
 
 use App\Http\Controllers\Controller;
 use App\Rules\PatientBirthDate;
-use App\Rules\UniquePersonContact;
 use App\Services\Audit\AuditLogger;
+use App\Services\People\PersonaService;
 use App\Services\Patients\PatientFileService;
 use App\Services\Notifications\EmailContactService;
 use App\Services\Records\RecordAccessService;
@@ -54,9 +55,7 @@ class PatientController extends Controller
                 $query->where(fn ($rutQuery) => Rut::whereMatches($rutQuery, 'pacientes.rut', $term))
                     ->orWhere(fn ($nameQuery) => PersonName::whereMatches($nameQuery, 'pacientes', $term));
             })
-            ->orderBy('apellidoPaterno')
-            ->orderBy('apellidoMaterno')
-            ->orderBy('nombre')
+            ->tap(fn ($query) => PersonName::orderBy($query, 'pacientes'))
             ->limit(10)
             ->get(['rut', 'public_id', PersonName::expression('pacientes', 'nombre_completo')])
             ->each(function ($patient) use ($request, $recordAccess): void {
@@ -78,7 +77,8 @@ class PatientController extends Controller
                         'pacientes',
                         $patient->public_id,
                         ['patientPublicId' => $patient->public_id],
-                        $request
+                        $request,
+                        60
                     );
                 }
                 if ($user?->hasPermission('patients.intakes.register')) {
@@ -129,6 +129,7 @@ class PatientController extends Controller
                 'activePrograms' => collect(),
                 ...$this->demographicOptions(),
                 'canViewQueue' => false,
+                'canCreatePatient' => true,
             ]);
         }
 
@@ -165,8 +166,9 @@ class PatientController extends Controller
             : collect();
 
         $patients = DB::table('pacientes')
+            ->join('personas', 'personas.persona_id', '=', 'pacientes.persona_id')
             ->leftJoin('fichas_pacientes', 'fichas_pacientes.paciente_rut', '=', 'pacientes.rut')
-            ->select('pacientes.*', PersonName::expression('pacientes', 'nombre_completo'))
+            ->select('pacientes.*', 'personas.fecha_nacimiento', PersonName::expression('pacientes', 'nombre_completo'))
             ->addSelect('fichas_pacientes.public_id as ficha_public_id')
             ->when(($filters['estado'] ?? 'todos') === 'activo', fn ($query) => $query->where('pacientes.activo', true))
             ->when(($filters['estado'] ?? 'todos') === 'inactivo', fn ($query) => $query->where('pacientes.activo', false))
@@ -184,7 +186,7 @@ class PatientController extends Controller
             })
             ->orderByDesc('fichas_pacientes.ficha_id')
             ->orderByDesc('pacientes.rut')
-            ->paginate(12)
+            ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('page'))
             ->withQueryString();
 
         $patientRuts = $patients->getCollection()->pluck('rut')->filter()->values()->all();
@@ -205,9 +207,7 @@ class PatientController extends Controller
         $authorizedPeople = $canViewAuthorizedPeople && $patientRuts !== []
             ? DB::table('personas_autorizadas')
                 ->whereIn('paciente_rut', $patientRuts)
-                ->orderBy('apellidoPaterno')
-                ->orderBy('apellidoMaterno')
-                ->orderBy('nombre')
+                ->tap(fn ($query) => PersonName::orderBy($query, 'personas_autorizadas'))
                 ->get([
                     'paciente_rut',
                     'rut',
@@ -273,6 +273,8 @@ class PatientController extends Controller
             'activePrograms' => $activePrograms,
             'screen' => $screen,
             'canViewQueue' => $request->user()->hasRoutePermissions('patients.queue.index'),
+            'canViewFollowUps' => $request->user()->hasRoutePermissions('patients.followups.index'),
+            'canCreatePatient' => $request->user()->hasPermission('patients.create'),
             'canViewPrograms' => $canViewPrograms,
             'canViewAuthorizedPeople' => $canViewAuthorizedPeople,
         ]);
@@ -284,7 +286,8 @@ class PatientController extends Controller
         AuditLogger $audit,
         PatientFileService $patientFiles,
         RecordAccessService $recordAccess,
-        EmailContactService $emailContacts
+        EmailContactService $emailContacts,
+        PersonaService $personas
     ): RedirectResponse|JsonResponse {
         $this->authorizePermission('patients.create', $audit, 'pacientes');
         $emailInput = $request->input('email');
@@ -306,8 +309,8 @@ class PatientController extends Controller
             'apellidoPaterno' => ['required', 'string', 'max:50'],
             'apellidoMaterno' => ['required', 'string', 'max:50'],
             'fecha_nacimiento' => ['required', 'bail', new PatientBirthDate],
-            'telefono' => ['nullable', 'string', 'regex:/^\+56 9 \d{8}$/', new UniquePersonContact('telefono', (string) $request->input('rut'))],
-            'email' => ['nullable', 'required_if:email_consent,1', 'email:rfc', 'max:254', new UniquePersonContact('email', (string) $request->input('rut'))],
+            'telefono' => ['nullable', 'string', 'regex:/^\+56 9 \d{8}$/'],
+            'email' => ['nullable', 'required_if:email_consent,1', 'email:rfc', 'max:254'],
             'email_consent' => ['nullable', 'boolean'],
             'direccion' => ['nullable', 'string', 'max:180'],
             'comuna' => ['nullable', 'string', 'max:100'],
@@ -316,14 +319,21 @@ class PatientController extends Controller
         ]);
         $emailConsent = $request->boolean('email_consent');
         unset($data['email_consent']);
+        $personData = $data;
+        unset($personData['email'], $personData['email_consent_at'], $personData['email_verified_at'], $personData['direccion'], $personData['comuna'], $personData['sexo_registral'], $personData['prevision']);
+        $patientData = $data;
+        unset($patientData['nombre'], $patientData['apellidoPaterno'], $patientData['apellidoMaterno'], $patientData['fecha_nacimiento'], $patientData['telefono']);
 
-        DB::transaction(function () use ($data, $audit, $patientFiles, $emailConsent) {
-            DB::table('pacientes')->insert($data + [
+        DB::transaction(function () use ($data, $personData, $patientData, $personas, $audit, $patientFiles, $emailConsent) {
+            $personaId = $personas->createIfMissing($personData);
+            DB::table('pacientes')->insert($patientData + [
+                'persona_id' => $personaId,
                 'public_id' => (string) Str::uuid(),
                 'activo' => true,
                 'email_verified_at' => null,
                 'email_consent_at' => $emailConsent ? now() : null,
             ]);
+            $personas->syncContactClaims($data['rut']);
             $patientFiles->ensureForPatient($data['rut']);
             $audit->record('CREACION', 'pacientes', $data['rut'], 'EXITOSO', ['rut' => $data['rut']]);
         });
@@ -369,26 +379,42 @@ class PatientController extends Controller
         RecordAccessService $recordAccess
     ): View|JsonResponse {
         $this->authorizePermission('patients.edit', $audit, 'pacientes');
-        $patient = DB::table('pacientes')->where('public_id', $patientPublicId)->first();
+        $patient = DB::table('pacientes')
+            ->join('personas', 'personas.persona_id', '=', 'pacientes.persona_id')
+            ->where('pacientes.public_id', $patientPublicId)
+            ->first([
+                'pacientes.*',
+                'personas.nombres as nombre',
+                'personas.apellido_paterno as apellidoPaterno',
+                'personas.apellido_materno as apellidoMaterno',
+                'personas.fecha_nacimiento',
+                'personas.telefono',
+            ]);
         abort_unless($patient, 404);
         $patient->ficha_public_id = DB::table('fichas_pacientes')
             ->where('paciente_rut', $patient->rut)
             ->value('public_id');
 
-        if ($request->expectsJson()) {
-            $updateRoute = $request->routeIs('api.v1.*') ? 'api.v1.patients.update' : 'patients.update';
-            $patient->update_url = $recordAccess->signedRoute(
-                $updateRoute,
-                'pacientes',
-                $patient->public_id,
-                ['patientPublicId' => $patient->public_id],
-                $request
-            );
+        $updateRoute = $request->routeIs('api.v1.*') ? 'api.v1.patients.update' : 'patients.update';
+        $patient->update_url = $recordAccess->signedRoute(
+            $updateRoute,
+            'pacientes',
+            $patient->public_id,
+            ['patientPublicId' => $patient->public_id],
+            $request
+        );
 
+        if ($request->expectsJson()) {
             return response()->json(['data' => $patient]);
         }
 
-        return view('patients.edit', ['patient' => $patient, ...$this->demographicOptions()]);
+        return view('patients.edit', [
+            'patient' => $patient,
+            'cancelUrl' => $recordAccess->signedRoute('patients.file', 'fichas', $patient->ficha_public_id, [
+                'fichaPublicId' => $patient->ficha_public_id,
+            ], $request),
+            ...$this->demographicOptions(),
+        ]);
     }
 
     // Valida y actualiza el registro existente.
@@ -397,10 +423,21 @@ class PatientController extends Controller
         string $patientPublicId,
         AuditLogger $audit,
         RecordAccessService $recordAccess,
-        EmailContactService $emailContacts
+        EmailContactService $emailContacts,
+        PersonaService $personas
     ): RedirectResponse|JsonResponse {
         $this->authorizePermission('patients.edit', $audit, 'pacientes');
-        $patient = DB::table('pacientes')->where('public_id', $patientPublicId)->first();
+        $patient = DB::table('pacientes')
+            ->join('personas', 'personas.persona_id', '=', 'pacientes.persona_id')
+            ->where('pacientes.public_id', $patientPublicId)
+            ->first([
+                'pacientes.*',
+                'personas.nombres as nombre',
+                'personas.apellido_paterno as apellidoPaterno',
+                'personas.apellido_materno as apellidoMaterno',
+                'personas.fecha_nacimiento',
+                'personas.telefono',
+            ]);
         abort_unless($patient, 404);
         $emailInput = $request->input('email', $patient->email);
         $request->merge([
@@ -418,9 +455,9 @@ class PatientController extends Controller
             'nombre' => ['required', 'string', 'max:50'],
             'apellidoPaterno' => ['required', 'string', 'max:50'],
             'apellidoMaterno' => ['required', 'string', 'max:50'],
-            'fecha_nacimiento' => ['nullable', 'bail', new PatientBirthDate],
-            'telefono' => ['nullable', 'string', 'regex:/^\+56 9 \d{8}$/', new UniquePersonContact('telefono', $patient->rut)],
-            'email' => ['nullable', 'required_if:email_consent,1', 'email:rfc', 'max:254', new UniquePersonContact('email', $patient->rut)],
+            'fecha_nacimiento' => ['required', 'bail', new PatientBirthDate],
+            'telefono' => ['nullable', 'string', 'regex:/^\+56 9 \d{8}$/'],
+            'email' => ['nullable', 'required_if:email_consent,1', 'email:rfc', 'max:254'],
             'email_consent' => ['sometimes', 'nullable', 'boolean'],
             'direccion' => ['nullable', 'string', 'max:180'],
             'comuna' => ['nullable', 'string', 'max:100'],
@@ -437,13 +474,21 @@ class PatientController extends Controller
             ? null
             : (($emailChanged || $patient->email_consent_at === null) ? now() : $patient->email_consent_at);
         unset($data['email_consent']);
+        $personData = $data;
+        unset($personData['email'], $personData['email_consent_at'], $personData['email_verified_at'], $personData['activo'], $personData['direccion'], $personData['comuna'], $personData['sexo_registral'], $personData['prevision']);
+        $patientData = $data;
+        unset($patientData['nombre'], $patientData['apellidoPaterno'], $patientData['apellidoMaterno'], $patientData['fecha_nacimiento'], $patientData['telefono']);
         if ($emailChanged) {
             DB::table('email_verification_tokens')
                 ->where('subject_type', 'paciente')
                 ->where('subject_rut', $patient->rut)
                 ->delete();
         }
-        DB::table('pacientes')->where('rut', $patient->rut)->update($data);
+        DB::transaction(function () use ($patientData, $personData, $personas, $patient): void {
+            $personas->update($patient->rut, $personData);
+            DB::table('pacientes')->where('rut', $patient->rut)->update($patientData);
+            $personas->syncContactClaims($patient->rut);
+        });
         if (! empty($data['email']) && $emailConsent && ($emailChanged || $patient->email_consent_at === null)) {
             $emailContacts->sendVerification('paciente', $patient->rut);
         }

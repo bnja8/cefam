@@ -1,4 +1,5 @@
 <?php
+// Propósito: Coordina las solicitudes HTTP, aplica autorización y transforma datos para una interfaz o respuesta JSON.
 
 
 namespace App\Http\Controllers\ControlledLedger;
@@ -63,13 +64,13 @@ class ControlledLedgerController extends Controller
         }
 
         $movements = $sedeContext->scope(DB::table('movimientos_controlados'), 'movimientos_controlados.sede_id')
-            ->join('productos', 'productos.producto_id', '=', 'movimientos_controlados.producto_id')
             ->join('lotes', 'lotes.lote_id', '=', 'movimientos_controlados.lote_id')
+            ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
             ->join('usuarios as responsable', 'responsable.rut', '=', 'movimientos_controlados.usuario_responsable_rut')
             ->leftJoin('usuarios as autorizador', 'autorizador.rut', '=', 'movimientos_controlados.usuario_autoriza_rut')
             ->orderByDesc('movimientos_controlados.fecha_hora')
             ->orderByDesc('movimientos_controlados.movimiento_controlado_id')
-            ->paginate(25, [
+            ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('page'), [
                 'movimientos_controlados.fecha_hora',
                 'productos.nombre as producto',
                 'lotes.numero_lote',

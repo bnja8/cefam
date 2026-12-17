@@ -1,3 +1,4 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
 // Controla la navegación lateral y sus estados.
 export const initializeSidebar = ()  => {
     const sidebar = document.querySelector('#sidebar');

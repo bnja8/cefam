@@ -1,4 +1,5 @@
 <?php
+// Propósito: Coordina las solicitudes HTTP, aplica autorización y transforma datos para una interfaz o respuesta JSON.
 
 namespace App\Http\Controllers\Modules;
 
@@ -24,15 +25,15 @@ class RolePermissionController extends Controller
         Request $request,
         RecordAccessService $recordAccess,
         SedeManagementLinkService $siteLinks
-    ): View
-    {
+    ): View {
         $siteId = $this->roleManagerSiteId($request, $siteLinks);
-        $sitePublicId = $siteLinks->publicIdFor($siteId);
 
         $roles = DB::table('roles')
             ->when($siteId !== null, fn ($query) => $query->where('sede_id', $siteId))
             ->orderBy('nombre')
-            ->get();
+            ->get()
+            ->reject(fn (object $role): bool => $this->isRetiredLegacySiteRole($role))
+            ->values();
         $assignedUsers = DB::table('usuario_rol')
             ->selectRaw('rol_id, COUNT(*) as total')
             ->groupBy('rol_id')
@@ -44,9 +45,11 @@ class RolePermissionController extends Controller
                 continue;
             }
 
+            $roleSiteId = $siteId ?? ($role->sede_id === null ? null : (int) $role->sede_id);
+            $roleSitePublicId = $siteLinks->publicIdFor($roleSiteId);
             $scopedParameters = ['rolePublicId' => $role->public_id];
-            if ($sitePublicId !== null) {
-                $scopedParameters['sede'] = $sitePublicId;
+            if ($roleSitePublicId !== null) {
+                $scopedParameters['sede'] = $roleSitePublicId;
             }
             $role->details_url = $recordAccess->signedRoute(
                 'roles.permissions.show', 'roles', $role->public_id,
@@ -101,6 +104,7 @@ class RolePermissionController extends Controller
             ->where('public_id', $rolePublicId)
             ->when($siteId !== null, fn ($query) => $query->where('sede_id', $siteId))
             ->firstOrFail();
+        abort_if($this->isRetiredLegacySiteRole($role), 404);
         $role->update_url = $recordAccess->signedRoute(
             'roles.permissions.update', 'roles', $rolePublicId,
             array_filter([
@@ -144,8 +148,7 @@ class RolePermissionController extends Controller
         AuditLogger $audit,
         RecordAccessService $recordAccess,
         SedeManagementLinkService $siteLinks
-    ): RedirectResponse
-    {
+    ): RedirectResponse {
         $siteId = $this->roleManagerSiteId($request, $siteLinks);
         $allowedPermissionSlugs = $this->assignablePermissionSlugs($siteId);
         $nameRules = ['required', 'string', 'max:50'];
@@ -235,6 +238,7 @@ class RolePermissionController extends Controller
             ->where('public_id', $rolePublicId)
             ->when($siteId !== null, fn ($query) => $query->where('sede_id', $siteId))
             ->firstOrFail();
+        abort_if($this->isRetiredLegacySiteRole($role), 404);
         abort_if($this->isProtectedRole($role, false), 403);
 
         $allowedPermissionSlugs = $this->assignablePermissionSlugs($siteId);
@@ -277,6 +281,10 @@ class RolePermissionController extends Controller
             ]);
         });
 
+        if (Auth::user() instanceof Usuario) {
+            Auth::user()->clearAuthorizationCache();
+        }
+
         return redirect()->to($recordAccess->signedRoute(
             'roles.permissions.show', 'roles', $rolePublicId,
             array_filter([
@@ -291,14 +299,14 @@ class RolePermissionController extends Controller
         AuditLogger $audit,
         Request $request,
         SedeManagementLinkService $siteLinks
-    ): RedirectResponse
-    {
+    ): RedirectResponse {
         $siteId = $this->roleManagerSiteId($request, $siteLinks);
 
         $role = Rol::query()
             ->where('public_id', $rolePublicId)
             ->when($siteId !== null, fn ($query) => $query->where('sede_id', $siteId))
             ->firstOrFail();
+        abort_if($this->isRetiredLegacySiteRole($role), 404);
         abort_if($this->isProtectedRole($role, true), 403);
 
         $active = ! $role->activo;
@@ -402,5 +410,17 @@ class RolePermissionController extends Controller
         }
 
         return $protectSiteAdministrator && $role->nombre === 'Administrador de sede';
+    }
+
+    private function isRetiredLegacySiteRole(object $role): bool
+    {
+        if ($role->sede_id === null) {
+            return false;
+        }
+
+        return in_array($role->slug, [
+            'enfermeria-sede-'.$role->sede_id,
+            'personal-administrativo-sede-'.$role->sede_id,
+        ], true);
     }
 }

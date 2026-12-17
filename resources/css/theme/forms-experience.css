@@ -1,0 +1,175 @@
+.form-grid,
+.stack-form {
+    gap: 18px;
+}
+
+.form-control {
+    transition: border-color .18s ease, box-shadow .18s ease, background-color .18s ease;
+}
+
+.form-control:hover:not(:disabled):not([readonly]):not(:focus) {
+    border-color: #9eb5c3;
+}
+
+.form-control:focus-visible {
+    outline: 0;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 4px var(--focus-ring);
+}
+
+.form-group {
+    position: relative;
+}
+
+.form-group:focus-within > label {
+    color: var(--primary-dark);
+}
+
+.form-group[data-validation-state="complete"] > label::after {
+    content: "✓";
+    display: inline-grid;
+    width: 18px;
+    height: 18px;
+    place-items: center;
+    margin-left: 7px;
+    border-radius: 50%;
+    color: #17613d;
+    background: #e7f4ec;
+    font-size: 11px;
+}
+
+.form-group[data-validation-state="invalid"] > label,
+.form-group:has(.field-error:not(:empty)) > label {
+    color: var(--danger);
+}
+
+.form-group[data-validation-state="invalid"] .form-control,
+.form-group:has(.field-error:not(:empty)) .form-control {
+    border-color: var(--danger);
+    background-color: #fffafa;
+}
+
+.form-group[data-validation-state="invalid"] .form-control:focus-visible,
+.form-group:has(.field-error:not(:empty)) .form-control:focus-visible {
+    box-shadow: 0 0 0 4px rgba(180, 35, 47, .12);
+}
+
+.form-control[type="checkbox"],
+.form-control[type="radio"],
+input[type="checkbox"],
+input[type="radio"] {
+    accent-color: var(--accent);
+}
+
+.detail-row,
+.product-ingredient-row,
+.supply-received-card {
+    transition: border-color .18s ease, box-shadow .18s ease, background-color .18s ease;
+}
+
+.detail-row:focus-within,
+.product-ingredient-row:focus-within {
+    border-color: #9bbdce;
+    box-shadow: 0 0 0 3px rgba(11, 85, 120, .08);
+}
+
+.form-progress {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 9px 16px;
+    margin: 0 0 18px;
+    padding: 13px 15px;
+    border: 1px solid #dce7ed;
+    border-radius: 12px;
+    background: linear-gradient(110deg, #f3f8fa, #fff 76%);
+}
+
+.form-progress[hidden] {
+    display: none;
+}
+
+.form-progress-label {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.form-progress-status {
+    color: var(--muted);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+.form-progress-track {
+    grid-column: 1 / -1;
+    height: 7px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: #e5edf1;
+}
+
+.form-progress-bar {
+    display: block;
+    width: var(--form-progress, 0%);
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, #0b5578, #2b8a78);
+    transition: width .24s ease;
+}
+
+.form-progress[data-complete="true"] {
+    border-color: #b7dac5;
+    background: linear-gradient(110deg, #eff8f2, #fff 76%);
+}
+
+.form-progress[data-complete="true"] .form-progress-bar {
+    background: #26734d;
+}
+
+@media (max-width: 520px) {
+    .form-grid,
+    .stack-form {
+        gap: 15px;
+    }
+
+    .form-progress {
+        padding: 11px 12px;
+    }
+
+    .form-progress-status {
+        max-width: 145px;
+        line-height: 1.4;
+    }
+}
+
+.login-page {
+    background:
+        radial-gradient(circle at 14% 18%, rgba(35, 122, 147, .12), transparent 34%),
+        radial-gradient(circle at 88% 84%, rgba(43, 138, 120, .10), transparent 30%),
+        linear-gradient(135deg, #edf4f8, #f8fafb 58%, #eef6f5);
+}
+
+.login-card {
+    border-color: #d7e2e8;
+    box-shadow: 0 24px 64px rgba(19, 53, 72, .12);
+}
+
+.login-card .btn-block {
+    min-height: 48px;
+    border-radius: 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .form-control,
+    .detail-row,
+    .product-ingredient-row,
+    .supply-received-card,
+    .form-progress-bar {
+        transition: none;
+    }
+}

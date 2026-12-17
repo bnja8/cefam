@@ -1,15 +1,18 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends('layouts.app')
 @section('content')
     <x-page-header title="Editar personal de salud" description="Actualiza los datos y el estado del profesional." />
     <section class="card">
         <div class="card-body">
-            <form action="{{ app(\App\Services\Records\RecordAccessService::class)->signedRoute('professionals.update', 'personal', $professional->public_id, ['professionalPublicId' => $professional->public_id]) }}" method="post" class="form-grid">
+            <form action="{{ $professional->update_url }}" method="post" class="form-grid">
                 @csrf
                 @method('put')
                 <div class="form-group"><label for="rut-personal">RUT</label><input class="form-control" id="rut-personal" value="{{ $professional->rut }}" readonly></div>
                 <div class="form-group"><label for="nombre">Nombre *</label><input class="form-control" id="nombre" name="nombre" value="{{ old('nombre', $professional->nombre) }}" required maxlength="50"></div>
                 <div class="form-group"><label for="apellidoPaterno">Apellido paterno *</label><input class="form-control" id="apellidoPaterno" name="apellidoPaterno" value="{{ old('apellidoPaterno', $professional->apellidoPaterno) }}" required maxlength="50"></div>
                 <div class="form-group"><label for="apellidoMaterno">Apellido materno *</label><input class="form-control" id="apellidoMaterno" name="apellidoMaterno" value="{{ old('apellidoMaterno', $professional->apellidoMaterno) }}" required maxlength="50"></div>
+                <div class="form-group"><label for="fecha_nacimiento">Fecha de nacimiento *</label><input class="form-control" id="fecha_nacimiento" name="fecha_nacimiento" type="date" min="{{ \App\Rules\PatientBirthDate::MINIMUM_DATE }}" max="{{ now()->toDateString() }}" value="{{ old('fecha_nacimiento', $professional->fecha_nacimiento) }}" required></div>
+                <x-phone-input id="telefono-personal" :value="$professional->telefono" />
                 @if ($canChooseSede)
                     @php($currentSitePublicId = $sites->firstWhere('sede_id', (int) $professional->sede_id)?->public_id)
                     <div class="form-group">

@@ -1,8 +1,10 @@
 <?php
+// Propósito: Coordina las solicitudes HTTP, aplica autorización y transforma datos para una interfaz o respuesta JSON.
 
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Models\Usuario;
 use App\Services\Audit\AuditLogger;
 use App\Services\Authentication\AccountRecoveryService;
 use App\Services\Authentication\LoginAttemptCooldown;
@@ -18,45 +20,47 @@ class AccountRecoveryController extends Controller
         return view('auth.request-account-recovery');
     }
 
-    public function sendLink(Request $request, AccountRecoveryService $recovery): RedirectResponse
-    {
+    public function sendTemporaryPassword(
+        Request $request,
+        AccountRecoveryService $recovery,
+        LoginAttemptCooldown $loginCooldown
+    ): RedirectResponse {
         $data = $request->validate(['rut' => ['required', 'string', 'max:32']]);
         $rut = Rut::limpiarRut($data['rut']);
-        if (Rut::validarRut($rut)) {
-            $recovery->sendForLockedAccount($rut);
+
+        if (Rut::validarRut($rut) && $recovery->sendTemporaryPassword($rut)) {
+            $loginCooldown->clearForRut($rut);
         }
 
         return redirect()->route('account-recovery.request')
-            ->with('status', 'Si la cuenta está bloqueada y tiene un correo confirmado, recibirás instrucciones para recuperar el acceso.');
+            ->with('status', 'Si el RUT corresponde a una cuenta activa con correo confirmado, enviaremos una contraseña temporal.');
     }
 
-    public function show(string $token, AccountRecoveryService $recovery): View
+    public function temporaryPasswordForm(Request $request): View
     {
-        abort_unless($recovery->hasValidToken($token), 404);
+        abort_unless($request->user() instanceof Usuario, 403);
 
-        return view('auth.reset-account-password', ['token' => $token]);
+        return view('auth.change-temporary-password');
     }
 
-    public function reset(
+    public function updateTemporaryPassword(
         Request $request,
-        string $token,
         AccountRecoveryService $recovery,
-        LoginAttemptCooldown $loginCooldown,
         AuditLogger $audit
     ): RedirectResponse {
-        abort_unless($recovery->hasValidToken($token), 404);
+        $user = $request->user();
+        abort_unless($user instanceof Usuario, 403);
         $data = $request->validate([
             'password' => ['required', 'string', 'min:12', 'max:256', 'confirmed'],
         ], [
             'password.min' => 'La contraseña debe tener al menos 12 caracteres.',
         ]);
-        $rut = $recovery->resetPassword($token, $data['password'], $audit);
-        if ($rut === null) {
-            return redirect()->route('account-recovery.request')
-                ->with('status', 'El enlace ya no es válido. Solicita una nueva recuperación desde el inicio de sesión.');
-        }
-        $loginCooldown->clearForRut($rut);
 
-        return redirect()->route('login')->with('status', 'Contraseña actualizada. Ya puedes iniciar sesión.');
+        $recovery->setNewPassword($user->rut, $data['password'], $audit);
+        $user->refresh();
+        $request->session()->regenerate();
+        $request->session()->put('auth_session_version', (int) $user->auth_session_version);
+
+        return redirect()->route('dashboard')->with('status', 'Contraseña actualizada. Ya puedes continuar.');
     }
 }

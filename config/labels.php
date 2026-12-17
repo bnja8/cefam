@@ -1,4 +1,5 @@
 <?php
+// Propósito: Define configuración central del sistema y permite sobreescribir valores mediante variables de entorno.
 
 $width = env('LABEL_WIDTH_MM');
 $height = env('LABEL_HEIGHT_MM');

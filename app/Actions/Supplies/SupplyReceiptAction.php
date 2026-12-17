@@ -1,4 +1,5 @@
 <?php
+// Propósito: Implementa un caso de uso concreto y reutilizable sobre el dominio de la aplicación.
 
 namespace App\Actions\Supplies;
 
@@ -11,6 +12,7 @@ use App\Services\Inventory\InventoryQuantityConverter;
 use App\Services\Alerts\StockAlertService;
 use App\Services\Records\RecordAccessService;
 use App\Services\Sedes\SedeContext;
+use App\Services\Supplies\ReceiptResolutionWriter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -32,7 +34,8 @@ class SupplyReceiptAction
         StockAlertService $alerts,
         InventoryQuantityConverter $quantityConverter,
         InventoryKardexService $kardex,
-        RecordAccessService $recordAccess
+        RecordAccessService $recordAccess,
+        ReceiptResolutionWriter $resolutionWriter
     ): RedirectResponse|JsonResponse {
         $this->authorizeSupplyOperation($audit, 'supplies.receive', 'remesas');
         $sedeId = app(SedeContext::class)->writeSedeId();
@@ -106,7 +109,7 @@ class SupplyReceiptAction
         $uploadedDocuments = $request->file('documentos', []);
         $storedDocumentPaths = [];
         try {
-            $shipmentId = DB::transaction(function () use ($data, $audit, $alerts, $quantityConverter, $kardex, $sedeId, $uploadedDocuments, &$storedDocumentPaths) {
+            $shipmentId = DB::transaction(function () use ($data, $audit, $alerts, $quantityConverter, $kardex, $sedeId, $uploadedDocuments, $resolutionWriter, &$storedDocumentPaths) {
             foreach ($data['detalles'] as $index => $detail) {
                 $snapshot = $quantityConverter->resolve($detail, "detalles.$index");
                 $rejectedQuantity = (float) ($detail['cantidad_rechazada'] ?? 0);
@@ -378,6 +381,19 @@ class SupplyReceiptAction
                     'motivo_cuarentena' => $quarantinedQuantity > 0 ? trim($detail['motivo_cuarentena']) : null,
                     ...$quantityConverter->remesaDetailSnapshot($quantitySnapshot),
                 ]);
+                $receiptDetail = DB::table('remesa_detalle')
+                    ->join('remesas', 'remesas.remesa_id', '=', 'remesa_detalle.remesa_id')
+                    ->where('remesa_detalle.remesa_detalle_id', $receiptDetailId)
+                    ->where('remesas.remesa_id', $shipmentId)
+                    ->where('remesas.sede_id', $sedeId)
+                    ->lockForUpdate()
+                    ->first([
+                        'remesa_detalle.remesa_detalle_id',
+                        'remesa_detalle.remesa_id',
+                    ]);
+                if (! $receiptDetail) {
+                    throw new RuntimeException('No se pudo verificar la remesa asociada al detalle recién recibido.');
+                }
 
                 $stockMovementId = null;
                 if ($acceptedQuantity > 0) {
@@ -440,9 +456,7 @@ class SupplyReceiptAction
                     if ($decisionQuantity <= 0) {
                         continue;
                     }
-                    DB::table('resoluciones_recepcion')->insert([
-                        'remesa_id' => $shipmentId,
-                        'remesa_detalle_id' => $receiptDetailId,
+                    $resolutionWriter->insertForDetail($receiptDetail, [
                         'decision' => $decision,
                         'cantidad' => $decisionQuantity,
                         'motivo' => trim($decisionReason),

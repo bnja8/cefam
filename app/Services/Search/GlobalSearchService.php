@@ -1,4 +1,5 @@
 <?php
+// Propósito: Orquesta reglas de negocio y operaciones de base de datos que mantienen la consistencia del dominio.
 
 namespace App\Services\Search;
 
@@ -23,11 +24,9 @@ class GlobalSearchService
             ->where(fn ($query) => $query
                 ->where(fn ($rutQuery) => Rut::whereMatches($rutQuery, 'pacientes.rut', $term))
                 ->orWhere(fn ($nameQuery) => PersonName::whereMatches($nameQuery, 'pacientes', $term)))
-            ->orderBy('apellidoPaterno')
-            ->orderBy('apellidoMaterno')
-            ->orderBy('nombre')
+            ->tap(fn ($query) => PersonName::orderBy($query, 'pacientes'))
             ->limit(4)
-            ->get(['rut', 'public_id', 'nombre', 'apellidoPaterno', 'apellidoMaterno'])
+            ->get(['rut', 'persona_id', 'public_id'])
             ->map(fn (Paciente $patient) => [
                 'type' => 'patient',
                 'title' => $patient->nombre_completo,

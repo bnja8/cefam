@@ -1,9 +1,11 @@
 <?php
+// Propósito: Representa una entidad persistida y expone sus relaciones y conversiones de datos.
 
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Permission extends Model
 {
@@ -28,5 +30,10 @@ class Permission extends Model
             'permission_id',
             'rol_id'
         );
+    }
+
+    public function modulo(): BelongsTo
+    {
+        return $this->belongsTo(ModuloPermiso::class, 'module', 'codigo');
     }
 }

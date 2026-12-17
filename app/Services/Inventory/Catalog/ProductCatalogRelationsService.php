@@ -1,4 +1,5 @@
 <?php
+// Propósito: Orquesta reglas de negocio y operaciones de base de datos que mantienen la consistencia del dominio.
 
 namespace App\Services\Inventory\Catalog;
 
@@ -41,6 +42,32 @@ class ProductCatalogRelationsService
         }
 
         DB::table('productos_principios_activos')->insert($rows);
+    }
+
+    public function syncCommercialNames(int $productId, array $names): void
+    {
+        DB::table('productos_nombres_comerciales')->where('producto_id', $productId)->delete();
+        if ($names === []) {
+            return;
+        }
+
+        $rows = [];
+        foreach ($names as $name) {
+            $name = trim(preg_replace('/\s+/u', ' ', $name) ?? $name);
+            if ($name === '') {
+                continue;
+            }
+
+            $rows[] = [
+                'producto_id' => $productId,
+                'nombre' => $name,
+                'nombre_normalizado' => mb_strtolower($name, 'UTF-8'),
+            ];
+        }
+
+        if ($rows !== []) {
+            DB::table('productos_nombres_comerciales')->insert($rows);
+        }
     }
 
     // Actualiza presentaciones sin perder el historial de las inactivadas.

@@ -1,4 +1,5 @@
 <?php
+// Propósito: Implementa un caso de uso concreto y reutilizable sobre el dominio de la aplicación.
 
 namespace App\Actions\Dispensations;
 
@@ -9,15 +10,19 @@ use App\Services\Records\RecordAccessService;
 use App\Services\Sedes\SedeContext;
 use App\Support\People\PersonName;
 use App\Support\People\Rut;
+use App\View\Presenters\DeliveryPrintLinks;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class DispensationIndexAction
 {
+    public function __construct(private readonly DeliveryPrintLinks $printLinks) {}
+
     public function index(
         Request $request,
         DeliveryOrderData $deliveryOrderData,
@@ -63,7 +68,8 @@ class DispensationIndexAction
                     'pacientes',
                     $selectedPatient->public_id,
                     ['patientPublicId' => $selectedPatient->public_id],
-                    $request
+                    $request,
+                    60
                 )
                 : null;
 
@@ -74,6 +80,14 @@ class DispensationIndexAction
                 'selectedProducts' => $this->dispensationProductsQuery($sedeId)
                     ->whereIn('productos.producto_id', $selectedProductIds)
                     ->get()
+                    ->map(function ($product) {
+                        $product->imagen_url = $product->imagen_producto
+                            ? Storage::disk('public')->url($product->imagen_producto)
+                            : null;
+                        unset($product->imagen_producto);
+
+                        return $product;
+                    })
                     ->keyBy('producto_id'),
                 'selectedPatient' => $selectedPatient,
                 'selectedPatientOptionsUrl' => $selectedPatientOptionsUrl,
@@ -82,7 +96,10 @@ class DispensationIndexAction
 
             return ($request->routeIs('api.v1.*') || $request->expectsJson())
                 ? response()->json(['data' => $data])
-                : view('dispensations.index', $data);
+                : view('dispensations.index', $data + [
+                    'canViewClinicalHistory' => $request->user()->hasPermission('patients.clinical.view'),
+                    'printLinks' => $this->printLinks->forOrder($data['deliveryOrder'], $request),
+                ]);
         }
 
         $recordArchiver->archiveExpired();
@@ -136,7 +153,8 @@ class DispensationIndexAction
                         ->orWhereExists(function ($details) use ($term) {
                             $details->selectRaw('1')
                                 ->from('entrega_detalle')
-                                ->join('productos', 'productos.producto_id', '=', 'entrega_detalle.producto_id')
+                                ->join('lotes', 'lotes.lote_id', '=', 'entrega_detalle.lote_id')
+                                ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
                                 ->whereColumn('entrega_detalle.entrega_id', 'entregas.entrega_id')
                                 ->where('productos.nombre', 'like', $term);
                         });
@@ -145,7 +163,9 @@ class DispensationIndexAction
             ->orderByDesc('entregas.fecha_hora')
             ->orderByDesc('entregas.entrega_id');
         app(SedeContext::class)->scope($deliveries, 'entregas.sede_id');
-        $deliveries = $deliveries->paginate(15)->withQueryString();
+        $deliveries = $deliveries
+            ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('page'))
+            ->withQueryString();
 
         $deliveries->getCollection()->each(function ($delivery) use ($request, $recordAccess): void {
             if (! $delivery->order_public_id) {
@@ -197,6 +217,7 @@ class DispensationIndexAction
             ->select([
                 'productos.producto_id',
                 'productos.nombre',
+                'productos.imagen_producto',
                 'productos.es_controlado',
                 'base_units.codigo as unidad_base_codigo',
             ])

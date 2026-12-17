@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @props(['name', 'subtitle', 'status' => null, 'active' => true, 'statusClass' => null])
 <article class="person-card">
     <div class="person-card-heading">

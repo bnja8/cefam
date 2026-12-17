@@ -1,3 +1,4 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
 export const refreshDistinctProductOptions = (list) => {
     if (!list) return;
     const selects = [...list.querySelectorAll('[data-distinct-products]')];
@@ -242,15 +243,23 @@ export const initializeDynamicForms = () => {
         updateLots();
     };
 
+    const refreshDetailRemoveButtons = (list) => {
+        const minimum = Number(list?.dataset.minRows || 0);
+        if (minimum === 0) return;
+        const disabled = list.children.length <= minimum;
+        list.querySelectorAll('.detail-remove').forEach((button) => { button.disabled = disabled; });
+    };
+
     const bindDetailRemove = (row) => {
         const button = row.querySelector('.detail-remove');
-        if (!button || button.disabled || button.dataset.removeBound) return;
+        if (!button || button.dataset.removeBound || (button.disabled && !row.parentElement?.dataset.minRows)) return;
 
         button.dataset.removeBound = 'true';
         button.addEventListener('click', ()  => {
             const distinctProductsList = row.closest('[data-distinct-products-list]');
             const list = row.parentElement;
             row.remove();
+            refreshDetailRemoveButtons(list);
             const rowLimit = Number(list?.dataset.maxRows || 0);
             const addButton = [...document.querySelectorAll('[data-add-row]')]
                 .find((candidate) => candidate.dataset.addRow === list?.id);
@@ -338,6 +347,7 @@ export const initializeDynamicForms = () => {
             });
             bindDetailRemove(row);
             target.append(row);
+            refreshDetailRemoveButtons(target);
             if (maxRows > 0) button.disabled = target.children.length >= maxRows;
             if (row.matches('[data-transfer-row]')) bindTransferRow(row);
             if (row.matches('[data-adjustment-row]')) bindInventoryAdjustmentRow(row);

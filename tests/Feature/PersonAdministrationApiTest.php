@@ -1,4 +1,5 @@
 <?php
+// Propósito: Verifica una conducta funcional o estructural y protege una regla frente a regresiones.
 
 namespace Tests\Feature;
 
@@ -72,10 +73,10 @@ class PersonAdministrationApiTest extends TestCase
             'apellidoPaterno' => 'Prueba',
             'apellidoMaterno' => 'CESFAM',
             'fecha_nacimiento' => '1990-01-01',
-            'telefono' => '912345678',
+            'telefono' => '964253187',
         ])->assertCreated()
             ->assertJsonPath('data.rut', '222222222')
-            ->assertJsonPath('data.telefono', '+56 9 12345678')
+            ->assertJsonPath('data.telefono', '+56 9 64253187')
             ->json('data');
         $patientPublicId = (string) DB::table('pacientes')->where('rut', '222222222')->value('public_id');
         $patientShowUrl = $this->signedRecordUrl('api.v1.patients.edit', 'pacientes', $patientPublicId, 'patientPublicId');
@@ -92,6 +93,7 @@ class PersonAdministrationApiTest extends TestCase
             'apellidoPaterno' => 'Prueba',
             'apellidoMaterno' => 'CESFAM',
             'tipo_profesional' => 'Enfermera',
+            'fecha_nacimiento' => '1985-06-15',
             'sede_public_id' => DB::table('sedes')->where('nombre', 'Sede Principal')->value('public_id'),
         ])->assertCreated()->json('data');
         $this->assertArrayNotHasKey('registro_profesional', $professional);
@@ -116,6 +118,7 @@ class PersonAdministrationApiTest extends TestCase
             'nombre' => 'Persona API',
             'apellidoPaterno' => 'Prueba',
             'apellidoMaterno' => 'CESFAM',
+            'fecha_nacimiento' => '1980-04-20',
             'vinculo' => 'Cuidador',
         ])->assertCreated()->json('data');
         $authorizedPersonId = (int) DB::table('personas_autorizadas')
@@ -187,13 +190,14 @@ class PersonAdministrationApiTest extends TestCase
 
         DB::table('usuario_rol')->where('usuario_rut', '12345674')->update(['rol_id' => $this->testSystemRoleId]);
         $this->actingAs(Usuario::query()->findOrFail('12345674'));
-        $roleId = DB::table('roles')->where('nombre', 'Técnico Farmacéutico')->value('rol_id');
+        $roleId = DB::table('roles')->where('sede_id', $siteId)->where('nombre', 'Técnico Farmacéutico')->value('rol_id');
         $this->postJson('/api/v1/users', [
             'rut' => '11.111.111-1',
             'nombre' => 'Usuario API',
             'apellidoPaterno' => 'Prueba',
             'apellidoMaterno' => 'CESFAM',
-            'telefono' => '912345678',
+            'telefono' => '964253188',
+            'fecha_nacimiento' => '1990-08-12',
             'password' => 'Temporary-user-secret-2026',
             'rol_id' => $roleId,
         ])->assertCreated()
@@ -209,6 +213,7 @@ class PersonAdministrationApiTest extends TestCase
             'apellidoPaterno' => 'Prueba',
             'apellidoMaterno' => 'CESFAM',
             'telefono' => '987654321',
+            'fecha_nacimiento' => '1990-08-12',
             'rol_id' => $roleId,
         ])->assertOk()
             ->assertJsonPath('data.telefono', '+56 9 87654321');
@@ -221,7 +226,7 @@ class PersonAdministrationApiTest extends TestCase
             ->assertJsonPath('data.activo', false);
 
         $this->assertDatabaseHas('pacientes', ['rut' => '222222222', 'activo' => false]);
-        $this->assertDatabaseHas('usuarios', ['rut' => '111111111', 'telefono' => '+56 9 87654321']);
+        $this->assertDatabaseHas('personas', ['rut' => '111111111', 'telefono' => '+56 9 87654321']);
         $this->assertDatabaseHas('personal_salud', ['rut' => '222222222', 'activo' => true]);
         $this->assertDatabaseHas('personas_autorizadas', ['persona_autorizada_id' => $authorizedPersonId, 'activo' => true]);
         $this->assertDatabaseHas('programas_salud', ['programa_id' => $program['programa_id'], 'nombre' => 'Programa API actualizado', 'activo' => false]);

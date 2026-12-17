@@ -25,6 +25,22 @@ input:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px;
 select:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 textarea:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 .notice-info { color: var(--primary-dark); background: #f0f6f9; border-color: #0b5578; }
+.notice-success {
+    border: 1px solid #16713c;
+    border-left-width: 5px;
+    border-radius: 4px;
+    color: #075b2d;
+    background: #e3f3e7;
+    font-weight: 650;
+}
+.notice-warning {
+    border: 1px solid #a15a08;
+    border-left-width: 5px;
+    border-radius: 4px;
+    color: #854500;
+    background: #fff1d5;
+    font-weight: 650;
+}
 .detail-heading { margin-top: 8px; }
 .detail-heading h3 { font-size: 14px; }
 .detail-rows { gap: 14px; }
@@ -133,6 +149,298 @@ textarea:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2
 .mobile-phone-input .form-control { min-width: 0; border-radius: 0 var(--radius-control) var(--radius-control) 0; }
 .notice { padding: 14px 16px; border-radius: 8px; font-size: 12.5px; }
 .patient-identity-locked { background: #edf1f4 !important; color: #52616b !important; border-color: #c5cfd5 !important; cursor: not-allowed; }
+.person-identity-locked { background: #edf1f4 !important; color: #52616b !important; border-color: #c5cfd5 !important; cursor: not-allowed; }
+
+[data-assessment-form] {
+    display: grid;
+    grid-template-columns: minmax(0, 1.7fr) minmax(280px, 0.65fr);
+    align-items: start;
+    gap: 18px;
+}
+
+[data-assessment-form] > .assessment-observation-card { grid-column: 1; grid-row: 1; }
+[data-assessment-form] > .assessment-result-card { grid-column: 1; grid-row: 2; }
+[data-assessment-form] > .assessment-priority-card { grid-column: 2; grid-row: 1; }
+[data-assessment-form] > .assessment-destination-card { grid-column: 2; grid-row: 2; }
+[data-assessment-form] > .assessment-reevaluation-card { grid-column: 2; grid-row: 3; }
+[data-assessment-form] > .assessment-actions { grid-column: 1 / -1; }
+
+.assessment-patient-summary .card-body { padding: 16px 18px; }
+.assessment-patient-grid {
+    display: grid;
+    grid-template-columns: minmax(260px, 1fr) minmax(280px, 1.35fr) minmax(220px, .8fr);
+    align-items: center;
+    gap: 20px;
+}
+.assessment-patient-block { min-width: 0; }
+.assessment-patient-block:first-child {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.assessment-patient-block h2 { margin: 0 0 4px; font-size: 15px; }
+.assessment-patient-block p { margin: 0; color: var(--text); font-size: 12px; line-height: 1.45; }
+.assessment-patient-block small { display: block; margin-top: 3px; color: var(--muted); font-size: 11px; }
+.assessment-patient-block strong { display: block; margin-bottom: 5px; font-size: 11px; }
+.assessment-patient-avatar {
+    width: 42px;
+    height: 42px;
+    flex: 0 0 42px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    color: #24598a;
+    background: #edf4ff;
+    font-size: 16px;
+    font-weight: 800;
+}
+.assessment-patient-grid > .assessment-patient-block + .assessment-patient-block {
+    min-height: 48px;
+    padding-left: 18px;
+    border-left: 1px solid var(--border);
+}
+
+.assessment-observation-card .card-header,
+.assessment-result-card .card-header,
+.assessment-priority-card .card-header,
+.assessment-destination-card .card-header,
+.assessment-reevaluation-card .card-header { min-height: 50px; padding: 12px 16px; }
+.assessment-observation-card .card-body,
+.assessment-result-card .card-body,
+.assessment-priority-card .card-body,
+.assessment-destination-card .card-body,
+.assessment-reevaluation-card .card-body { padding: 14px 16px; }
+
+.assessment-observation-card .form-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+}
+.assessment-vitals {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: #fff;
+}
+.assessment-vitals summary,
+.assessment-clinical-observations summary {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    color: var(--text);
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 700;
+    list-style: none;
+}
+.assessment-vitals summary::-webkit-details-marker,
+.assessment-clinical-observations summary::-webkit-details-marker { display: none; }
+.assessment-vitals summary span:first-child,
+.assessment-clinical-observations summary span { display: flex; align-items: center; gap: 8px; }
+.assessment-vitals summary > span:last-child { color: var(--muted); font-size: 10px; font-weight: 500; }
+.assessment-details-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+.assessment-details-arrow {
+    flex: 0 0 auto;
+    color: var(--muted);
+    font-size: 11px;
+    transition: transform .18s ease, color .18s ease;
+}
+.assessment-vitals[open] .assessment-details-arrow,
+.assessment-clinical-observations[open] .assessment-details-arrow {
+    transform: rotate(180deg);
+    color: var(--primary);
+}
+.assessment-vitals-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: 12px;
+    border-top: 1px solid var(--border);
+}
+.assessment-card-help { margin: 0 0 12px; font-size: 11px; line-height: 1.5; }
+
+.assessment-priority-card { border-top: 0; }
+.assessment-priority-options { display: grid; gap: 8px; }
+.assessment-priority-option {
+    min-height: 54px;
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1fr) 18px;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    cursor: pointer;
+}
+.assessment-priority-option:has(input:checked) {
+    border-color: #25a9ae;
+    background: #fff;
+    box-shadow: none;
+}
+.assessment-priority-option input {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: #7d9aa8;
+}
+.assessment-priority-option:has(input:checked) input { accent-color: #20a5aa; }
+.assessment-priority-icon {
+    width: 32px;
+    height: 32px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    color: #6f8796;
+    background: #edf3f6;
+}
+.assessment-priority-immediate .assessment-priority-icon { color: #a12e38; background: #fcebec; }
+.assessment-priority-priority .assessment-priority-icon { color: #9a5b58; background: #f7eeee; }
+.assessment-priority-routine .assessment-priority-icon { color: #587f80; background: #edf5f4; }
+.assessment-priority-copy { min-width: 0; }
+.assessment-priority-copy strong { display: block; font-size: 12px; }
+.assessment-priority-copy small { display: block; margin-top: 2px; color: var(--muted); font-size: 10px; line-height: 1.35; }
+
+.assessment-actions {
+    min-height: 74px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 2px -24px -24px;
+    padding: 14px 24px;
+    border-top: 1px solid var(--border);
+    background: rgba(255,255,255,.96);
+}
+.assessment-status { color: var(--muted); font-size: 11px; }
+.assessment-action-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+
+.consultation-patient-summary .card-body { padding: 16px 18px; }
+.consultation-patient-grid {
+    display: grid;
+    grid-template-columns: minmax(260px, 1fr) minmax(280px, 1.35fr) minmax(220px, .8fr);
+    align-items: center;
+    gap: 20px;
+}
+.consultation-patient-block { min-width: 0; }
+.consultation-patient-block:first-child { display: flex; align-items: center; gap: 12px; }
+.consultation-patient-block h2 { margin: 0 0 4px; font-size: 15px; }
+.consultation-patient-block p { margin: 0; color: var(--text); font-size: 12px; line-height: 1.45; }
+.consultation-patient-block small { display: block; margin-top: 3px; color: var(--muted); font-size: 11px; }
+.consultation-patient-block strong { display: block; margin-bottom: 5px; font-size: 11px; }
+.consultation-patient-avatar {
+    width: 42px;
+    height: 42px;
+    flex: 0 0 42px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    color: #24598a;
+    background: #edf4ff;
+    font-size: 16px;
+    font-weight: 800;
+}
+.consultation-patient-grid > .consultation-patient-block + .consultation-patient-block {
+    min-height: 48px;
+    padding-left: 18px;
+    border-left: 1px solid var(--border);
+}
+
+.consultation-context-details { display: block; }
+.consultation-context-details > summary {
+    min-height: 54px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    cursor: pointer;
+    list-style: none;
+}
+.consultation-context-details > summary::-webkit-details-marker { display: none; }
+.consultation-context-details[open] .assessment-details-arrow { transform: rotate(180deg); color: var(--primary); }
+.consultation-details-meta { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 10px; }
+.consultation-context-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 12px;
+}
+.consultation-context-grid > div { min-width: 0; }
+.consultation-context-grid strong { display: block; margin-bottom: 4px; font-size: 11px; }
+.consultation-context-grid p { margin: 0; font-size: 12px; line-height: 1.5; }
+.consultation-history-item {
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: #fbfdfe;
+}
+.consultation-history-item header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 7px; }
+.consultation-history-item p { margin: 4px 0; font-size: 11px; line-height: 1.5; }
+.consultation-history-item small { color: var(--muted); }
+
+.consultation-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1.65fr) minmax(280px, .65fr);
+    align-items: start;
+    gap: 18px;
+}
+.consultation-form-error { grid-column: 1 / -1; }
+.consultation-record-card { grid-column: 1; grid-row: 2; }
+.consultation-outcome-card { grid-column: 2; grid-row: 2; }
+.consultation-record-card .card-body { grid-template-columns: repeat(2, minmax(0,1fr)); }
+.consultation-outcome-card .card-header { min-height: 50px; padding: 12px 16px; }
+.consultation-outcome-card .card-body { padding: 14px 16px; }
+.consultation-actions {
+    grid-column: 1 / -1;
+    min-height: 74px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 2px -24px -24px;
+    padding: 14px 24px;
+    border-top: 1px solid var(--border);
+    background: rgba(255,255,255,.96);
+}
+.consultation-status { color: var(--muted); font-size: 11px; }
+.consultation-action-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+
+@media (max-width: 980px) {
+    [data-assessment-form] {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    [data-assessment-form] > .card,
+    [data-assessment-form] > .assessment-actions { grid-column: 1; grid-row: auto; }
+    .assessment-patient-grid { grid-template-columns: minmax(0,1fr); }
+    .assessment-patient-grid > .assessment-patient-block + .assessment-patient-block { padding: 12px 0 0; border-left: 0; border-top: 1px solid var(--border); }
+    .assessment-observation-card .form-grid,
+    .assessment-vitals-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+    .consultation-patient-grid { grid-template-columns: minmax(0,1fr); }
+    .consultation-patient-grid > .consultation-patient-block + .consultation-patient-block {
+        padding: 12px 0 0;
+        border-left: 0;
+        border-top: 1px solid var(--border);
+    }
+    .consultation-form { grid-template-columns: minmax(0,1fr); }
+    .consultation-form-error,
+    .consultation-record-card,
+    .consultation-outcome-card,
+    .consultation-actions { grid-column: 1; grid-row: auto; }
+}
+
+@media (max-width: 560px) {
+    .assessment-observation-card .form-grid,
+    .assessment-vitals-grid { grid-template-columns: minmax(0,1fr); }
+    .assessment-actions { align-items: stretch; flex-direction: column; margin-right: -14px; margin-left: -14px; padding: 12px 14px; }
+    .assessment-action-buttons { display: grid; grid-template-columns: minmax(0,1fr); }
+    .assessment-action-buttons .btn { width: 100%; }
+    .consultation-record-card .card-body { grid-template-columns: minmax(0,1fr); }
+    .consultation-actions { align-items: stretch; flex-direction: column; margin-right: -14px; margin-left: -14px; padding: 12px 14px; }
+    .consultation-action-buttons { display: grid; grid-template-columns: minmax(0,1fr); }
+    .consultation-action-buttons .btn { width: 100%; }
+    .consultation-details-meta span { display: none; }
+}
 .btn-block { min-height: 44px; }
 
 .patient-picker-control { position: relative; }
@@ -200,6 +508,7 @@ textarea:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2
 .supply-request-location { grid-area: location; }
 .supply-detail-row.request-row > .form-group { min-width: 0; }
 .supply-detail-row.request-row .form-control { width: 100%; min-width: 0; }
+.supply-request-line-errors { grid-column: 1 / -1; margin: 0; padding-inline-start: 20px; color: var(--danger); }
 .supply-detail-row.shipment-row { grid-template-columns: minmax(220px,1.6fr) minmax(120px,.9fr) minmax(145px,1fr) minmax(145px,1fr) minmax(140px,.95fr) minmax(155px,1fr) minmax(150px,1fr) 36px; }
 .supply-detail-row .detail-remove { justify-self: center; margin-top: 23px; }
 .supply-detail-row.request-row .detail-remove { grid-area: remove; margin-top: 23px; }
@@ -293,12 +602,62 @@ textarea:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2
     border-bottom: 1px solid #e6edf1;
 }
 .dispensation-prescription-heading[hidden] { display: none; }
-.dispensation-prescription-heading > strong {
+.dispensation-product-image-trigger {
     min-width: 0;
     color: #233d4b;
+    font-family: inherit;
     font-size: 12px;
+    font-weight: 700;
     line-height: 1.4;
     overflow-wrap: anywhere;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    text-align: left;
+    white-space: normal;
+    cursor: pointer;
+}
+.dispensation-product-image-trigger:disabled {
+    color: #233d4b;
+    cursor: default;
+}
+.dispensation-product-image-trigger:not(:disabled):hover {
+    color: var(--primary);
+    text-decoration: underline;
+}
+.dispensation-product-image-trigger:not(:disabled)::after {
+    content: "\f03e";
+    display: inline-block;
+    margin-left: 6px;
+    color: var(--primary);
+    font-family: "Font Awesome 6 Free";
+    font-size: 11px;
+    font-weight: 900;
+}
+.dispensation-product-image-dialog {
+    width: min(700px, calc(100vw - 32px));
+}
+.dispensation-product-image-dialog .delivery-order-dialog-header {
+    align-items: center;
+}
+.dispensation-product-image-dialog .delivery-order-dialog-header h2 {
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+.dispensation-product-image-dialog .delivery-order-dialog-header form {
+    flex-shrink: 0;
+}
+.dispensation-product-image-body {
+    display: grid;
+    min-height: 180px;
+    place-items: center;
+}
+.dispensation-product-image-preview {
+    display: block;
+    max-width: 100%;
+    max-height: min(65vh, 700px);
+    object-fit: contain;
 }
 .dispensation-fefo-summary {
     min-width: 0;

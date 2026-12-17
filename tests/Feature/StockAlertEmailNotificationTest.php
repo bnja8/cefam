@@ -1,4 +1,5 @@
 <?php
+// Propósito: Verifica una conducta funcional o estructural y protege una regla frente a regresiones.
 
 namespace Tests\Feature;
 
@@ -97,13 +98,17 @@ class StockAlertEmailNotificationTest extends TestCase
         int $roleId,
         string $email
     ): string {
+        $personaId = DB::table('personas')->insertGetId([
+            'rut' => $rut,
+            'nombres' => 'Usuario',
+            'apellido_paterno' => 'Prueba',
+            'apellido_materno' => 'Notificación',
+        ]);
         DB::table('usuarios')->insert([
             'rut' => $rut,
+            'persona_id' => $personaId,
             'public_id' => (string) Str::uuid(),
             'sede_id' => $siteId,
-            'nombre' => 'Usuario',
-            'apellidoPaterno' => 'Prueba',
-            'apellidoMaterno' => 'Notificación',
             'email' => $email,
             'email_verified_at' => now(),
             'password_hash' => bcrypt('Test-only-password-2026'),

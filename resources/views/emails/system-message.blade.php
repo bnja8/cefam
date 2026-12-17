@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 <!doctype html>
 <html lang="es">
 <head>
@@ -8,7 +9,7 @@
 <body style="margin:0;padding:24px;background:#f4f6f8;font-family:Arial,sans-serif;color:#17212b">
     <main style="max-width:600px;margin:0 auto;padding:28px;background:#fff;border-radius:8px">
         <h1 style="font-size:22px;margin-top:0">{{ $title }}</h1>
-        <p style="line-height:1.6">{{ $message }}</p>
+        <p style="line-height:1.6">{!! nl2br(e($message)) !!}</p>
         @if ($actionUrl && $actionLabel)
             <p style="margin:28px 0">
                 <a href="{{ $actionUrl }}" style="display:inline-block;padding:12px 18px;background:#176b55;color:#fff;text-decoration:none;border-radius:5px">{{ $actionLabel }}</a>

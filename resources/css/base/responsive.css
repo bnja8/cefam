@@ -37,6 +37,52 @@
     .detail-instructions { grid-column: 1 / -1; }
     .detail-remove { justify-self: end; }
     .login-card { padding: 25px 20px; }
+    .login-page { display: block; min-height: 100vh; padding: 0; background: #fff; }
+    .login-shell { width: 100%; min-height: 100vh; grid-template-columns: 1fr; border: 0; border-radius: 0; }
+    .login-institutional { min-height: 220px; padding: 28px 24px; }
+    .login-institutional-copy { margin: 34px 0 6px; }
+    .login-institutional-copy h2 { max-width: 330px; font-size: 27px; }
+    .login-institutional-copy p { margin: 11px 0 0; font-size: 13px; }
+    .login-institutional-copy ul { display: none; }
+    .login-card { align-self: start; padding: 32px 24px; }
+}
+
+@media (max-width: 360px) {
+    .topbar {
+        gap: 4px;
+        padding-right: 8px;
+        padding-left: 8px;
+    }
+    .topbar-right {
+        gap: 3px;
+    }
+    .topbar .notification-toggle,
+    .topbar .sidebar-toggle-btn,
+    .topbar .icon-btn {
+        width: 38px;
+        min-width: 38px;
+        height: 38px;
+        min-height: 38px;
+    }
+    .topbar .user-profile {
+        padding-left: 3px;
+    }
+    .content-body {
+        width: calc(100% - 16px);
+        margin: 8px auto;
+        padding-right: 10px;
+        padding-left: 10px;
+    }
+    .header-actions,
+    .form-actions,
+    .record-pagination-controls {
+        width: 100%;
+    }
+    .header-actions > .btn,
+    .form-actions > .btn,
+    .record-pagination-controls > .btn {
+        max-width: 100%;
+    }
 }
 
 @media print {

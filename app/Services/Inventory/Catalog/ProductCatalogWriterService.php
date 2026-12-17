@@ -1,4 +1,5 @@
 <?php
+// Propósito: Orquesta reglas de negocio y operaciones de base de datos que mantienen la consistencia del dominio.
 
 namespace App\Services\Inventory\Catalog;
 
@@ -38,6 +39,7 @@ class ProductCatalogWriterService
 
             $this->relations->syncProductIngredients($productId, $data['principios_activos'] ?? []);
             $this->relations->syncProductPresentations($productId, $data['presentaciones']);
+            $this->relations->syncCommercialNames($productId, $data['presentaciones_comerciales']);
 
             if (! empty($data['codigo_barra'])) {
                 DB::table('productos_codigo_barra')->insert([
@@ -88,6 +90,7 @@ class ProductCatalogWriterService
             DB::table('productos_principios_activos')->where('producto_id', $productId)->delete();
             $this->relations->syncProductIngredients($productId, $data['principios_activos'] ?? []);
             $this->relations->syncProductPresentations($productId, $data['presentaciones']);
+            $this->relations->syncCommercialNames($productId, $data['presentaciones_comerciales']);
 
             $barcode = DB::table('productos_codigo_barra')
                 ->where('producto_id', $productId)

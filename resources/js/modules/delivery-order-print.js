@@ -1,3 +1,4 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
 const prepareDeliveryOrderPrint = (printDocument) => {
     const receipt = printDocument?.querySelector('[data-delivery-order-receipt]');
     const pageStyle = printDocument?.querySelector('[data-delivery-order-page-size]');

@@ -1,10 +1,11 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends('layouts.app')
 @section('content')
     <x-page-header title="Ficha de paciente" description="Datos de identidad permanentes y atenciones conservadas en su historial.">
         <x-slot:actions>
             <a class="btn btn-outline" href="{{ route('patients.index') }}">Volver a pacientes</a>
-            @if (auth()->user()->hasPermission('patients.edit'))
-                <a class="btn btn-primary" href="{{ app(\App\Services\Records\RecordAccessService::class)->signedRoute('patients.edit', 'pacientes', $patient->public_id, ['patientPublicId' => $patient->public_id]) }}">Editar paciente</a>
+            @if ($patientEditUrl)
+                <a class="btn btn-primary" href="{{ $patientEditUrl }}">Editar paciente</a>
             @endif
             @if ($intakeCreateUrl)
                 <a class="btn btn-primary" href="{{ $intakeCreateUrl }}"><i class="fa-solid fa-clipboard-check" aria-hidden="true"></i> Registrar ingreso</a>
@@ -50,16 +51,16 @@
                 @endforelse
 
                 @if ($canManageAuthorizedPeople)
-                    <form id="authorized-person-inline-form" action="{{ route('authorized-people.store') }}" method="post" class="form-grid" data-authorized-person-inline-form data-open-on-load="{{ $showAuthorizedPersonForm ? 'true' : 'false' }}" @unless ($showAuthorizedPersonForm) hidden @endunless>
+                    <form id="authorized-person-inline-form" action="{{ route('authorized-people.store') }}" method="post" class="form-grid" data-authorized-person-inline-form data-person-lookup data-person-lookup-url="{{ route('people.lookup') }}" data-person-type="personas_autorizadas" data-open-on-load="{{ $showAuthorizedPersonForm ? 'true' : 'false' }}" @unless ($showAuthorizedPersonForm) hidden @endunless>
                         @csrf
                         <input type="hidden" name="paciente_rut" value="{{ $patient->rut }}">
                         <input type="hidden" name="return_patient_public_id" value="{{ $patient->public_id }}">
                         <div class="form-span"><h3>Registrar persona autorizada</h3><p class="muted">La persona quedará asociada a {{ $patient->nombre_completo }}.</p></div>
-                        <div class="form-group"><label for="authorized-person-rut">RUT *</label><input class="form-control" id="authorized-person-rut" name="rut" value="{{ old('rut') }}" maxlength="12" placeholder="12.345.678-9" data-rut-input aria-describedby="authorized-person-rut-error" data-authorized-person-field data-authorized-person-required>@error('rut')<small id="authorized-person-rut-error" class="field-error">{{ $message }}</small>@else<small id="authorized-person-rut-error" class="field-error" data-rut-error aria-live="polite"></small>@enderror</div>
-                        <div class="form-group"><label for="authorized-person-name">Nombre *</label><input class="form-control" id="authorized-person-name" name="nombre" value="{{ old('nombre') }}" maxlength="50" data-authorized-person-field data-authorized-person-required>@error('nombre')<small class="field-error">{{ $message }}</small>@enderror</div>
-                        <div class="form-group"><label for="authorized-person-paternal">Apellido paterno *</label><input class="form-control" id="authorized-person-paternal" name="apellidoPaterno" value="{{ old('apellidoPaterno') }}" maxlength="50" data-authorized-person-field data-authorized-person-required>@error('apellidoPaterno')<small class="field-error">{{ $message }}</small>@enderror</div>
-                        <div class="form-group"><label for="authorized-person-maternal">Apellido materno *</label><input class="form-control" id="authorized-person-maternal" name="apellidoMaterno" value="{{ old('apellidoMaterno') }}" maxlength="50" data-authorized-person-field data-authorized-person-required>@error('apellidoMaterno')<small class="field-error">{{ $message }}</small>@enderror</div>
-                        <div class="form-group"><label for="authorized-person-relationship">Vínculo con el paciente *</label><input class="form-control" id="authorized-person-relationship" name="vinculo" value="{{ old('vinculo') }}" maxlength="100" placeholder="Hija, cuidador/a, apoderado" data-authorized-person-field data-authorized-person-required>@error('vinculo')<small class="field-error">{{ $message }}</small>@enderror</div>
+                        <div class="form-group"><label for="authorized-person-rut">RUT *</label><input class="form-control" id="authorized-person-rut" name="rut" value="{{ old('rut') }}" maxlength="12" placeholder="12.345.678-9" data-rut-input data-person-rut aria-describedby="authorized-person-rut-error" data-authorized-person-field data-authorized-person-required>@error('rut')<small id="authorized-person-rut-error" class="field-error">{{ $message }}</small>@else<small id="authorized-person-rut-error" class="field-error" data-rut-error aria-live="polite"></small>@enderror<small data-person-lookup-status aria-live="polite"></small></div>
+                        <div class="form-group"><label for="authorized-person-name">Nombre *</label><input class="form-control" id="authorized-person-name" name="nombre" value="{{ old('nombre') }}" maxlength="50" data-person-identity-field data-person-field="nombre" data-authorized-person-field data-authorized-person-required>@error('nombre')<small class="field-error">{{ $message }}</small>@enderror</div>
+                        <div class="form-group"><label for="authorized-person-paternal">Apellido paterno *</label><input class="form-control" id="authorized-person-paternal" name="apellidoPaterno" value="{{ old('apellidoPaterno') }}" maxlength="50" data-person-identity-field data-person-field="apellidoPaterno" data-authorized-person-field data-authorized-person-required>@error('apellidoPaterno')<small class="field-error">{{ $message }}</small>@enderror</div>
+                        <div class="form-group"><label for="authorized-person-maternal">Apellido materno *</label><input class="form-control" id="authorized-person-maternal" name="apellidoMaterno" value="{{ old('apellidoMaterno') }}" maxlength="50" data-person-identity-field data-person-field="apellidoMaterno" data-authorized-person-field data-authorized-person-required>@error('apellidoMaterno')<small class="field-error">{{ $message }}</small>@enderror</div>
+                        <div class="form-group"><label for="authorized-person-relationship">Vínculo con el paciente *</label><input class="form-control" id="authorized-person-relationship" name="vinculo" value="{{ old('vinculo') }}" maxlength="100" placeholder="Hija, cuidador/a, apoderado" data-person-field="vinculo" data-authorized-person-field data-authorized-person-required>@error('vinculo')<small class="field-error">{{ $message }}</small>@enderror</div>
                         <div class="form-actions"><button class="btn btn-primary" type="submit">Guardar persona autorizada</button></div>
                     </form>
                 @endif

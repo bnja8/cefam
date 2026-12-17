@@ -1,4 +1,5 @@
 <?php
+// Propósito: Migra incrementalmente la estructura o los datos y conserva una reversión segura cuando el contexto lo permite.
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
@@ -13,7 +14,7 @@ return new class extends Migration
             Schema::rename('profesionales_salud', 'personal_salud');
         } elseif (Schema::hasTable('profesionales_salud') && Schema::hasTable('personal_salud')) {
             $staffColumns = ['rut', 'nombre', 'apellidoPaterno', 'apellidoMaterno', 'tipo_profesional'];
-            foreach (['activo', 'public_id', 'especialidad', 'usuario_rut'] as $optionalColumn) {
+            foreach (['activo', 'public_id', 'especialidad', 'usuario_rut', 'fecha_nacimiento'] as $optionalColumn) {
                 if (Schema::hasColumn('profesionales_salud', $optionalColumn)
                     && Schema::hasColumn('personal_salud', $optionalColumn)) {
                     $staffColumns[] = $optionalColumn;
@@ -147,9 +148,11 @@ return new class extends Migration
         ];
         foreach (\App\Support\Authorization\PermissionCatalog::definitions()
             ->reject(static fn (array $permission): bool => in_array($permission['slug'], $submoduleReadPermissions, true)) as $permission) {
-            DB::table('permissions')->insertOrIgnore(collect($permission)->only([
-                'slug', 'name', 'module', 'module_name', 'action', 'locked',
-            ])->all());
+            $columns = ['slug', 'name', 'module', 'action', 'locked'];
+            if (Schema::hasColumn('permissions', 'module_name')) {
+                $columns[] = 'module_name';
+            }
+            DB::table('permissions')->insertOrIgnore(collect($permission)->only($columns)->all());
         }
 
         foreach (DB::table('roles')->get(['rol_id', 'nombre', 'permissions_initialized']) as $role) {

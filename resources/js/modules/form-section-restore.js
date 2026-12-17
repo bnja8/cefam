@@ -1,3 +1,4 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
 import { PENDING_SECTION_ID_KEY, PENDING_SECTION_PATH_KEY } from './form-section-state';
 
 export const initializeFormSectionRestore = () => {

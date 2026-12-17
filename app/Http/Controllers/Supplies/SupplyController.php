@@ -1,4 +1,5 @@
 <?php
+// Propósito: Coordina las solicitudes HTTP, aplica autorización y transforma datos para una interfaz o respuesta JSON.
 
 namespace App\Http\Controllers\Supplies;
 
@@ -14,6 +15,7 @@ use App\Services\Inventory\InventoryQuantityConverter;
 use App\Services\Alerts\StockAlertService;
 use App\Services\Notifications\UserNotificationService;
 use App\Services\Records\RecordAccessService;
+use App\Services\Supplies\ReceiptResolutionWriter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -44,11 +46,12 @@ class SupplyController extends Controller
         return $query->shipmentDetail($shipmentPublicId);
     }
 
-    public function showShipment(string $shipmentPublicId, SupplySearchAndDetailAction $query): View
+    public function showShipment(string $shipmentPublicId, Request $request, SupplySearchAndDetailAction $query): View
     {
         $detail = $query->shipmentDetailData($shipmentPublicId);
 
         return view('supplies.shipment-show', [
+            'canResolveQuality' => $request->user()?->hasPermission('supplies.quality.resolve') ?? false,
             'shipment' => $detail['remesa'],
             'details' => $detail['detalles'],
             'documents' => $detail['documentos'],
@@ -75,9 +78,10 @@ class SupplyController extends Controller
         AuditLogger $audit,
         StockAlertService $alerts,
         InventoryKardexService $kardex,
+        ReceiptResolutionWriter $resolutionWriter,
         SupplyReceiptResolutionAction $action
     ): RedirectResponse|JsonResponse {
-        return $action->resolve($request, $shipmentPublicId, $detailId, $audit, $alerts, $kardex);
+        return $action->resolve($request, $shipmentPublicId, $detailId, $audit, $alerts, $kardex, $resolutionWriter);
     }
 
     public function requestDetail(string $requestPublicId, SupplySearchAndDetailAction $query): JsonResponse
@@ -140,8 +144,9 @@ class SupplyController extends Controller
         InventoryQuantityConverter $quantityConverter,
         InventoryKardexService $kardex,
         SupplyReceiptAction $action,
-        RecordAccessService $recordAccess
+        RecordAccessService $recordAccess,
+        ReceiptResolutionWriter $resolutionWriter
     ): RedirectResponse|JsonResponse {
-        return $action->receive($request, $audit, $alerts, $quantityConverter, $kardex, $recordAccess);
+        return $action->receive($request, $audit, $alerts, $quantityConverter, $kardex, $recordAccess, $resolutionWriter);
     }
 }

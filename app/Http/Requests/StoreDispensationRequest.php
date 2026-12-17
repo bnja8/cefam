@@ -1,9 +1,12 @@
 <?php
+// Propósito: Valida y normaliza los datos recibidos antes de ejecutar la operación solicitada.
 
 namespace App\Http\Requests;
 
 use App\Services\Audit\AuditLogger;
 use App\Services\Sedes\SedeContext;
+use App\Rules\PatientBirthDate;
+use App\Support\People\ChileanMobilePhone;
 use App\Support\People\Rut;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\DB;
@@ -12,6 +15,7 @@ use Illuminate\Validation\Validator;
 
 class StoreDispensationRequest extends FormRequest
 {
+    // Impide enviar un RUT distinto del paciente identificado por la URL firmada.
     // Comprueba si el usuario puede realizar esta acción.
     public function authorize(): bool
     {
@@ -37,13 +41,22 @@ class StoreDispensationRequest extends FormRequest
     public function rules(): array
     {
         $isSos = $this->boolean('tratamiento_sos');
-        app(SedeContext::class)->writeSedeId();
+        $siteId = app(SedeContext::class)->writeSedeId();
         $rules = [
             'paciente_rut' => ['required', 'string', 'max:12', 'exists:pacientes,rut'],
             'tratamiento_sos' => ['sometimes', 'boolean'],
-            'receta_id' => [$isSos ? 'prohibited' : 'required', 'nullable', 'integer', 'exists:recetas,receta_id'],
+            'receta_id' => [
+                $isSos ? 'prohibited' : 'required',
+                'nullable',
+                'integer',
+                Rule::exists('recetas', 'receta_id')->where(
+                    fn ($query) => $query
+                        ->where('paciente_rut', request()->input('paciente_rut'))
+                        ->where('sede_id', $siteId)
+                ),
+            ],
             'persona_autorizada_id' => [$isSos ? 'prohibited' : 'nullable', 'integer', 'exists:personas_autorizadas,persona_autorizada_id'],
-            'nueva_persona_autorizada' => [$isSos ? 'prohibited' : 'nullable', 'array:rut,nombre,apellidoPaterno,apellidoMaterno,vinculo'],
+            'nueva_persona_autorizada' => [$isSos ? 'prohibited' : 'nullable', 'array:rut,nombre,apellidoPaterno,apellidoMaterno,fecha_nacimiento,telefono,vinculo'],
             'nueva_persona_autorizada.rut' => [
                 'required_with:nueva_persona_autorizada',
                 'string',
@@ -57,6 +70,8 @@ class StoreDispensationRequest extends FormRequest
             'nueva_persona_autorizada.nombre' => ['required_with:nueva_persona_autorizada', 'string', 'max:50'],
             'nueva_persona_autorizada.apellidoPaterno' => ['required_with:nueva_persona_autorizada', 'string', 'max:50'],
             'nueva_persona_autorizada.apellidoMaterno' => ['required_with:nueva_persona_autorizada', 'string', 'max:50'],
+            'nueva_persona_autorizada.fecha_nacimiento' => ['nullable', 'bail', new PatientBirthDate],
+            'nueva_persona_autorizada.telefono' => ['nullable', 'string', 'regex:/^\+56 9 \d{8}$/'],
             'nueva_persona_autorizada.vinculo' => ['required_with:nueva_persona_autorizada', 'string', 'max:100'],
             'observacion' => ['nullable', 'string', 'max:1000'],
             'idempotency_key' => ['sometimes', 'uuid'],
@@ -109,6 +124,12 @@ class StoreDispensationRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
+        $authorized = $this->input('nueva_persona_autorizada');
+        if (is_array($authorized)) {
+            $authorized['telefono'] = ChileanMobilePhone::normalize($authorized['telefono'] ?? null);
+            $this->merge(['nueva_persona_autorizada' => $authorized]);
+        }
+
         $idempotencyKey = $this->input('idempotency_key') ?? $this->header('Idempotency-Key');
         if (is_string($idempotencyKey) && $idempotencyKey !== '') {
             $this->merge(['idempotency_key' => strtolower($idempotencyKey)]);
@@ -162,6 +183,7 @@ class StoreDispensationRequest extends FormRequest
             'nueva_persona_autorizada.nombre' => 'nombre de la persona autorizada',
             'nueva_persona_autorizada.apellidoPaterno' => 'apellido paterno de la persona autorizada',
             'nueva_persona_autorizada.apellidoMaterno' => 'apellido materno de la persona autorizada',
+            'nueva_persona_autorizada.fecha_nacimiento' => 'fecha de nacimiento de la persona autorizada',
             'nueva_persona_autorizada.vinculo' => 'vínculo con el paciente',
             'detalles' => 'medicamentos',
             'detalles.*.producto_id' => 'producto',

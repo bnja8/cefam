@@ -1,4 +1,5 @@
 <?php
+// Propósito: Orquesta reglas de negocio y operaciones de base de datos que mantienen la consistencia del dominio.
 
 namespace App\Services\Authentication;
 
@@ -10,12 +11,11 @@ class LoginAttemptCooldown
 {
     private const DELAYS_SECONDS = [10, 60, 600, 1200, 1800];
 
+    private const ATTEMPT_COUNTER_SUFFIX = ':attempts:v3';
+
     private const FAILED_ATTEMPTS_BEFORE_COOLDOWN = 3;
 
     private const ATTEMPT_HISTORY_SECONDS = 86400;
-
-    // Separa el nuevo contador de intentos para que el historial anterior no omita los tres intentos iniciales sin espera.
-    private const ATTEMPT_COUNTER_SUFFIX = ':attempts:v2';
 
     public function remainingFor(Request $request): int
     {
@@ -26,8 +26,6 @@ class LoginAttemptCooldown
     {
         $key = $this->keyForRequest($request);
         $attempts = RateLimiter::hit($key.self::ATTEMPT_COUNTER_SUFFIX, self::ATTEMPT_HISTORY_SECONDS);
-
-        // Permite enviar tres intentos sin espera; al rechazar el tercero activa el contador antes del siguiente.
         if ($attempts < self::FAILED_ATTEMPTS_BEFORE_COOLDOWN) {
             return 0;
         }
@@ -52,6 +50,7 @@ class LoginAttemptCooldown
     {
         $key = $this->accountKey(Rut::limpiarRut($rut));
         RateLimiter::clear($key.':attempts');
+        RateLimiter::clear($key.':attempts:v2');
         RateLimiter::clear($key.self::ATTEMPT_COUNTER_SUFFIX);
         RateLimiter::clear($key.':wait');
     }

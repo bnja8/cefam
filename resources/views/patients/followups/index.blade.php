@@ -1,8 +1,9 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends('layouts.app')
 @section('content')
     <x-page-header title="Seguimientos y controles" description="Controles programados cuya fecha se cumplió. Cada atención crea un episodio nuevo y conserva la relación con la consulta anterior.">
         <x-slot:actions>
-            @if (auth()->user()->hasRoutePermissions('patients.queue.index'))
+            @if ($canViewQueue)
                 <a class="btn btn-outline" href="{{ route('patients.queue.index') }}">Cola de evaluación inicial</a>
             @endif
             @can('view-medical-queue')

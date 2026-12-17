@@ -1,4 +1,5 @@
 <?php
+// Propósito: Coordina las solicitudes HTTP, aplica autorización y transforma datos para una interfaz o respuesta JSON.
 
 namespace App\Http\Controllers\Patients;
 
@@ -29,12 +30,21 @@ class PatientMedicalConsultationQueueController extends Controller
         abort_unless($user instanceof Usuario, 403);
         $sedeId = $sedeContext->writeSedeId();
         $professionals->forAttendingUser($user, $sedeId);
+        $requestedListing = $request->header('X-Pagination-Listing');
+        $isFullPage = ! is_string($requestedListing) || $requestedListing === '';
 
         // Limita los cálculos de última evaluación y consulta a los ingresos que pueden aparecer en esta sede.
         $latestAssessment = DB::table('evaluaciones_iniciales')
             ->join('ingresos_pacientes as assessment_intakes', 'assessment_intakes.ingreso_id', '=', 'evaluaciones_iniciales.ingreso_id')
             ->where('assessment_intakes.sede_id', $sedeId)
             ->whereIn('assessment_intakes.estado', ['LISTO_MEDICO', 'ASIGNADO_MEDICO', 'EN_CONSULTA'])
+            ->where(function ($query): void {
+                $query->whereIn('evaluaciones_iniciales.estado_evaluacion', ['FINALIZADA', 'REEVALUACION'])
+                    ->orWhere(function ($legacy): void {
+                        $legacy->whereNull('evaluaciones_iniciales.estado_evaluacion')
+                            ->whereIn('evaluaciones_iniciales.prioridad_atencion', ['INMEDIATA', 'PRIORITARIA', 'HABITUAL']);
+                    });
+            })
             ->select('evaluaciones_iniciales.ingreso_id')
             ->selectRaw('MAX(evaluaciones_iniciales.evaluacion_id) as latest_evaluacion_id')
             ->groupBy('evaluaciones_iniciales.ingreso_id');
@@ -60,7 +70,7 @@ class PatientMedicalConsultationQueueController extends Controller
             ->where('ingresos_pacientes.sede_id', $sedeId)
             ->whereIn('evaluaciones_iniciales.prioridad_atencion', ['INMEDIATA', 'PRIORITARIA', 'HABITUAL'])
             ->whereIn('ingresos_pacientes.estado', ['LISTO_MEDICO', 'ASIGNADO_MEDICO', 'EN_CONSULTA'])
-            ->orderByRaw("CASE evaluaciones_iniciales.prioridad_atencion WHEN 'INMEDIATA' THEN 1 WHEN 'PRIORITARIA' THEN 2 WHEN 'HABITUAL' THEN 3 WHEN 'PENDIENTE' THEN 4 ELSE 5 END")
+            ->orderByRaw("CASE evaluaciones_iniciales.prioridad_atencion WHEN 'INMEDIATA' THEN 1 WHEN 'PRIORITARIA' THEN 2 WHEN 'HABITUAL' THEN 3 ELSE 4 END")
             ->orderBy('ingresos_pacientes.fecha_hora_ingreso')
             ->orderBy('ingresos_pacientes.ingreso_id');
         $episodeColumns = [
@@ -86,21 +96,27 @@ class PatientMedicalConsultationQueueController extends Controller
 
         $currentUserId = (string) $user->getAuthIdentifier();
         // Una paginación independiente por estado impide que los ingresos activos llenen una sola respuesta.
-        $available = (clone $episodesQuery)
+        $available = ($isFullPage || $requestedListing === 'patients.consultations.queue.disponibles_page')
+            ? (clone $episodesQuery)
             ->where('ingresos_pacientes.estado', 'LISTO_MEDICO')
-            ->paginate(15, $episodeColumns, 'disponibles_page')
-            ->withQueryString();
-        $assignedToMe = (clone $episodesQuery)
+            ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('disponibles_page'), $episodeColumns, 'disponibles_page')
+            ->withQueryString()
+            : null;
+        $assignedToMe = ($isFullPage || $requestedListing === 'patients.consultations.queue.asignados_page')
+            ? (clone $episodesQuery)
             ->where('ingresos_pacientes.estado', 'ASIGNADO_MEDICO')
             ->where('ingresos_pacientes.atendido_por_rut', $currentUserId)
-            ->paginate(15, $episodeColumns, 'asignados_page')
-            ->withQueryString();
-        $inProgress = (clone $episodesQuery)
+            ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('asignados_page'), $episodeColumns, 'asignados_page')
+            ->withQueryString()
+            : null;
+        $inProgress = ($isFullPage || $requestedListing === 'patients.consultations.queue.en_consulta_page')
+            ? (clone $episodesQuery)
             ->where('ingresos_pacientes.estado', 'EN_CONSULTA')
-            ->paginate(15, $episodeColumns, 'en_consulta_page')
-            ->withQueryString();
+            ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('en_consulta_page'), $episodeColumns, 'en_consulta_page')
+            ->withQueryString()
+            : null;
 
-        foreach ([$available, $assignedToMe, $inProgress] as $episodePage) {
+        foreach (array_filter([$available, $assignedToMe, $inProgress]) as $episodePage) {
             $episodePage->getCollection()->each(function ($episode) use ($request, $recordAccess, $currentUserId): void {
                 $episode->select_url = $episode->estado === 'LISTO_MEDICO'
                     && $episode->atendido_por_rut === null
@@ -139,6 +155,8 @@ class PatientMedicalConsultationQueueController extends Controller
         }
 
         return view('patients.consultations.queue', [
+            'canViewQueue' => $user->hasRoutePermissions('patients.queue.index'),
+            'partialListingId' => $isFullPage ? null : $requestedListing,
             'available' => $available,
             'assignedToMe' => $assignedToMe,
             'inProgress' => $inProgress,
@@ -190,7 +208,6 @@ class PatientMedicalConsultationQueueController extends Controller
 
             $consultation = DB::table('consultas_medicas')
                 ->where('ingreso_id', $intake->ingreso_id)
-                ->where('sede_id', $sedeId)
                 ->where('usuario_rut', $userId)
                 ->when(
                     $professional !== null,
@@ -263,7 +280,6 @@ class PatientMedicalConsultationQueueController extends Controller
 
         $consultation = DB::table('consultas_medicas')
             ->where('ingreso_id', $episode->ingreso_id)
-            ->where('sede_id', $sedeId)
             ->where('usuario_rut', $userId)
             ->when(
                 $professional !== null,

@@ -1,4 +1,5 @@
 <?php
+// Propósito: Orquesta reglas de negocio y operaciones de base de datos que mantienen la consistencia del dominio.
 
 namespace App\Services\ControlledLedger;
 
@@ -34,16 +35,16 @@ class ControlledLedgerMovementService
         $sedeId = $this->sedeContext->writeSedeId(user: $user);
 
         return DB::transaction(function () use ($data, $user, $sedeId): int {
-            $lot = DB::table('lotes')
-                ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
-                ->where('lotes.lote_id', $data['lote_id'])
-                ->where('productos.producto_id', $data['producto_id'])
-                ->where('productos.es_controlado', true)
-                ->where('productos.activo', true)
-                ->where('lotes.estado', 'ACTIVO')
-                ->whereDate('lotes.fecha_vencimiento', '>=', now()->toDateString())
+            $lot = DB::table('lotes as lot')
+                ->join('productos as product', 'product.producto_id', '=', 'lot.producto_id')
+                ->where('lot.lote_id', $data['lote_id'])
+                ->where('product.producto_id', $data['producto_id'])
+                ->where('product.es_controlado', true)
+                ->where('product.activo', true)
+                ->where('lot.estado', 'ACTIVO')
+                ->whereDate('lot.fecha_vencimiento', '>=', now()->toDateString())
                 ->lockForUpdate()
-                ->first(['lotes.lote_id', 'lotes.producto_id']);
+                ->first(['lot.lote_id', 'lot.producto_id']);
             if (! $lot) {
                 throw ValidationException::withMessages([
                     'lote_id' => 'El lote no pertenece al medicamento controlado o está vencido o inactivo.',
@@ -51,8 +52,8 @@ class ControlledLedgerMovementService
             }
 
             $location = DB::table('ubicaciones')
-                ->where('ubicacion_id', $data['ubicacion_id'])
-                ->where('sede_id', $sedeId)
+                ->where('ubicaciones.ubicacion_id', $data['ubicacion_id'])
+                ->where('ubicaciones.sede_id', $sedeId)
                 ->lockForUpdate()
                 ->first(['nombre']);
             if (! $location) {
@@ -62,8 +63,8 @@ class ControlledLedgerMovementService
             }
 
             $inventory = DB::table('inventario')
-                ->where('lote_id', $lot->lote_id)
-                ->where('ubicacion_id', $data['ubicacion_id'])
+                ->where('inventario.lote_id', $lot->lote_id)
+                ->where('inventario.ubicacion_id', $data['ubicacion_id'])
                 ->lockForUpdate()
                 ->first();
             $quantity = (float) $data['cantidad'];
@@ -86,7 +87,6 @@ class ControlledLedgerMovementService
             }
 
             $movementId = (int) DB::table('movimientos_controlados')->insertGetId([
-                'producto_id' => $lot->producto_id,
                 'sede_id' => $sedeId,
                 'lote_id' => $lot->lote_id,
                 'tipo_movimiento' => $data['tipo_movimiento'],

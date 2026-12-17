@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends('layouts.app')
 @section('content')
     <x-page-header :title="$screen === 'create' ? 'Registrar personal de salud' : 'Gestión de Personal de Salud'" description="Consulta y registra profesionales de salud del CESFAM">
@@ -13,7 +14,8 @@
         <div class="card-header">
             <h2 class="card-title"><i class="fa-solid fa-user-doctor text-primary"></i> Personal registrado</h2>
         </div>
-        <form action="{{ route('professionals.index') }}" method="get" class="patient-filter-grid" data-live-search>
+        <form action="{{ route('professionals.pagination.search') }}" method="post" class="patient-filter-grid" data-live-search>
+            @csrf
             <div class="form-group">
                 <label for="buscar-personal">Personal</label>
                 <input class="form-control" id="buscar-personal" name="buscar" value="{{ request('buscar') }}" placeholder="Buscar por RUT o nombre">
@@ -75,8 +77,8 @@
                         <x-slot:actions>
                             @if (is_string($professional->public_id) && $professional->public_id !== '')
                                 @if ($canManage)
-                                    <a class="btn btn-outline btn-small" href="{{ app(\App\Services\Records\RecordAccessService::class)->signedRoute('professionals.edit', 'personal', $professional->public_id, ['professionalPublicId' => $professional->public_id]) }}">Editar</a>
-                                    <form action="{{ app(\App\Services\Records\RecordAccessService::class)->signedRoute('professionals.toggle', 'personal', $professional->public_id, ['professionalPublicId' => $professional->public_id]) }}" method="post">
+                                    <a class="btn btn-outline btn-small" href="{{ $professional->edit_url }}">Editar</a>
+                                    <form action="{{ $professional->toggle_url }}" method="post">
                                         @csrf @method('patch')
                                         <button class="btn btn-small {{ $professional->activo ? 'btn-outline' : 'btn-primary' }}" type="submit">{{ $professional->activo ? 'Desactivar' : 'Activar' }}</button>
                                     </form>
@@ -107,9 +109,11 @@
             <form action="{{ route('professionals.store') }}" method="post" class="form-grid" data-person-lookup data-person-lookup-url="{{ route('people.lookup') }}" data-person-type="personal_salud">
                 @csrf
                 <div class="form-group"><label for="rut-personal">RUT *</label><input class="form-control" id="rut-personal" name="rut" value="{{ old('rut') }}" required maxlength="12" placeholder="12.345.678-9" data-rut-input data-person-rut aria-describedby="rut-personal-error"><small id="rut-personal-error" class="field-error" data-rut-error aria-live="polite"></small><small data-person-lookup-status aria-live="polite"></small></div>
-                <div class="form-group"><label for="nombre-personal">Nombre *</label><input class="form-control" id="nombre-personal" name="nombre" value="{{ old('nombre') }}" required maxlength="50"></div>
-                <div class="form-group"><label for="apellido-paterno-personal">Apellido paterno *</label><input class="form-control" id="apellido-paterno-personal" name="apellidoPaterno" value="{{ old('apellidoPaterno') }}" required maxlength="50"></div>
-                <div class="form-group"><label for="apellido-materno-personal">Apellido materno *</label><input class="form-control" id="apellido-materno-personal" name="apellidoMaterno" value="{{ old('apellidoMaterno') }}" required maxlength="50"></div>
+                <div class="form-group"><label for="nombre-personal">Nombre *</label><input class="form-control" id="nombre-personal" name="nombre" value="{{ old('nombre') }}" required maxlength="50" data-person-identity-field data-person-field="nombre"></div>
+                <div class="form-group"><label for="apellido-paterno-personal">Apellido paterno *</label><input class="form-control" id="apellido-paterno-personal" name="apellidoPaterno" value="{{ old('apellidoPaterno') }}" required maxlength="50" data-person-identity-field data-person-field="apellidoPaterno"></div>
+                <div class="form-group"><label for="apellido-materno-personal">Apellido materno *</label><input class="form-control" id="apellido-materno-personal" name="apellidoMaterno" value="{{ old('apellidoMaterno') }}" required maxlength="50" data-person-identity-field data-person-field="apellidoMaterno"></div>
+                <div class="form-group"><label for="fecha-nacimiento-personal">Fecha de nacimiento *</label><input class="form-control" id="fecha-nacimiento-personal" name="fecha_nacimiento" type="date" min="{{ \App\Rules\PatientBirthDate::MINIMUM_DATE }}" max="{{ now()->toDateString() }}" value="{{ old('fecha_nacimiento') }}" required data-person-identity-field data-person-field="fecha_nacimiento"></div>
+                <x-phone-input id="telefono-personal" :identity-field="true" />
                 @if ($canChooseSede)
                     <div class="form-group">
                         <label for="sede-personal-create">Sede de asignación *</label>
@@ -121,12 +125,6 @@
                         </select>
                         <small>El profesional quedará vinculado únicamente a la sede seleccionada.</small>
                         @error('sede_public_id')<small class="field-error">{{ $message }}</small>@enderror
-                    </div>
-                @else
-                    <div class="form-group">
-                        <label for="sede-personal-create">Sede de asignación</label>
-                        <input class="form-control" id="sede-personal-create" value="{{ $sites->first()?->nombre ?? 'Sede activa' }}" readonly>
-                        <small>El profesional se registrará en la sede de tu sesión.</small>
                     </div>
                 @endif
                 <div class="form-group">

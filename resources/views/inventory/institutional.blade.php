@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends('layouts.app')
 @section('content')
     <x-page-header title="Existencias consolidadas" description="Consulta de existencias por producto, consolidadas entre sedes activas. La gestión operativa permanece en cada sede.">
@@ -24,7 +25,7 @@
             <span class="badge badge-info">Sedes activas</span>
         </div>
         <div class="card-body">
-            <form method="get" action="{{ route('inventory.institutional') }}" class="filters-form">
+            <form method="get" action="{{ route('inventory.institutional') }}" class="filters-form" data-live-search>
                 <div class="form-group">
                     <label for="buscar">Buscar producto o código</label>
                     <input id="buscar" class="form-control" name="buscar" value="{{ $filters['buscar'] ?? '' }}" maxlength="100" placeholder="Nombre o código interno">
@@ -52,7 +53,7 @@
                 </div>
             </form>
         </div>
-        <div class="card-body muted">
+        <div class="card-body muted" data-live-search-count>
             @if ($products->total() > 0)
                 Mostrando {{ $products->firstItem() }}–{{ $products->lastItem() }} de {{ $products->total() }} productos
             @else
@@ -83,6 +84,6 @@
                 </tbody>
             </table>
         </div>
-        @if ($products->hasPages())<div class="card-body">{{ $products->links() }}</div>@endif
+        @if ($products->hasPages())<x-record-pagination :paginator="$products" />@endif
     </section>
 @endsection

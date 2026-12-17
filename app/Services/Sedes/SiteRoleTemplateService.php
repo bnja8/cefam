@@ -1,4 +1,5 @@
 <?php
+// Propósito: Orquesta reglas de negocio y operaciones de base de datos que mantienen la consistencia del dominio.
 
 namespace App\Services\Sedes;
 
@@ -13,9 +14,7 @@ class SiteRoleTemplateService
         $administratorRoleId = 0;
 
         foreach ($this->templates() as $template) {
-            $slug = $template['key'] === 'admin_sede'
-                ? 'admin-sede-'.$sedeId
-                : Str::slug($template['name']).'-sede-'.$sedeId;
+            $slug = $this->roleSlug($template, $sedeId);
             $role = DB::table('roles')
                 ->where('sede_id', $sedeId)
                 ->where('slug', $slug)
@@ -74,6 +73,59 @@ class SiteRoleTemplateService
         return $administratorRoleId;
     }
 
+    public function migrateLegacyDefaultRoles(int $sedeId): void
+    {
+        $this->provisionForSite($sedeId);
+        $tensRoleId = DB::table('roles')
+            ->where('sede_id', $sedeId)
+            ->where('slug', $this->roleSlug(['key' => 'tens', 'name' => 'TENS'], $sedeId))
+            ->value('rol_id');
+        if ($tensRoleId === null) {
+            throw new \LogicException('The TENS site role template is missing.');
+        }
+        $legacyRoles = DB::table('roles')
+            ->where('sede_id', $sedeId)
+            ->whereIn('slug', [
+                'enfermeria-sede-'.$sedeId,
+                'personal-administrativo-sede-'.$sedeId,
+            ])
+            ->get(['rol_id']);
+        $legacyRoleIds = $legacyRoles->pluck('rol_id')->all();
+
+        foreach ($legacyRoles as $role) {
+            $userRuts = DB::table('usuario_rol')
+                ->where('rol_id', $role->rol_id)
+                ->pluck('usuario_rut');
+
+            foreach ($userRuts as $userRut) {
+                $hasAllowedSiteRole = DB::table('usuario_rol')
+                    ->join('roles', 'roles.rol_id', '=', 'usuario_rol.rol_id')
+                    ->where('usuario_rol.usuario_rut', $userRut)
+                    ->where('roles.sede_id', $sedeId)
+                    ->where('roles.activo', true)
+                    ->whereNotIn('roles.rol_id', $legacyRoleIds)
+                    ->exists();
+
+                if (! $hasAllowedSiteRole) {
+                    DB::table('usuario_rol')->insertOrIgnore([
+                        'usuario_rut' => $userRut,
+                        'rol_id' => $tensRoleId,
+                    ]);
+                }
+            }
+
+            DB::table('usuario_rol')->where('rol_id', $role->rol_id)->delete();
+            DB::table('roles')->where('rol_id', $role->rol_id)->update(['activo' => false]);
+        }
+    }
+
+    private function roleSlug(array $template, int $sedeId): string
+    {
+        return $template['key'] === 'admin_sede'
+            ? 'admin-sede-'.$sedeId
+            : Str::slug($template['name']).'-sede-'.$sedeId;
+    }
+
     private function templates(): array
     {
         return [
@@ -96,6 +148,12 @@ class SiteRoleTemplateService
                 'description' => 'Operación de farmacia e inventario',
             ],
             [
+                'key' => 'tens',
+                'permission_key' => 'TENS',
+                'name' => 'TENS',
+                'description' => 'Registra ingresos y observaciones de pacientes',
+            ],
+            [
                 'key' => 'bodeguero',
                 'permission_key' => 'Bodeguero',
                 'name' => 'Bodeguero',
@@ -106,24 +164,6 @@ class SiteRoleTemplateService
                 'permission_key' => 'Médico',
                 'name' => 'Médico',
                 'description' => 'Registra atenciones clínicas y prescripciones médicas',
-            ],
-            [
-                'key' => 'tens',
-                'permission_key' => 'TENS',
-                'name' => 'TENS',
-                'description' => 'Registra ingresos y observaciones de pacientes',
-            ],
-            [
-                'key' => 'enfermeria',
-                'permission_key' => 'Enfermería',
-                'name' => 'Enfermería',
-                'description' => 'Realiza evaluaciones y gestiona antecedentes clínicos',
-            ],
-            [
-                'key' => 'personal_administrativo',
-                'permission_key' => 'Personal Administrativo',
-                'name' => 'Personal Administrativo',
-                'description' => 'Registra y actualiza datos administrativos de pacientes',
             ],
         ];
     }

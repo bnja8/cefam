@@ -1,4 +1,5 @@
 <?php
+// Propósito: Orquesta reglas de negocio y operaciones de base de datos que mantienen la consistencia del dominio.
 
 namespace App\Services\Alerts;
 
@@ -98,7 +99,7 @@ class AlertQueryService
             ->when($filters['fecha_hasta'] ?? null, fn ($query, $date) => $query->where('alertas.fecha_generacion', '<', Carbon::parse($date)->addDay()->toDateString()))
             ->when($filters['responsable_rut'] ?? null, fn ($query, $rut) => $query->where('alertas.responsable_rut', $rut))
             ->when($filters['estado_operativo'] ?? null, fn ($query, $state) => $query->where('alertas.estado', $state))
-            ->paginate(25)
+            ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('page'))
             ->withQueryString();
     }
 
@@ -113,7 +114,7 @@ class AlertQueryService
     public function history(array $filters = [])
     {
         return $this->historyQuery($filters)
-            ->paginate(20)
+            ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('page'))
             ->withQueryString();
     }
 
@@ -272,15 +273,19 @@ class AlertQueryService
     public function responsibles(array $roles)
     {
         return $this->sedeContext->scope(DB::table('usuarios'), 'usuarios.sede_id')
-            ->join('usuario_rol', 'usuario_rol.usuario_rut', '=', 'usuarios.rut')
-            ->join('roles', 'roles.rol_id', '=', 'usuario_rol.rol_id')
-            ->where('roles.activo', true)
-            ->where(function ($query) use ($roles): void {
-                $query->whereIn('roles.nombre', $roles)->orWhereIn('roles.slug', $roles);
+            ->whereExists(function ($query) use ($roles): void {
+                $query->selectRaw('1')
+                    ->from('usuario_rol')
+                    ->join('roles', 'roles.rol_id', '=', 'usuario_rol.rol_id')
+                    ->whereColumn('usuario_rol.usuario_rut', 'usuarios.rut')
+                    ->where('roles.activo', true)
+                    ->where(function ($roleQuery) use ($roles): void {
+                        $roleQuery->whereIn('roles.nombre', $roles)
+                            ->orWhereIn('roles.slug', $roles);
+                    });
             })
             ->where('usuarios.activo', true)
-            ->distinct()
-            ->orderBy('usuarios.apellidoPaterno')
-            ->get(['usuarios.rut', 'usuarios.nombre', 'usuarios.apellidoPaterno', 'usuarios.apellidoMaterno']);
+            ->tap(fn ($query) => PersonName::orderBy($query, 'usuarios'))
+            ->get(['usuarios.rut', PersonName::expression('usuarios', 'nombre_completo')]);
     }
 }

@@ -1,4 +1,5 @@
 <?php
+// Propósito: Coordina las solicitudes HTTP, aplica autorización y transforma datos para una interfaz o respuesta JSON.
 
 namespace App\Http\Controllers\Patients;
 
@@ -18,11 +19,17 @@ class PatientEmailDocumentController extends Controller
         abort_unless($link, 404);
 
         $patient = DB::table('pacientes')
-            ->where('rut', $link->paciente_rut)
-            ->where('email', $link->email)
+            ->join('personas', 'personas.persona_id', '=', 'pacientes.persona_id')
+            ->where('pacientes.rut', $link->paciente_rut)
+            ->where('pacientes.email', $link->email)
             ->whereNotNull('email_verified_at')
             ->whereNotNull('email_consent_at')
-            ->first(['rut', 'nombre', 'apellidoPaterno', 'apellidoMaterno']);
+            ->first([
+                'pacientes.rut',
+                'personas.nombres as nombre',
+                'personas.apellido_paterno as apellidoPaterno',
+                'personas.apellido_materno as apellidoMaterno',
+            ]);
         abort_unless($patient, 404);
 
         $data = match ($link->document_type) {
@@ -86,15 +93,16 @@ class PatientEmailDocumentController extends Controller
     {
         $prescription = DB::table('recetas')
             ->leftJoin('personal_salud', 'personal_salud.rut', '=', 'recetas.profesional_rut')
+            ->leftJoin('personas as profesional_persona', 'profesional_persona.rut', '=', 'personal_salud.rut')
             ->where('recetas.receta_id', $link->document_id)
             ->where('recetas.paciente_rut', $patient->rut)
             ->first([
                 'recetas.numero_receta',
                 'recetas.fecha_emision',
                 'recetas.fecha_vencimiento',
-                'personal_salud.nombre as profesional_nombre',
-                'personal_salud.apellidoPaterno as profesional_apellido_paterno',
-                'personal_salud.apellidoMaterno as profesional_apellido_materno',
+                'profesional_persona.nombres as profesional_nombre',
+                'profesional_persona.apellido_paterno as profesional_apellido_paterno',
+                'profesional_persona.apellido_materno as profesional_apellido_materno',
             ]);
         abort_unless($prescription, 404);
 

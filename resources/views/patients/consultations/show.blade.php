@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends('layouts.app')
 @section('content')
     <x-page-header title="Consulta médica" description="Registra la atención y las recetas que el profesional emite para este episodio.">
@@ -20,21 +21,25 @@
 
     @if (session('status'))<div class="notice notice-info" role="status">{{ session('status') }}</div>@endif
 
-    <section class="card" aria-labelledby="consultation-patient-title">
-        <div class="card-header">
-            <div>
-                <h2 class="card-title" id="consultation-patient-title">{{ $patient->nombre_completo }}</h2>
-                <p class="muted">RUT {{ $patient->rut }} · {{ $intake->numero_ingreso ?: 'Ingreso #'.$intake->ingreso_id }} · {{ $professional?->tipo_profesional ?? 'Administración de sede' }}</p>
+    <section class="card consultation-patient-summary" aria-labelledby="consultation-patient-title">
+        <div class="card-body consultation-patient-grid">
+            <div class="consultation-patient-block">
+                <span class="consultation-patient-avatar" aria-hidden="true">{{ mb_substr($patient->nombre_completo, 0, 1) }}</span>
+                <div>
+                    <h2 id="consultation-patient-title">{{ $patient->nombre_completo }}</h2>
+                    <p>RUT {{ $patient->rut }} · {{ $intake->numero_ingreso ?: 'Ingreso #'.$intake->ingreso_id }}</p>
+                </div>
             </div>
-            <span class="badge badge-warning">Consulta en curso</span>
-        </div>
-        <div class="card-body form-grid">
-            <div><strong>Fecha de nacimiento</strong><p>{{ $patient->fecha_nacimiento ? \Illuminate\Support\Carbon::parse($patient->fecha_nacimiento)->format('d/m/Y') : 'Sin informar' }}</p></div>
-            <div><strong>Sexo registral</strong><p>{{ $patient->sexo_registral ?: 'Sin informar' }}</p></div>
-            <div><strong>Tipo de atención</strong><p>{{ str_replace('_', ' ', $intake->tipo_atencion) }}</p></div>
-            <div><strong>Ingreso</strong><p>{{ \Illuminate\Support\Carbon::parse($intake->fecha_hora_ingreso)->format('d/m/Y H:i') }}</p></div>
-            <div class="form-span"><strong>Motivo de consulta</strong><p>{{ $intake->motivo_consulta }}</p></div>
-            @if ($intake->sintomas_principales)<div class="form-span"><strong>Síntomas informados</strong><p>{{ $intake->sintomas_principales }}</p></div>@endif
+            <div class="consultation-patient-block">
+                <strong>Motivo de consulta</strong>
+                <p>{{ $intake->motivo_consulta }}</p>
+                @if ($intake->sintomas_principales)<small>Síntomas: {{ $intake->sintomas_principales }}</small>@endif
+            </div>
+            <div class="consultation-patient-block">
+                <strong>Profesional</strong>
+                <p>{{ $professional?->tipo_profesional ?? 'Administración de sede' }}</p>
+                <small>{{ \Illuminate\Support\Carbon::parse($intake->fecha_hora_ingreso)->format('d/m/Y H:i') }}</small>
+            </div>
         </div>
     </section>
 
@@ -96,9 +101,12 @@
     @endif
 
     @if ($background)
-        <section class="card" aria-labelledby="consultation-background-title">
-            <div class="card-header"><h2 class="card-title" id="consultation-background-title">Antecedentes clínicos registrados</h2><span class="muted">{{ \Illuminate\Support\Carbon::parse($background->created_at)->format('d/m/Y H:i') }} · {{ $background->sede_nombre }} · Registró {{ $background->registrado_por }}</span></div>
-            <div class="card-body form-grid">
+        <details class="card consultation-context-details" aria-labelledby="consultation-background-title">
+            <summary class="card-header">
+                <span class="card-title" id="consultation-background-title"><i class="fa-solid fa-notes-medical" aria-hidden="true"></i> Antecedentes clínicos registrados</span>
+                <span class="consultation-details-meta"><span>{{ \Illuminate\Support\Carbon::parse($background->created_at)->format('d/m/Y H:i') }} · {{ $background->sede_nombre }}</span><i class="fa-solid fa-chevron-down assessment-details-arrow" aria-hidden="true"></i></span>
+            </summary>
+            <div class="card-body consultation-context-grid">
                 @foreach ([
                     'enfermedades_cronicas' => 'Enfermedades crónicas',
                     'alergias' => 'Alergias',
@@ -112,15 +120,18 @@
                     @endif
                 @endforeach
             </div>
-        </section>
+        </details>
     @endif
 
     @if ($assessments->isNotEmpty())
-        <section class="card" aria-labelledby="consultation-assessments-title">
-            <div class="card-header"><h2 class="card-title" id="consultation-assessments-title">Evaluaciones del episodio</h2></div>
+        <details class="card consultation-context-details" aria-labelledby="consultation-assessments-title" open>
+            <summary class="card-header">
+                <span class="card-title" id="consultation-assessments-title"><i class="fa-solid fa-clipboard-check" aria-hidden="true"></i> Evaluaciones del episodio</span>
+                <span class="consultation-details-meta"><i class="fa-solid fa-chevron-down assessment-details-arrow" aria-hidden="true"></i></span>
+            </summary>
             <div class="card-body stack-form">
                 @foreach ($assessments as $assessment)
-                    <article class="patient-background-version">
+                    <article class="consultation-history-item">
                         <header>
                             <strong>{{ $assessment->fecha_hora_evaluacion ? \Illuminate\Support\Carbon::parse($assessment->fecha_hora_evaluacion)->format('d/m/Y H:i') : 'Fecha sin registro' }}</strong>
                             <span>{{ $assessment->evaluador_nombre }}</span>
@@ -132,15 +143,18 @@
                     </article>
                 @endforeach
             </div>
-        </section>
+        </details>
     @endif
 
     @if ($previousConsultations->isNotEmpty())
-        <section class="card" aria-labelledby="consultation-history-title">
-            <div class="card-header"><h2 class="card-title" id="consultation-history-title">Consultas anteriores del episodio</h2></div>
+        <details class="card consultation-context-details" aria-labelledby="consultation-history-title">
+            <summary class="card-header">
+                <span class="card-title" id="consultation-history-title"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> Consultas anteriores</span>
+                <span class="consultation-details-meta"><i class="fa-solid fa-chevron-down assessment-details-arrow" aria-hidden="true"></i></span>
+            </summary>
             <div class="card-body stack-form">
                 @foreach ($previousConsultations as $previous)
-                    <article class="patient-background-version">
+                    <article class="consultation-history-item">
                         <header>
                             <strong>{{ \Illuminate\Support\Carbon::parse($previous->fecha_hora_inicio)->format('d/m/Y H:i') }}</strong>
                             <span>{{ $previous->profesional_nombre ?: 'Sin profesional médico asociado' }}</span>
@@ -151,15 +165,18 @@
                     </article>
                 @endforeach
             </div>
-        </section>
+        </details>
     @endif
 
     @if ($prescriptions->isNotEmpty())
-        <section class="card" aria-labelledby="consultation-prescriptions-title">
-            <div class="card-header"><h2 class="card-title" id="consultation-prescriptions-title">Recetas de esta consulta</h2></div>
+        <details class="card consultation-context-details" aria-labelledby="consultation-prescriptions-title" open>
+            <summary class="card-header">
+                <span class="card-title" id="consultation-prescriptions-title"><i class="fa-solid fa-prescription-bottle-medical" aria-hidden="true"></i> Recetas de esta consulta</span>
+                <span class="consultation-details-meta"><i class="fa-solid fa-chevron-down assessment-details-arrow" aria-hidden="true"></i></span>
+            </summary>
             <div class="card-body stack-form">
                 @foreach ($prescriptions as $prescription)
-                    <article class="patient-background-version">
+                    <article class="consultation-history-item">
                         <header>
                             <strong>Receta {{ $prescription->numero_receta }}</strong>
                             <span class="badge {{ $prescription->estado === 'VIGENTE' ? 'badge-success' : 'badge-info' }}">{{ $prescription->estado }}</span>
@@ -168,17 +185,17 @@
                         @foreach ($prescriptionDetails->get($prescription->receta_id, collect()) as $detail)
                             <p>{{ $detail->producto }} · {{ $detail->dosis ?: 'Dosis sin informar' }} · {{ $detail->frecuencia }} · {{ \App\Support\Formatting\NumberFormat::format($detail->cantidad_indicada) }} prescritas</p>
                         @endforeach
-                        @if ($prescription->print_url ?? null)<a class="btn btn-outline btn-small" href="{{ $prescription->print_url }}">Imprimir receta</a>@endif
+                        @if ($prescription->print_url ?? null)<a class="btn btn-outline btn-small" href="{{ $prescription->print_url }}" data-no-partial-navigation>Imprimir receta</a>@endif
                     </article>
                 @endforeach
             </div>
-        </section>
+        </details>
     @endif
 
-    <form action="{{ $storeUrl }}" method="post" class="stack-form">
+    <form action="{{ $storeUrl }}" method="post" class="consultation-form" data-consultation-form>
         @csrf
-        @error('consulta')<div class="notice notice-warning" role="alert">{{ $message }}</div>@enderror
-        <section class="card" aria-labelledby="consultation-record-title">
+        @error('consulta')<div class="notice notice-warning consultation-form-error" role="alert">{{ $message }}</div>@enderror
+        <section class="card consultation-record-card" aria-labelledby="consultation-record-title">
             <div class="card-header"><h2 class="card-title" id="consultation-record-title">Registro de la consulta</h2><span class="muted">Puedes guardar un borrador antes de finalizar</span></div>
             <div class="card-body form-grid">
                 <div class="form-group form-span">
@@ -201,6 +218,11 @@
                     <textarea class="form-control" id="plan" name="plan" rows="4" maxlength="10000">{{ old('plan', $consultation->plan) }}</textarea>
                     @error('plan')<small class="field-error">{{ $message }}</small>@enderror
                 </div>
+            </div>
+        </section>
+        <aside class="card consultation-outcome-card" aria-labelledby="consultation-outcome-title">
+            <div class="card-header"><h2 class="card-title" id="consultation-outcome-title"><i class="fa-solid fa-diagram-project" aria-hidden="true"></i> Resultado y destino</h2></div>
+            <div class="card-body stack-form">
                 <div class="form-group">
                     <label for="resultado">Resultado al finalizar</label>
                     <select class="form-control" id="resultado" name="resultado" data-consultation-outcome data-referral-toggle data-referral-value="DERIVACION">
@@ -216,7 +238,7 @@
                     <input class="form-control" id="fecha-seguimiento" name="fecha_seguimiento" type="date" min="{{ now()->toDateString() }}" value="{{ old('fecha_seguimiento', $consultation->fecha_seguimiento) }}" @disabled(old('resultado', $consultation->resultado) !== 'SEGUIMIENTO')>
                     @error('fecha_seguimiento')<small class="field-error">{{ $message }}</small>@enderror
                 </div>
-                <div class="form-group form-span" data-referral-site-group @if (old('resultado', $consultation->resultado) !== 'DERIVACION') hidden @endif>
+                <div class="form-group" data-referral-site-group @if (old('resultado', $consultation->resultado) !== 'DERIVACION') hidden @endif>
                     <label for="sede-derivacion">Sede de derivación, si corresponde</label>
                     <select class="form-control" id="sede-derivacion" name="sede_derivacion_id" data-referral-site-select @disabled(old('resultado', $consultation->resultado) !== 'DERIVACION')>
                         <option value="">Selecciona al derivar</option>
@@ -227,12 +249,15 @@
                     @error('sede_derivacion_id')<small class="field-error">{{ $message }}</small>@enderror
                     @if ($referralSites->isEmpty())<small class="muted">No hay otras sedes activas de la misma región disponibles para derivar.</small>@endif
                 </div>
-                <div class="form-actions">
-                    <button class="btn btn-outline" type="submit" name="accion" value="BORRADOR">Guardar borrador</button>
-                    <button class="btn btn-primary" type="submit" name="accion" value="FINALIZAR">Finalizar consulta</button>
-                </div>
             </div>
-        </section>
+        </aside>
+        <footer class="consultation-actions" aria-label="Acciones de consulta">
+            <span class="consultation-status">Consulta en curso · Los cambios pueden guardarse como borrador</span>
+            <div class="consultation-action-buttons">
+                <button class="btn btn-outline" type="submit" name="accion" value="BORRADOR"><i class="fa-regular fa-floppy-disk" aria-hidden="true"></i> Guardar borrador</button>
+                <button class="btn btn-primary" type="submit" name="accion" value="FINALIZAR"><i class="fa-solid fa-clipboard-check" aria-hidden="true"></i> Finalizar consulta</button>
+            </div>
+        </footer>
     </form>
 
     @if ($canCreateTreatment)

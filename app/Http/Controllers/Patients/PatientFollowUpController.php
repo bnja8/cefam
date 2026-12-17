@@ -1,4 +1,5 @@
 <?php
+// Propósito: Coordina las solicitudes HTTP, aplica autorización y transforma datos para una interfaz o respuesta JSON.
 
 namespace App\Http\Controllers\Patients;
 
@@ -44,7 +45,7 @@ class PatientFollowUpController extends Controller
             ->count();
         // Limita las filas descargadas a una página; el nombre propio conserva el paginador al navegar.
         $followUps = $dueFollowUps
-            ->paginate(15, $followUpColumns, 'seguimientos_page')
+            ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('seguimientos_page'), $followUpColumns, 'seguimientos_page')
             ->withQueryString();
         $followUps->getCollection()->each(function ($followUp) use ($recordAccess, $request): void {
             $followUp->responsable_nombre = $followUp->profesional_nombre ?: $followUp->responsable_nombre;
@@ -61,6 +62,7 @@ class PatientFollowUpController extends Controller
         });
 
         return view('patients.followups.index', [
+            'canViewQueue' => $request->user()->hasRoutePermissions('patients.queue.index'),
             'followUps' => $followUps,
             'todayCount' => $todayCount,
         ]);

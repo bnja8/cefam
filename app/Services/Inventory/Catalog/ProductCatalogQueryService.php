@@ -1,4 +1,5 @@
 <?php
+// Propósito: Orquesta reglas de negocio y operaciones de base de datos que mantienen la consistencia del dominio.
 
 namespace App\Services\Inventory\Catalog;
 
@@ -8,8 +9,6 @@ use Illuminate\Support\Facades\DB;
 
 class ProductCatalogQueryService
 {
-    public function __construct(private readonly ProductCatalogDataService $data) {}
-
     public function catalogPage(?string $term = null, array $filters = []): LengthAwarePaginator
     {
         // El catálogo maestro se comparte entre sedes; sede_id en productos solo conserva el origen del registro.
@@ -47,13 +46,12 @@ class ProductCatalogQueryService
             ->when(isset($filters['categoria_id']), fn ($query) => $query->where('productos.categoria_id', $filters['categoria_id']))
             ->when(isset($filters['controlado']), fn ($query) => $query->where('productos.es_controlado', $filters['controlado'] === 'si'))
             ->orderByDesc('productos.producto_id')
-            ->paginate(25, [
+            ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('catalog_page'), [
                 'productos.producto_id',
                 'productos.public_id',
                 'productos.numero_serie',
                 'productos.nombre',
                 'productos.imagen_producto',
-                'productos.presentaciones_comerciales',
                 'categorias_producto.nombre as categoria',
                 'active_barcodes.codigo_barra',
                 'productos.tipo_producto',
@@ -69,6 +67,12 @@ class ProductCatalogQueryService
             ], 'catalog_page');
 
         $productIds = $products->getCollection()->pluck('producto_id');
+        $commercialNames = DB::table('productos_nombres_comerciales')
+            ->whereIn('producto_id', $productIds)
+            ->orderBy('nombre')
+            ->get(['producto_id', 'nombre'])
+            ->groupBy('producto_id')
+            ->map(fn ($names) => $names->pluck('nombre')->all());
         $ingredientSummaries = DB::table('productos_principios_activos')
             ->join('principios_activos', 'principios_activos.principio_activo_id', '=', 'productos_principios_activos.principio_activo_id')
             ->join('unidades_medida as concentration_units', 'concentration_units.unidad_medida_id', '=', 'productos_principios_activos.concentracion_unidad_id')
@@ -104,10 +108,10 @@ class ProductCatalogQueryService
                     rtrim(rtrim(number_format((float) $presentation->factor_conversion, 4, '.', ''), '0'), '.'))
                 ->implode('; '));
 
-        $products->getCollection()->transform(function ($product) use ($ingredientSummaries, $presentationSummaries) {
+        $products->getCollection()->transform(function ($product) use ($commercialNames, $ingredientSummaries, $presentationSummaries) {
             $product->principios_activos = $ingredientSummaries->get($product->producto_id, '');
             $product->presentaciones_resumen = $presentationSummaries->get($product->producto_id, '');
-            $product->presentaciones_comerciales = $this->data->decodeCommercialPresentations($product->presentaciones_comerciales);
+            $product->presentaciones_comerciales = $commercialNames->get($product->producto_id, []);
 
             return $product;
         });
@@ -139,7 +143,11 @@ class ProductCatalogQueryService
 
         return [
             'product' => $product,
-            'commercialPresentations' => $this->data->decodeCommercialPresentations($product->presentaciones_comerciales),
+            'commercialPresentations' => DB::table('productos_nombres_comerciales')
+                ->where('producto_id', $productId)
+                ->orderBy('nombre_comercial_id')
+                ->pluck('nombre')
+                ->all(),
             'barcode' => DB::table('productos_codigo_barra')->where('producto_id', $productId)
                 ->where('activo', true)->first(),
             'categories' => DB::table('categorias_producto')->orderBy('nombre')->get(['categoria_id', 'nombre']),

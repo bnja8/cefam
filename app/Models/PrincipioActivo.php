@@ -1,4 +1,5 @@
 <?php
+// Propósito: Representa una entidad persistida y expone sus relaciones y conversiones de datos.
 
 
 namespace App\Models;

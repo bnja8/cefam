@@ -1,24 +1,26 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends('layouts.app')
 @section('content')
     <x-page-header :title="$screen === 'create-user' ? 'Crear cuenta de usuario' : $title" :description="$description">
-        <x-slot:actions>@if ($module === 'administracion' && $screen === 'list' && auth()->user()->hasPermission('users.manage'))<a class="btn btn-primary" href="{{ $usersCreateUrl }}">Crear cuenta</a>@endif</x-slot:actions>
+        <x-slot:actions>@if ($module === 'administracion' && $screen === 'list' && $canManageUsers)<a class="btn btn-primary" href="{{ $usersCreateUrl }}">Crear cuenta</a>@endif</x-slot:actions>
     </x-page-header>
     @if ($module === 'administracion' && $screen === 'create-user')
         <section class="card" id="crear-usuario">
             <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-user-plus text-primary"></i> Crear cuenta de usuario</h2></div>
-            @if (auth()->user()->hasPermission('users.manage'))
+            @if ($canManageUsers)
                 <div class="card-body">
                     <form action="{{ $usersStoreUrl }}" method="post" class="form-grid" data-person-lookup data-person-lookup-url="{{ $personLookupUrl }}" data-person-type="usuarios" data-person-lookup-on-load>
                         @csrf
                         <div class="form-group"><label for="user-rut">RUT *</label><input class="form-control" id="user-rut" name="rut" value="{{ old('rut', request('rut')) }}" required maxlength="12" placeholder="12.345.678-9" data-rut-input data-person-rut aria-describedby="user-rut-error"><small id="user-rut-error" class="field-error" data-rut-error aria-live="polite"></small><small data-person-lookup-status aria-live="polite"></small></div>
-                        <div class="form-group" data-user-professional-details><label for="user-name">Nombre *</label><input class="form-control" id="user-name" name="nombre" value="{{ old('nombre') }}" required maxlength="50"></div>
-                        <div class="form-group" data-user-professional-details><label for="user-paternal-surname">Apellido paterno *</label><input class="form-control" id="user-paternal-surname" name="apellidoPaterno" value="{{ old('apellidoPaterno') }}" required maxlength="50"></div>
-                        <div class="form-group" data-user-professional-details><label for="user-maternal-surname">Apellido materno *</label><input class="form-control" id="user-maternal-surname" name="apellidoMaterno" value="{{ old('apellidoMaterno') }}" required maxlength="50"></div>
-                        <x-phone-input id="user-phone" :user-professional-detail="true" />
+                        <div class="form-group" data-user-professional-details><label for="user-name">Nombre *</label><input class="form-control" id="user-name" name="nombre" value="{{ old('nombre') }}" required maxlength="50" data-person-identity-field data-person-field="nombre"></div>
+                        <div class="form-group" data-user-professional-details><label for="user-paternal-surname">Apellido paterno *</label><input class="form-control" id="user-paternal-surname" name="apellidoPaterno" value="{{ old('apellidoPaterno') }}" required maxlength="50" data-person-identity-field data-person-field="apellidoPaterno"></div>
+                        <div class="form-group" data-user-professional-details><label for="user-maternal-surname">Apellido materno *</label><input class="form-control" id="user-maternal-surname" name="apellidoMaterno" value="{{ old('apellidoMaterno') }}" required maxlength="50" data-person-identity-field data-person-field="apellidoMaterno"></div>
+                        <div class="form-group" data-user-professional-details><label for="user-birth-date">Fecha de nacimiento *</label><input class="form-control" id="user-birth-date" name="fecha_nacimiento" type="date" min="{{ \App\Rules\PatientBirthDate::MINIMUM_DATE }}" max="{{ now()->toDateString() }}" value="{{ old('fecha_nacimiento') }}" required data-person-identity-field data-person-field="fecha_nacimiento"></div>
+                        <x-phone-input id="user-phone" :identity-field="true" :user-professional-detail="true" />
                         <div class="form-group"><label for="user-email">Correo electrónico</label><input class="form-control" id="user-email" type="email" name="email" value="{{ old('email') }}" maxlength="254" autocomplete="email">@error('email')<small class="field-error">{{ $message }}</small>@enderror</div>
                         <div class="notice notice-info form-span" data-user-professional-match hidden><i class="fa-solid fa-link" aria-hidden="true"></i><span>El RUT pertenece a personal activo de esta sede. Sus datos se tomarán de la ficha y la cuenta se asociará automáticamente.</span></div>
                         <div class="form-group"><label for="user-role">Rol *</label><select class="form-control" id="user-role" name="rol_id" required>@foreach ($roles as $role)<option value="{{ $role->rol_id }}" @selected(old('rol_id') == $role->rol_id)>{{ $role->nombre }}</option>@endforeach</select></div>
-                        @if (auth()->user()->isSystemAdmin())
+                        @if ($canChooseSede)
                             <div class="form-group"><label for="user-site">Sede *</label><select class="form-control" id="user-site" name="sede_id" required><option value="">Selecciona una sede</option>@foreach ($sedes as $sede)<option value="{{ $sede->sede_id }}" data-person-lookup-url="{{ $personLookupSiteUrls[$sede->sede_id] ?? '' }}" @selected((string) old('sede_id', $activeSedeId) === (string) $sede->sede_id)>{{ $sede->nombre }}</option>@endforeach</select>@error('sede_id')<small class="field-error">{{ $message }}</small>@enderror</div>
                         @endif
                         <div class="form-group form-span"><label for="user-password">Contraseña temporal * (mínimo 12 caracteres)</label><input class="form-control" id="user-password" type="password" name="password" minlength="12" required autocomplete="new-password"></div>
@@ -71,11 +73,11 @@
                                     <span>Personal de salud <strong>{{ $row->personal_nombre ?: 'No vinculado' }}</strong></span>
                                 </div>
                             </x-slot:details>
-                            @if (auth()->user()->hasPermission('users.manage'))
+                            @if ($canManageUsers)
                                 <x-slot:actions>
                                     @if (isset($row->edit_url, $row->toggle_url))
                                         <a class="btn btn-outline btn-small" href="{{ $row->edit_url }}">Editar</a>
-                                        @if ($row->rut !== auth()->id())
+                                        @if ($row->rut !== $currentUserRut)
                                             <form action="{{ $row->toggle_url }}" method="post">
                                                 @csrf @method('patch')
                                                 <button class="btn btn-small {{ $row->activo ? 'btn-outline' : 'btn-primary' }}" type="submit">{{ $row->activo ? 'Desactivar' : 'Activar' }}</button>

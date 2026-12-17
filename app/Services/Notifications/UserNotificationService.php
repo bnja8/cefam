@@ -1,4 +1,5 @@
 <?php
+// Propósito: Orquesta reglas de negocio y operaciones de base de datos que mantienen la consistencia del dominio.
 
 namespace App\Services\Notifications;
 
@@ -82,8 +83,13 @@ class UserNotificationService
 
         if ($previousResponsibleRut) {
             $newResponsible = DB::table('usuarios')
-                ->where('rut', $newResponsibleRut)
-                ->first(['nombre', 'apellidoPaterno', 'apellidoMaterno']);
+                ->join('personas', 'personas.persona_id', '=', 'usuarios.persona_id')
+                ->where('usuarios.rut', $newResponsibleRut)
+                ->first([
+                    'personas.nombres as nombre',
+                    'personas.apellido_paterno as apellidoPaterno',
+                    'personas.apellido_materno as apellidoMaterno',
+                ]);
             $newResponsibleName = $newResponsible ? PersonName::format($newResponsible) : 'otro responsable';
 
             $this->create(

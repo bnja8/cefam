@@ -1,13 +1,19 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
 const clearAutofilledFields = (form) => {
-    form.querySelectorAll('[data-patient-identity-field]').forEach((field) => {
+    form.querySelectorAll('[data-patient-identity-field], [data-person-identity-field]').forEach((field) => {
         field.readOnly = false;
         field.disabled = false;
-        field.classList.remove('patient-identity-locked');
+        field.classList.remove('patient-identity-locked', 'person-identity-locked');
     });
     form.querySelectorAll('[data-person-autofilled]').forEach((field) => {
         field.value = '';
         field.dispatchEvent(new Event('change', { bubbles: true }));
         delete field.dataset.personAutofilled;
+    });
+    form.querySelectorAll('[data-person-password-field]').forEach((field) => {
+        field.disabled = false;
+        field.readOnly = false;
+        field.value = '';
     });
 };
 
@@ -23,6 +29,20 @@ const setProfessionalIdentityMode = (form, matched) => {
     if (notice) notice.hidden = !matched;
 };
 
+export const resolvePersonIdentityField = (form, key) => {
+    const markedField = [...form.elements].find((candidate) =>
+        candidate.dataset?.personField === key
+    );
+    if (markedField) return markedField;
+
+    const hasMarkedIdentityFields = form.querySelector('[data-person-identity-field], [data-patient-identity-field]');
+    if (hasMarkedIdentityFields) return null;
+
+    return [...form.elements].find((candidate) => candidate.name === key)
+        || form.elements.namedItem?.(key)
+        || null;
+};
+
 const fillFields = (form, record) => {
     for (const key of [
         'nombre', 'apellidoPaterno', 'apellidoMaterno', 'fecha_nacimiento', 'telefono',
@@ -30,7 +50,7 @@ const fillFields = (form, record) => {
         'contacto_emergencia_nombre', 'contacto_emergencia_telefono',
         'tipo_profesional', 'vinculo',
     ]) {
-        const field = form.elements.namedItem(key);
+        const field = resolvePersonIdentityField(form, key);
         const value = record[key];
         if (!field || value === null || value === undefined) continue;
 
@@ -72,6 +92,8 @@ export const initializePersonLookup = () => {
             rutInput.setCustomValidity('');
             submit.disabled = originalButtonDisabled;
             status.textContent = '';
+            status.classList.remove('field-error');
+            rutInput.setAttribute('aria-invalid', 'false');
             if (existingActions) existingActions.hidden = true;
             if (fileLink) {
                 fileLink.removeAttribute('href');
@@ -101,6 +123,9 @@ export const initializePersonLookup = () => {
                     const url = new URL(lookupUrl, window.location.origin);
                     url.searchParams.set('rut', rut);
                     url.searchParams.set('tipo', form.dataset.personType);
+                    if (form.hasAttribute('data-person-create-site')) {
+                        url.searchParams.set('sede_creacion', '1');
+                    }
 
                     const response = await fetch(url, {
                         headers: { Accept: 'application/json' },
@@ -125,6 +150,24 @@ export const initializePersonLookup = () => {
                         submit.disabled = true;
                         rutInput.setCustomValidity(duplicateMessage(type));
                         status.textContent = duplicateMessage(type);
+                        status.classList.add('field-error');
+                        rutInput.setAttribute('aria-invalid', 'true');
+                        form.querySelectorAll('[data-person-identity-field], [data-patient-identity-field]').forEach((field) => {
+                            field.classList.add('person-identity-locked');
+                            if (field.tagName === 'SELECT') field.disabled = true;
+                            else field.readOnly = true;
+                        });
+                        if (form.hasAttribute('data-person-create-site')) {
+                            form.querySelectorAll('[data-person-identity-field]').forEach((field) => {
+                                field.classList.add('person-identity-locked');
+                                if (field.tagName === 'SELECT') field.disabled = true;
+                                else field.readOnly = true;
+                            });
+                            form.querySelectorAll('[data-person-password-field]').forEach((field) => {
+                                field.disabled = true;
+                                field.value = '';
+                            });
+                        }
                         if (type === 'pacientes') {
                             form.querySelectorAll('[data-patient-identity-field]').forEach((field) => {
                                 if (!field.dataset.personAutofilled) field.value = '';
@@ -143,6 +186,19 @@ export const initializePersonLookup = () => {
                                 existingActions.hidden = false;
                             }
                         }
+                        return;
+                    }
+
+                    if (type === 'personas_autorizadas' && records.personas_autorizadas) {
+                        form.querySelectorAll('[data-person-identity-field], [data-patient-identity-field]').forEach((field) => {
+                            field.classList.add('person-identity-locked');
+                            if (field.tagName === 'SELECT') field.disabled = true;
+                            else field.readOnly = true;
+                        });
+                        submit.disabled = originalButtonDisabled;
+                        status.classList.remove('field-error');
+                        rutInput.setAttribute('aria-invalid', 'false');
+                        status.textContent = 'Persona autorizada encontrada. Los datos permanentes están bloqueados; completa únicamente el vínculo con el paciente.';
                         return;
                     }
 

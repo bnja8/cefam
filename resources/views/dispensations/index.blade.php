@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends('layouts.app')
 @section('content')
     <x-page-header :title="$screen === 'create' ? 'Dispensaciones' : 'Entregas recientes'" description="Registro y consulta de dispensaciones con verificación de la receta y selección FEFO">

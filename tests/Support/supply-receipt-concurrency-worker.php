@@ -1,4 +1,5 @@
 <?php
+// Propósito: Verifica una conducta funcional o estructural y protege una regla frente a regresiones.
 
 use App\Actions\Supplies\SupplyReceiptAction;
 use App\Models\Usuario;
@@ -7,6 +8,7 @@ use App\Services\Audit\AuditLogger;
 use App\Services\Inventory\InventoryKardexService;
 use App\Services\Inventory\InventoryQuantityConverter;
 use App\Services\Records\RecordAccessService;
+use App\Services\Supplies\ReceiptResolutionWriter;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -27,15 +29,10 @@ if ($argc !== 9) {
 }
 
 [, $runId, $workerId, $userRut, $siteId, $requestId, $productId, $locationId, $quantity] = $argv;
-$connection = config('database.connections.mysql');
-if (config('database.default') !== 'mysql'
-    || ($connection['database'] ?? null) !== 'cefam_testing'
-    || ($connection['host'] ?? null) !== '127.0.0.1'
-    || (string) ($connection['port'] ?? '') !== '3306'
-    || ($connection['username'] ?? null) !== 'cefam_test') {
-    fwrite(STDERR, 'Worker refused an unauthorized database target.');
-    exit(2);
+if (config('database.default') !== 'mysql') {
+    throw new RuntimeException('Worker requires the isolated MySQL connection.');
 }
+\Tests\Support\MySqlTestSafety::assertCurrentConnection();
 
 try {
     DB::table('dispensation_concurrency_barrier')->insert([
@@ -94,7 +91,8 @@ try {
             app(StockAlertService::class),
             app(InventoryQuantityConverter::class),
             app(InventoryKardexService::class),
-            app(RecordAccessService::class)
+            app(RecordAccessService::class),
+            app(ReceiptResolutionWriter::class)
         );
         echo json_encode([
             'status' => 'succeeded',

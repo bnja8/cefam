@@ -1,4 +1,5 @@
 <?php
+// Propósito: Coordina las solicitudes HTTP, aplica autorización y transforma datos para una interfaz o respuesta JSON.
 
 namespace App\Http\Controllers\Search;
 
@@ -21,6 +22,7 @@ class PersonLookupController extends Controller
         $data = $request->validate([
             'rut' => ['required', 'string', 'max:12'],
             'tipo' => ['nullable', Rule::in(['usuarios', 'pacientes', 'personal_salud', 'personas_autorizadas'])],
+            'sede_creacion' => ['nullable', 'boolean'],
         ]);
         $rut = Rut::limpiarRut($data['rut']);
         if (! Rut::validarRut($rut)) {
@@ -52,10 +54,10 @@ class PersonLookupController extends Controller
             'personas_autorizadas' => 'authorized-people.view',
         ];
         foreach ([
-            'usuarios' => ['rut', 'nombre', 'apellidoPaterno', 'apellidoMaterno', 'telefono'],
-            'pacientes' => ['rut', 'public_id', 'activo', 'nombre', 'apellidoPaterno', 'apellidoMaterno', 'fecha_nacimiento', 'telefono', 'direccion', 'comuna', 'sexo_registral', 'prevision'],
-            'personal_salud' => ['rut', 'nombre', 'apellidoPaterno', 'apellidoMaterno', 'tipo_profesional'],
-            'personas_autorizadas' => ['rut', 'nombre', 'apellidoPaterno', 'apellidoMaterno', 'vinculo'],
+            'usuarios' => ['usuarios.rut', 'personas.nombres as nombre', 'personas.apellido_paterno as apellidoPaterno', 'personas.apellido_materno as apellidoMaterno', 'personas.fecha_nacimiento', 'personas.telefono'],
+            'pacientes' => ['pacientes.rut', 'pacientes.public_id', 'pacientes.activo', 'personas.nombres as nombre', 'personas.apellido_paterno as apellidoPaterno', 'personas.apellido_materno as apellidoMaterno', 'personas.fecha_nacimiento', 'personas.telefono', 'pacientes.direccion', 'pacientes.comuna', 'pacientes.sexo_registral', 'pacientes.prevision'],
+            'personal_salud' => ['personal_salud.rut', 'personas.nombres as nombre', 'personas.apellido_paterno as apellidoPaterno', 'personas.apellido_materno as apellidoMaterno', 'personas.fecha_nacimiento', 'personas.telefono', 'personal_salud.tipo_profesional'],
+            'personas_autorizadas' => ['personas_autorizadas.rut', 'personas.nombres as nombre', 'personas.apellido_paterno as apellidoPaterno', 'personas.apellido_materno as apellidoMaterno', 'personas.fecha_nacimiento', 'personas.telefono', 'personas_autorizadas.vinculo'],
         ] as $table => $columns) {
             if (! $user instanceof Usuario) {
                 continue;
@@ -73,7 +75,7 @@ class PersonLookupController extends Controller
                 continue;
             }
 
-            $query = DB::table($table);
+            $query = DB::table($table)->join('personas', 'personas.persona_id', '=', "{$table}.persona_id");
             Rut::whereEquals($query, "{$table}.rut", $rut);
             if ($table === 'usuarios' && $type === 'personal_salud') {
                 $siteId = app(SedeContext::class)->currentSedeId($user);
@@ -83,11 +85,16 @@ class PersonLookupController extends Controller
                 $query->where('usuarios.sede_id', $siteId);
             }
             if ($table === 'usuarios' && $type === 'usuarios') {
+                if (($data['sede_creacion'] ?? false) && $user->hasPermission('sites.manage')) {
+                    // La creación de una sede requiere detectar cuentas existentes a nivel institucional.
+                    // No se aplica filtro por sede cuando el RUT ya pertenece a la misma organización.
+                } else {
                 $accountSiteId = $this->accountLookupSiteId($user, $siteScopeId, 'users.view');
                 if ($accountSiteId === null) {
                     continue;
                 }
                 $query->where('usuarios.sede_id', $accountSiteId);
+                }
             }
             $staffLookupSedeId = null;
             if ($table === 'personal_salud') {

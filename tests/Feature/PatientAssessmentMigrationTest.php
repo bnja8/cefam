@@ -1,4 +1,5 @@
 <?php
+// Propósito: Verifica una conducta funcional o estructural y protege una regla frente a regresiones.
 
 namespace Tests\Feature;
 
@@ -313,7 +314,6 @@ class PatientAssessmentMigrationTest extends TestCase
         });
         Schema::create('movimientos_controlados', function (Blueprint $table): void {
             $table->bigIncrements('movimiento_controlado_id');
-            $table->bigInteger('producto_id');
             $table->bigInteger('sede_id');
             $table->bigInteger('lote_id');
             $table->string('tipo_movimiento');

@@ -1,6 +1,8 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
 import { PENDING_SECTION_ID_KEY, PENDING_SECTION_PATH_KEY } from './form-section-state';
 
 let focusedViewVisibility = [];
+let hashChangeListenerInitialized = false;
 
 const restoreFocusedView = () => {
     focusedViewVisibility.forEach(([element, wasHidden])  => {
@@ -61,6 +63,9 @@ const focusModuleSection = () => {
 };
 export const initializeModuleSections = () => {
     restoreSubmittedSection();
-    window.addEventListener('hashchange', focusModuleSection);
+    if (!hashChangeListenerInitialized) {
+        window.addEventListener('hashchange', focusModuleSection);
+        hashChangeListenerInitialized = true;
+    }
     focusModuleSection();
 };

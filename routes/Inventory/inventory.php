@@ -1,6 +1,8 @@
 <?php
+// Propósito: Declara un endpoint HTTP y lo conecta con middleware y una acción controladora.
 
 use App\Http\Controllers\Inventory\CategoryController;
+use App\Http\Controllers\Inventory\InventoryAdjustmentRequestController;
 use App\Http\Controllers\Inventory\InventoryController;
 use App\Http\Controllers\Inventory\InventoryOperationController;
 use App\Http\Controllers\Inventory\LocationController;
@@ -11,8 +13,8 @@ Route::middleware(['web', 'auth'])->prefix('v1')->name('api.v1.')->group(functio
     Route::get('/inventory', [InventoryController::class, 'apiIndex'])->name('inventory.index');
     Route::get('/inventory/options', [InventoryOperationController::class, 'apiOptions'])
         ->middleware('throttle:60,1')->name('inventory.options');
-    Route::get('/inventory/adjustments', [InventoryOperationController::class, 'adjustmentRequests'])->name('inventory.adjustments.index');
-    Route::get('/inventory/adjustments/{adjustmentGroupPublicId}', [InventoryOperationController::class, 'showAdjustmentRequest'])
+    Route::get('/inventory/adjustments', [InventoryAdjustmentRequestController::class, 'index'])->name('inventory.adjustments.index');
+    Route::get('/inventory/adjustments/{adjustmentGroupPublicId}', [InventoryAdjustmentRequestController::class, 'show'])
         ->middleware('record.context:ajustes,adjustmentGroupPublicId')->name('inventory.adjustments.show');
 
     Route::get('/inventory/catalog', [ProductController::class, 'index'])->name('inventory.catalog.index');

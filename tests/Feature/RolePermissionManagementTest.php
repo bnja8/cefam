@@ -1,4 +1,5 @@
 <?php
+// Propósito: Verifica una conducta funcional o estructural y protege una regla frente a regresiones.
 
 namespace Tests\Feature;
 
@@ -109,6 +110,22 @@ class RolePermissionManagementTest extends TestCase
         $this->actingAs($user)->get('/permisos')->assertForbidden();
     }
 
+    public function test_partial_navigation_returns_only_the_page_content(): void
+    {
+        $admin = $this->createUserWithRole('12345674', 'admin_sistema');
+        $response = $this->actingAs($admin)->get(route('permissions.index'), [
+            'X-Partial-Navigation' => 'true',
+        ]);
+
+        $response->assertOk()
+            ->assertSee('data-partial-content', false)
+            ->assertSee('data-page-route="permissions.index"', false)
+            ->assertSee('Roles registrados')
+            ->assertDontSee('<html', false)
+            ->assertDontSee('sidebar-nav')
+            ->assertDontSee('notification-menu');
+    }
+
     public function test_deactivating_a_role_revokes_permissions_and_prevents_new_assignments(): void
     {
         $admin = $this->createUserWithRole('12345674', 'admin_sistema');
@@ -135,6 +152,117 @@ class RolePermissionManagementTest extends TestCase
             ->patch($this->signedRoleRoute('roles.toggle', $roleId))
             ->assertRedirect(route('permissions.index'));
         $this->actingAs($user)->get(route('patients.index'))->assertOk();
+    }
+
+    public function test_global_role_admin_can_manage_custom_site_roles_with_site_scoped_permissions(): void
+    {
+        $admin = $this->createUserWithRole('12345674', 'admin_sistema');
+        $siteId = (int) DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
+        $roleId = (int) DB::table('roles')->insertGetId([
+            'public_id' => (string) Str::uuid(),
+            'sede_id' => $siteId,
+            'nombre' => 'Rol heredado fuera de lista',
+            'descripcion' => 'Rol local anterior.',
+            'slug' => 'rol-heredado-fuera-de-lista-'.$siteId,
+            'permissions_initialized' => true,
+            'activo' => true,
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('permissions.index'))
+            ->assertOk()
+            ->assertSee('Rol heredado fuera de lista');
+
+        $rolePublicId = (string) DB::table('roles')->where('rol_id', $roleId)->value('public_id');
+        $sitePublicId = (string) DB::table('sedes')->where('sede_id', $siteId)->value('public_id');
+        $showUrl = app(RecordAccessService::class)->signedRoute(
+            'roles.permissions.show',
+            'roles',
+            $rolePublicId,
+            ['rolePublicId' => $rolePublicId, 'sede' => $sitePublicId],
+            request()
+        );
+        $this->get($showUrl)
+            ->assertOk()
+            ->assertSee('Permisos de Rol heredado fuera de lista')
+            ->assertDontSee('Consultar auditoría institucional');
+
+        $toggleUrl = app(RecordAccessService::class)->signedRoute(
+            'roles.toggle',
+            'roles',
+            $rolePublicId,
+            ['rolePublicId' => $rolePublicId, 'sede' => $sitePublicId],
+            request()
+        );
+        $this->patch($toggleUrl)->assertRedirect();
+        $this->assertDatabaseHas('roles', ['rol_id' => $roleId, 'activo' => false]);
+    }
+
+    public function test_retired_site_defaults_are_hidden_without_hiding_custom_roles(): void
+    {
+        $admin = $this->createUserWithRole('12345674', 'admin_sistema');
+        $site = DB::table('sedes')->where('nombre', 'Sede Principal')->first(['sede_id', 'public_id']);
+        $siteId = (int) $site->sede_id;
+        $sitePublicId = is_string($site->public_id) && Str::isUuid($site->public_id)
+            ? $site->public_id
+            : (string) Str::uuid();
+        DB::table('sedes')->where('sede_id', $siteId)->update(['public_id' => $sitePublicId]);
+        $legacyRoles = [
+            ['Enfermería', 'enfermeria-sede-'.$siteId],
+            ['Personal Administrativo', 'personal-administrativo-sede-'.$siteId],
+        ];
+        $legacyRolePublicIds = [];
+
+        foreach ($legacyRoles as [$name, $slug]) {
+            $legacyRoleId = (int) DB::table('roles')->insertGetId([
+                'public_id' => (string) Str::uuid(),
+                'sede_id' => $siteId,
+                'nombre' => $name,
+                'descripcion' => 'Perfil anterior.',
+                'slug' => $slug,
+                'permissions_initialized' => true,
+                'activo' => false,
+            ]);
+            $legacyRolePublicIds[] = (string) DB::table('roles')
+                ->where('rol_id', $legacyRoleId)
+                ->value('public_id');
+        }
+        DB::table('roles')->insert([
+            'public_id' => (string) Str::uuid(),
+            'sede_id' => $siteId,
+            'nombre' => 'Rol personalizado inactivo',
+            'descripcion' => 'Rol local que se conserva.',
+            'slug' => 'rol-personalizado-inactivo',
+            'permissions_initialized' => true,
+            'activo' => false,
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('permissions.index'))
+            ->assertOk()
+            ->assertDontSee('Perfil anterior.')
+            ->assertSee('Rol personalizado inactivo');
+
+        foreach ($legacyRolePublicIds as $legacyRolePublicId) {
+            $parameters = ['rolePublicId' => $legacyRolePublicId, 'sede' => $sitePublicId];
+            $showUrl = app(RecordAccessService::class)->signedRoute(
+                'roles.permissions.show',
+                'roles',
+                $legacyRolePublicId,
+                $parameters,
+                request()
+            );
+            $toggleUrl = app(RecordAccessService::class)->signedRoute(
+                'roles.toggle',
+                'roles',
+                $legacyRolePublicId,
+                $parameters,
+                request()
+            );
+
+            $this->get($showUrl)->assertNotFound();
+            $this->patch($toggleUrl)->assertNotFound();
+        }
     }
 
     public function test_patient_list_exposes_programs_and_authorized_people_only_with_their_permissions(): void
@@ -185,8 +313,13 @@ class RolePermissionManagementTest extends TestCase
         $this->actingAs($patientViewer)
             ->getJson(route('patients.index', ['programa_id' => DB::table('programas_salud')->value('programa_id')]))
             ->assertUnprocessable();
-        $this->actingAs($patientViewer)
-            ->get(route('patients.index', ['buscar' => $patient->rut]))
+        $htmlResponse = $this->actingAs($patientViewer)
+            ->get(route('patients.index', ['buscar' => $patient->rut]));
+        if ($htmlResponse->getStatusCode() === 302) {
+            $htmlResponse = $this->actingAs($patientViewer)
+                ->get((string) $htmlResponse->headers->get('Location'));
+        }
+        $htmlResponse
             ->assertOk()
             ->assertDontSee('Personas autorizadas')
             ->assertDontSee('Programa activo')
@@ -233,23 +366,24 @@ class RolePermissionManagementTest extends TestCase
             'rol_id' => $adminRoleId,
             'permission_id' => DB::table('permissions')->where('slug', 'users.manage')->value('permission_id'),
         ]);
-        $roleId = DB::table('roles')->where('slug', 'tecnico-farmaceutico')->value('rol_id');
-        if ($roleId === null) {
-            $roleId = DB::table('roles')->insertGetId([
-                'public_id' => (string) Str::uuid(),
-                'nombre' => 'Técnico Farmacéutico',
-                'descripcion' => 'Operación de farmacia',
-                'slug' => 'tecnico-farmaceutico',
-                'permissions_initialized' => true,
+        $sedeId = DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
+        $roleId = DB::table('roles')
+            ->where('sede_id', $sedeId)
+            ->where('slug', 'tecnico-farmaceutico-sede-'.$sedeId)
+            ->value('rol_id');
+        if (! DB::table('personas')->where('rut', '158765438')->exists()) {
+            DB::table('personas')->insert([
+                'rut' => '158765438',
+                'nombres' => 'Camila',
+                'apellido_paterno' => 'Fuentes',
+                'apellido_materno' => 'Soto',
             ]);
         }
-        $sedeId = DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
+        $staffPersonaId = DB::table('personas')->where('rut', '158765438')->value('persona_id');
         DB::table('personal_salud')->insert([
             'rut' => '158765438',
+            'persona_id' => $staffPersonaId,
             'sede_id' => $sedeId,
-            'nombre' => 'Camila',
-            'apellidoPaterno' => 'Fuentes',
-            'apellidoMaterno' => 'Soto',
             'tipo_profesional' => 'Técnico Farmacéutico',
             'activo' => true,
         ]);
@@ -279,6 +413,7 @@ class RolePermissionManagementTest extends TestCase
             'nombre' => 'Ana',
             'apellidoPaterno' => 'Pérez',
             'apellidoMaterno' => 'Rojas',
+            'fecha_nacimiento' => '1990-01-01',
             'rol_id' => $roleId,
             'personal_rut' => '',
         ]);
@@ -381,7 +516,7 @@ class RolePermissionManagementTest extends TestCase
         $this->actingAs($user)
             ->get(route('dashboard'))
             ->assertOk()
-            ->assertSee('Buscar y gestionar pacientes')
+            ->assertDontSee('Buscar y gestionar pacientes')
             ->assertDontSee('Consultar y registrar recetas')
             ->assertDontSee('Últimas entregas de hoy')
             ->assertDontSee('Alertas operativas')
@@ -579,13 +714,19 @@ class RolePermissionManagementTest extends TestCase
         ]);
         $patientRut = '123456785';
         $patientPublicId = (string) Str::uuid();
+        if (! DB::table('personas')->where('rut', $patientRut)->exists()) {
+            DB::table('personas')->insert([
+                'rut' => $patientRut,
+                'nombres' => 'Test',
+                'apellido_paterno' => 'Patient',
+                'apellido_materno' => 'Fixture',
+                'fecha_nacimiento' => '1990-01-01',
+            ]);
+        }
         DB::table('pacientes')->insert([
             'rut' => $patientRut,
+            'persona_id' => DB::table('personas')->where('rut', $patientRut)->value('persona_id'),
             'public_id' => $patientPublicId,
-            'nombre' => 'Test',
-            'apellidoPaterno' => 'Patient',
-            'apellidoMaterno' => 'Fixture',
-            'fecha_nacimiento' => '1990-01-01',
             'activo' => true,
         ]);
         app(PatientFileService::class)->ensureForPatient($patientRut);
@@ -667,11 +808,18 @@ class RolePermissionManagementTest extends TestCase
             'permissions_initialized' => true,
         ]);
 
+        if (! DB::table('personas')->where('rut', $rut)->exists()) {
+            DB::table('personas')->insert([
+                'rut' => $rut,
+                'nombres' => 'Test',
+                'apellido_paterno' => 'User',
+                'apellido_materno' => 'Account',
+            ]);
+        }
+        $personaId = DB::table('personas')->where('rut', $rut)->value('persona_id');
         DB::table('usuarios')->insert([
             'rut' => $rut,
-            'nombre' => 'Test',
-            'apellidoPaterno' => 'User',
-            'apellidoMaterno' => 'Account',
+            'persona_id' => $personaId,
             'password_hash' => Hash::make('test-password-2026'),
             'activo' => true,
         ]);

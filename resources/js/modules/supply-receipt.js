@@ -1,3 +1,4 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
 const setField = (field, name, labelText, type = 'text', options = {}) => {
     const wrapper = document.createElement('div');
     wrapper.className = 'form-group';

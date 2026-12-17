@@ -1,4 +1,5 @@
 <?php
+// Propósito: Migra incrementalmente la estructura o los datos y conserva una reversión segura cuando el contexto lo permite.
 // Actualiza el esquema de datos: 2026 10 22 000001 add professional status and seed foundation data.
 
 

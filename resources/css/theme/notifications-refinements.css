@@ -18,6 +18,13 @@
 .notification-toast-error { border-color: #f1d9db; }
 .notification-toast-warning { border-color: #f0e2c6; }
 .notification-toast-info { border-color: #d7e5ec; }
+.notification-toast-success {
+    border: 1px solid #16713c;
+    border-left-width: 5px;
+    border-radius: 4px;
+    background: #e3f3e7;
+    box-shadow: 0 4px 14px rgba(22, 113, 60, .12);
+}
 .notification-toast-icon {
     width: 36px;
     height: 36px;
@@ -33,8 +40,11 @@
 .notification-toast-error .notification-toast-icon { border-color: #f1d9db; color: #a2464c; background: #fbefef; }
 .notification-toast-warning .notification-toast-icon { border-color: #f0e2c6; color: #91621b; background: #faf3e6; }
 .notification-toast-info .notification-toast-icon { border-color: #d7e5ec; color: #315f78; background: #edf4f7; }
+.notification-toast-success .notification-toast-icon { border-color: #08733d; color: #fff; background: #08733d; }
 .notification-toast-copy { min-width: 0; padding-top: 1px; }
 .notification-toast-copy strong { display: block; color: var(--text); font-size: 13px; font-weight: 700; line-height: 1.4; }
+.notification-toast-success .notification-toast-copy strong,
+.notification-toast-success .notification-toast-copy p { color: #075b2d; font-weight: 700; }
 .notification-toast-error .notification-toast-copy strong { color: #8b3d45; }
 .notification-toast-warning .notification-toast-copy strong { color: #805919; }
 .notification-toast-info .notification-toast-copy strong { color: var(--primary-dark); }

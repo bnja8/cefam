@@ -1,4 +1,5 @@
 <?php
+// Propósito: Orquesta reglas de negocio y operaciones de base de datos que mantienen la consistencia del dominio.
 
 namespace App\Services\Sedes;
 
@@ -21,6 +22,7 @@ class SedeContext
             && ($user ?? Auth::user())->isSystemAdmin();
     }
 
+    // Obtiene la sede operativa según el tipo de cuenta y el modo de auditoría activo.
     public function currentSedeId(?Usuario $user = null): ?int
     {
         $user ??= Auth::user();
@@ -128,6 +130,7 @@ class SedeContext
         return Auth::user() === null ? $query : $this->scope($query, $column);
     }
 
+    // Resuelve el contexto que puede escribirse y bloquea operaciones fuera de la sede activa.
     public function writeSedeId(?int $requestedSedeId = null, ?Usuario $user = null): int
     {
         $user ??= Auth::user();
@@ -155,6 +158,7 @@ class SedeContext
         return (int) $sedeId;
     }
 
+    // Comprueba que una operación solicitada pertenezca a la sede que el usuario puede administrar.
     public function assertCurrentSede(int $sedeId, ?Usuario $user = null): void
     {
         $user ??= Auth::user();

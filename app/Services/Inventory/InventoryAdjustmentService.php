@@ -1,4 +1,5 @@
 <?php
+// Propósito: Orquesta reglas de negocio y operaciones de base de datos que mantienen la consistencia del dominio.
 
 namespace App\Services\Inventory;
 
@@ -97,9 +98,6 @@ class InventoryAdjustmentService
                     'tipo_ajuste' => $detail['tipo_ajuste'],
                     'cantidad' => $detail['cantidad'],
                     'motivo' => trim($detail['motivo']),
-                    'estado' => 'PENDIENTE',
-                    'usuario_solicita_rut' => $requesterRut,
-                    'solicitante_es_qf' => $requesterIsPharmacist,
                     'sede_id' => $sedeId,
                 ]);
                 $requestIds[] = $requestId;
@@ -166,9 +164,9 @@ class InventoryAdjustmentService
                 ->orderBy('solicitud_ajuste_id')
                 ->lockForUpdate()
                 ->get();
-            if ($details->isEmpty() || $details->contains(fn ($detail) => $detail->estado !== 'PENDIENTE')) {
+            if ($details->isEmpty()) {
                 throw ValidationException::withMessages([
-                    'decision' => 'Todas las líneas de la solicitud deben estar pendientes.',
+                    'decision' => 'La solicitud no tiene líneas para resolver.',
                 ]);
             }
 
@@ -185,16 +183,11 @@ class InventoryAdjustmentService
                     ], $approverRut, $detail->solicitud_ajuste_id, $adjustmentGroup->usuario_solicita_rut);
                 }
 
-                DB::table('solicitudes_ajuste_inventario')
-                    ->where('solicitud_ajuste_id', $detail->solicitud_ajuste_id)
-                    ->where('estado', 'PENDIENTE')
-                    ->update([
-                        'estado' => $newStatus,
-                        'usuario_autoriza_rut' => $approverRut,
-                        'movimiento_id' => $movementId,
-                        'motivo_resolucion' => $resolutionReason ? trim($resolutionReason) : null,
-                        'fecha_resolucion' => now(),
-                    ]);
+                if ($movementId !== null) {
+                    DB::table('solicitudes_ajuste_inventario')
+                        ->where('solicitud_ajuste_id', $detail->solicitud_ajuste_id)
+                        ->update(['movimiento_id' => $movementId]);
+                }
                 $this->audit->record(
                     $decision === 'APROBAR' ? 'AUTORIZACION_AJUSTE_INVENTARIO' : 'RECHAZO_AJUSTE_INVENTARIO',
                     'solicitudes_ajuste_inventario',

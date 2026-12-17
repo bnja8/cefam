@@ -1,28 +1,47 @@
-.dashboard-quick-actions { padding-bottom: 18px; border-bottom: 1px solid var(--border); }
-.quick-actions-heading { margin-bottom: 12px; }
-.quick-actions-heading h2 { color: var(--text); }
-.quick-actions-grid { gap: 10px; }
-.quick-action-link {
-    min-height: 58px;
-    gap: 10px;
-    padding: 9px 13px;
+.dashboard-role-tasks {
+    display: grid;
+    gap: 14px;
+    padding: 18px;
+    border: 0;
+    border-radius: 12px;
     background: var(--surface);
-    box-shadow: none;
+    box-shadow: 0 3px 14px rgba(31,58,74,.035);
 }
-.quick-action-link:hover,
-.quick-action-link:focus-visible { transform: none; border-color: #c5d3dc; box-shadow: 0 3px 10px rgba(25,45,65,.05); }
-.quick-action-icon { width: 40px; height: 40px; flex-basis: 40px; border: 1px solid rgba(2,132,199,.08); border-radius: 50%; font-size: 15px; transition: transform .18s ease, box-shadow .18s ease; }
-.quick-action-link:hover .quick-action-icon { transform: scale(1.06); box-shadow: 0 3px 8px rgba(32,57,74,.12); }
-.quick-action-icon-recipes,
-.quick-action-icon-dispensations,
-.quick-action-icon-patients,
-.quick-action-icon-inventory { color: #0B5578; background: #f0f9ff; }
-.quick-action-copy strong { color: var(--text); font-size: 12px; }
-.quick-action-arrow { color: var(--muted); }
-
+.dashboard-role-tasks-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.dashboard-role-tasks-header h2 { margin: 0; color: var(--text); font-size: 15px; font-weight: 700; }
+.dashboard-role-tasks-header p { margin: 5px 0 0; color: var(--muted); font-size: 12px; }
+.dashboard-role-tasks-date { flex: 0 0 auto; color: var(--muted); font-size: 11px; text-transform: capitalize; }
+.dashboard-role-task-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(255px, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.dashboard-role-task {
+    min-width: 0;
+    display: grid;
+    grid-template-columns: 38px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    padding: 12px;
+    border: 0;
+    border-radius: 9px;
+    background: #fff;
+}
+.dashboard-role-task-pending { border: 0; background: #fffdf8; }
+.dashboard-role-task-icon { width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; border-radius: 9px; color: #315f8a; background: #edf4fa; }
+.dashboard-role-task-violet .dashboard-role-task-icon { color: #6758b9; background: #f1effd; }
+.dashboard-role-task-amber .dashboard-role-task-icon { color: #9a5a12; background: #fff3df; }
+.dashboard-role-task-red .dashboard-role-task-icon { color: #ae3440; background: #fff0ef; }
+.dashboard-role-task-green .dashboard-role-task-icon { color: #26734d; background: #edf7f1; }
+.dashboard-role-task-copy { min-width: 0; display: grid; gap: 4px; }
+.dashboard-role-task-copy strong { color: var(--text); font-size: 12px; }
+.dashboard-role-task-copy small { color: var(--muted); font-size: 10.5px; line-height: 1.4; }
+.dashboard-role-task-count { display: grid; justify-items: center; min-width: 54px; color: var(--muted); }
+.dashboard-role-task-count strong { font-size: 16px; font-variant-numeric: tabular-nums; }
+.dashboard-role-task-count small { font-size: 9px; }
+.dashboard-role-task-count-pending { color: #a35b18; }
+.dashboard-role-task-action { grid-column: 2 / 4; justify-self: start; display: inline-flex; align-items: center; gap: 7px; color: var(--primary); font-size: 10.5px; font-weight: 700; text-decoration: none; }
+.dashboard-role-task-action:hover { text-decoration: underline; }
+.dashboard-role-task-action:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 3px; border-radius: 3px; }
 .dashboard-metrics-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
     gap: 14px;
     margin: 0 0 18px;
 }
@@ -33,7 +52,7 @@
     justify-content: space-between;
     gap: 12px;
     padding: 16px 18px;
-    border: 1px solid var(--border);
+    border: 0;
     border-radius: 11px;
     background: var(--surface);
 }
@@ -71,8 +90,8 @@
 .dashboard-metric-violet .dashboard-metric-icon { color: #6758b9; background: #f1effd; }
 .dashboard-metric-red .dashboard-metric-icon { color: #bd4d5a; background: #fdeff0; }
 .dashboard-metric-amber .dashboard-metric-icon { color: #b36b20; background: #fff3df; }
-.dashboard-metric-red { border-color: #fecaca; background: var(--surface); }
-.dashboard-metric-amber { border-color: #fde68a; background: var(--surface); }
+.dashboard-metric-red { border: 0; background: var(--surface); }
+.dashboard-metric-amber { border: 0; background: var(--surface); }
 .dashboard-metric-change,
 .dashboard-metric-link,
 .dashboard-metric-footnote {
@@ -224,4 +243,14 @@
     .dashboard-card-footer { align-items: flex-start; flex-direction: column; gap: 5px; }
     .dashboard-section-header { align-items: flex-start; flex-wrap: wrap; }
     .dashboard-date-badge { padding: 7px 9px; }
+    .dashboard-role-tasks-header { flex-direction: column; gap: 6px; }
 }
+
+@media (max-width: 760px) {
+    .dashboard-metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 420px) {
+    .dashboard-metrics-grid { grid-template-columns: minmax(0, 1fr); }
+}
+

@@ -1,4 +1,5 @@
 <?php
+// Propósito: Implementa un caso de uso concreto y reutilizable sobre el dominio de la aplicación.
 
 namespace App\Actions\Supplies;
 
@@ -33,11 +34,21 @@ class SupplyRequestAction
             'fecha_requerida' => ['nullable', 'date', 'after_or_equal:today'],
             'observaciones' => ['nullable', 'string', 'max:4000'],
             'detalles' => ['required', 'array', 'min:1', 'max:100'],
+            'detalles.*' => ['required', 'array'],
             'detalles.*.producto_id' => ['required', 'integer', Rule::exists('productos', 'producto_id')->where('activo', true)],
             'detalles.*.cantidad_solicitada' => ['required', 'numeric', 'decimal:0,2', 'gt:0'],
             'detalles.*.cantidad_objetivo' => ['nullable', 'numeric', 'decimal:0,2', 'gte:0'],
             'detalles.*.ubicacion_destino_id' => ['nullable', 'integer', Rule::exists('ubicaciones', 'ubicacion_id')->where('sede_id', $sedeId)],
             'detalles.*.vida_util_minima_dias' => ['nullable', 'integer', 'min:0', 'max:3650'],
+        ], [
+            'detalles.*.producto_id.exists' => 'Selecciona un producto activo del catálogo.',
+            'detalles.*.ubicacion_destino_id.exists' => 'Selecciona una ubicación de destino de tu sede.',
+        ], [
+            'detalles.*.producto_id' => 'producto de la línea :position',
+            'detalles.*.cantidad_solicitada' => 'cantidad solicitada de la línea :position',
+            'detalles.*.cantidad_objetivo' => 'cantidad objetivo de la línea :position',
+            'detalles.*.ubicacion_destino_id' => 'ubicación de destino de la línea :position',
+            'detalles.*.vida_util_minima_dias' => 'vida útil mínima de la línea :position',
         ]);
 
         $productIds = array_map('intval', array_column($data['detalles'], 'producto_id'));
@@ -140,7 +151,7 @@ class SupplyRequestAction
             ], 201);
         }
 
-        return redirect()->route('supplies.requests.index')->with('status', 'Solicitud de reposición creada.');
+        return redirect()->route('supplies.requests.index')->with('status', 'Solicitud de reposición enviada para autorización.');
     }
 
     public function resolveRequest(Request $request, AuditLogger $audit): RedirectResponse|JsonResponse

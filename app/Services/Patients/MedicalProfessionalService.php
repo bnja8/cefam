@@ -1,4 +1,5 @@
 <?php
+// Propósito: Orquesta reglas de negocio y operaciones de base de datos que mantienen la consistencia del dominio.
 
 namespace App\Services\Patients;
 
@@ -36,6 +37,35 @@ class MedicalProfessionalService
         }
 
         return $query->first(['rut', 'tipo_profesional']);
+    }
+
+    public function findPrescriptionIssuerForUser(Usuario $user, bool $lockForUpdate = false): ?object
+    {
+        $userRut = (string) $user->getAuthIdentifier();
+        $sedeId = $this->sedeContext->writeSedeId();
+        $query = DB::table('personal_salud')
+            ->where('usuario_rut', $userRut)
+            ->where('sede_id', $sedeId)
+            ->where('activo', true);
+        if ($lockForUpdate) {
+            $query->lockForUpdate();
+        }
+
+        $professional = $query->first(['rut']);
+        if ($professional !== null) {
+            return $professional;
+        }
+
+        $query = DB::table('personal_salud')
+            ->where('rut', $userRut)
+            ->whereNull('usuario_rut')
+            ->where('sede_id', $sedeId)
+            ->where('activo', true);
+        if ($lockForUpdate) {
+            $query->lockForUpdate();
+        }
+
+        return $query->first(['rut']);
     }
 
     private function managesConsultationsAtSite(Usuario $user, int $sedeId): bool

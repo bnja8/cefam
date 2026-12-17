@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends('layouts.app')
 @section('content')
     <style>
@@ -31,7 +32,7 @@
                 <div><h2 id="report-export-title">Exportar reporte Excel</h2><p>{{ $screen === 'stock' ? 'El archivo representa las existencias actuales.' : 'Selecciona producto, lote y período; los campos vacíos no filtran.' }}</p></div>
                 <form method="dialog"><button class="delivery-order-dialog-close" type="submit" aria-label="Cerrar ventana"><i class="fa-solid fa-xmark"></i></button></form>
             </header>
-            <form action="{{ route('reports.export') }}" method="get" class="delivery-order-dialog-body form-grid report-filter-form">
+            <form action="{{ route('reports.export') }}" method="get" class="delivery-order-dialog-body form-grid report-filter-form" data-no-partial-navigation>
                 <input type="hidden" name="tipo" value="{{ $screen === 'deliveries' ? 'entregas' : ($screen === 'kardex' ? 'kardex' : ($screen === 'controlled' ? 'controlados' : ($screen === 'stock' ? 'existencias' : 'movimientos'))) }}">
                 @if ($screen === 'kardex')
                     <div class="form-group"><label for="xlsx-producto">Producto</label><input class="form-control" id="xlsx-producto" name="buscar_producto" value="{{ request('buscar_producto') }}" placeholder="Nombre o código"></div>
@@ -61,7 +62,8 @@
     <section class="card report-filters" id="filtro-reportes">
         <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-filter text-primary"></i> Filtrar período</h2></div>
         <div class="card-body">
-            <form action="{{ request()->url() }}" method="get" class="form-grid report-filter-form {{ $screen === 'kardex' ? 'report-kardex-filters' : '' }}">
+            <form action="{{ $screen === 'kardex' ? route('reports.kardex.pagination.search') : request()->url() }}" method="{{ $screen === 'kardex' ? 'post' : 'get' }}" class="form-grid report-filter-form {{ $screen === 'kardex' ? 'report-kardex-filters' : '' }}" data-live-search>
+                @if ($screen === 'kardex')@csrf @endif
                 @if ($screen === 'kardex')
                     <div class="form-group"><label for="buscar-kardex">Referencia o detalle</label><input class="form-control" id="buscar-kardex" name="buscar_kardex" value="{{ $kardexFilters['buscar_kardex'] ?? '' }}" placeholder="Tipo, referencia, responsable u observación"></div>
                     <div class="form-group"><label for="buscar-producto-kardex">Producto</label><input class="form-control" id="buscar-producto-kardex" name="buscar_producto" value="{{ $kardexFilters['buscar_producto'] ?? '' }}" placeholder="Nombre o código institucional"></div>
@@ -94,7 +96,7 @@
     </section>
     @endif
 
-    @if ($screen === 'kardex')
+    @if ($screen === 'kardex' && (! $partialListingId || $partialListingId === 'reports.kardex.page'))
     <section class="card report-table" id="kardex-inventario">
         <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-clock-rotate-left text-primary"></i> Kardex de movimientos de inventario</h2><span class="muted">{{ number_format($kardexEntries->total(), 0, ',', '.') }} movimientos</span></div>
         <div class="notice notice-info"><i class="fa-solid fa-circle-info"></i><span>Este diario muestra movimientos registrados en operaciones. No existe un saldo inicial histórico verificable para todos los períodos; por eso el saldo esperado y la diferencia no se inventan ni se calculan automáticamente.</span></div>
@@ -122,6 +124,9 @@
         <x-record-pagination :paginator="$kardexEntries" />
     </section>
 
+    @endif
+
+    @if ($screen === 'kardex' && (! $partialListingId || $partialListingId === 'reports.kardex.reconciliation_page'))
     <section class="card report-table" id="conciliacion-inventario">
         <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-scale-balanced text-primary"></i> Diagnóstico de conciliación</h2><span class="muted">{{ number_format($reconciliationRows->total(), 0, ',', '.') }} saldos locales consultados</span></div>
         <div class="notice notice-warning"><i class="fa-solid fa-triangle-exclamation"></i><span>La existencia actual y el neto de movimientos se muestran como evidencia. Sin saldo inicial verificable no es posible comparar un saldo esperado ni declarar una diferencia cuantificada.</span></div>
@@ -165,6 +170,9 @@
         <x-record-pagination :paginator="$reconciliationRows" />
     </section>
 
+    @endif
+
+    @if ($screen === 'kardex' && (! $partialListingId || $partialListingId === 'reports.kardex.archived_page'))
     <details class="card report-table" id="archivos-inventario-historicos">
         <summary class="card-header"><span class="card-title"><i class="fa-solid fa-box-archive text-primary"></i> Registros técnicos de filas de inventario archivadas</span><span class="muted">{{ number_format($archivedInventory->total(), 0, ',', '.') }} registros · no sustituyen el diario de movimientos</span></summary>
         <div class="notice notice-info"><i class="fa-solid fa-circle-info"></i><span>Se conservan para trazabilidad de filas agotadas que fueron retiradas de la tabla de existencias; no representan por sí solos el historial de entradas y salidas.</span></div>
@@ -190,7 +198,8 @@
             </span>
         </div>
         <div class="card-body">
-            <form action="{{ request()->url() }}" method="get" class="form-grid report-filter-form report-delivery-filters">
+            <form action="{{ route('reports.deliveries.pagination.search') }}" method="post" class="form-grid report-filter-form report-delivery-filters" data-live-search>
+                @csrf
                 <div class="form-group"><label for="buscar-entrega">Buscar entrega</label><input class="form-control" id="buscar-entrega" name="buscar_entrega" value="{{ $deliveryFilters['buscar_entrega'] ?? '' }}" placeholder="Paciente, folio, producto o lote"></div>
                 <div class="form-group"><label for="sede-entrega">Sede</label><select class="form-control" id="sede-entrega" name="sede_id"><option value="">Todas las sedes disponibles</option>@foreach ($deliverySites as $site)<option value="{{ $site->sede_id }}" @selected((string) ($deliveryFilters['sede_id'] ?? '') === (string) $site->sede_id)>{{ $site->nombre }}</option>@endforeach</select></div>
                 <div class="form-group"><label for="desde">Desde</label><input class="form-control" id="desde" name="desde" type="date" value="{{ $filters['desde'] ?? '' }}"></div>
@@ -211,7 +220,7 @@
     <section class="card" id="stock-por-categoria">
         <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-chart-pie text-primary"></i> Resumen de existencias por categoría</h2><span class="muted">{{ number_format($stockByCategory->total(), 0, ',', '.') }} categorías</span></div>
         <div class="card-body">
-            <form action="{{ request()->url() }}" method="get" class="form-grid report-filter-form">
+            <form action="{{ request()->url() }}" method="get" class="form-grid report-filter-form" data-live-search>
                 <div class="form-group"><label for="buscar-categoria">Buscar categoría</label><input class="form-control" id="buscar-categoria" name="buscar_categoria" value="{{ $stockFilters['buscar_categoria'] ?? '' }}" placeholder="Nombre de la categoría"></div>
                 <div class="form-group"><label for="estado-producto-categoria">Estado del producto</label><select class="form-control" id="estado-producto-categoria" name="estado_producto"><option value="activo" @selected(($stockFilters['estado_producto'] ?? 'activo') === 'activo')>Activos</option><option value="inactivo" @selected(($stockFilters['estado_producto'] ?? 'activo') === 'inactivo')>Inactivos</option><option value="todos" @selected(($stockFilters['estado_producto'] ?? 'activo') === 'todos')>Todos</option></select></div>
                 <div class="form-group"><label for="disponibilidad-categoria">Disponibilidad</label><select class="form-control" id="disponibilidad-categoria" name="disponibilidad"><option value="" @selected(($stockFilters['disponibilidad'] ?? null) === null)>Todas</option><option value="con_existencias" @selected(($stockFilters['disponibilidad'] ?? null) === 'con_existencias')>Con existencias</option><option value="sin_existencias" @selected(($stockFilters['disponibilidad'] ?? null) === 'sin_existencias')>Sin existencias</option></select></div>
@@ -230,7 +239,8 @@
     <section class="card report-table" id="movimientos-inventario">
         <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-clock-rotate-left text-primary"></i> Historial de movimientos de inventario</h2><span class="muted">{{ number_format($movements->total(), 0, ',', '.') }} resultados · Excel disponible para el período completo</span></div>
         <div class="card-body">
-            <form action="{{ request()->url() }}" method="get" class="form-grid report-filter-form report-movement-filters">
+            <form action="{{ route('reports.movements.pagination.search') }}" method="post" class="form-grid report-filter-form report-movement-filters" data-live-search>
+                @csrf
                 <div class="form-group"><label for="buscar-movimiento">Buscar movimiento</label><input class="form-control" id="buscar-movimiento" name="buscar_movimiento" value="{{ $movementFilters['buscar_movimiento'] ?? '' }}" placeholder="Producto, código, lote, ubicación o responsable"></div>
                 <div class="form-group"><label for="tipo-movimiento">Tipo de movimiento</label><select class="form-control" id="tipo-movimiento" name="tipo_movimiento"><option value="">Todos</option>@foreach (['RECEPCION' => 'Recepción', 'SALIDA' => 'Salida', 'TRASPASO_ENTRADA' => 'Traspaso de entrada', 'TRASPASO_SALIDA' => 'Traspaso de salida', 'AJUSTE_ENTRADA' => 'Ajuste de entrada', 'AJUSTE_SALIDA' => 'Ajuste de salida'] as $value => $label)<option value="{{ $value }}" @selected(($movementFilters['tipo_movimiento'] ?? null) === $value)>{{ $label }}</option>@endforeach</select></div>
                 <div class="form-group"><label for="desde">Desde</label><input class="form-control" id="desde" name="desde" type="date" value="{{ $filters['desde'] ?? '' }}"></div>

@@ -1,4 +1,5 @@
 <?php
+// Propósito: Implementa un caso de uso concreto y reutilizable sobre el dominio de la aplicación.
 
 namespace App\Actions\Patients;
 
@@ -26,7 +27,6 @@ class SaveMedicalConsultationAction
             $consultation = DB::table('consultas_medicas')
                 ->where('consulta_id', $consultationId)
                 ->where('ingreso_id', $intakeId)
-                ->where('sede_id', $sedeId)
                 ->lockForUpdate()
                 ->first();
             if ($consultation?->estado === 'FINALIZADA') {

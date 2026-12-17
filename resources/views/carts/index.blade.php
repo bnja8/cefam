@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends('layouts.app')
 @section('content')
     <x-page-header :title="$screen === 'stock' ? 'Existencias en carros' : ($screen === 'usage' ? 'Uso del Carro de Paro' : ($screen === 'paro-create' ? 'Registrar uso de emergencia' : ($screen === 'unidosis-create' ? 'Preparar Unidosis' : 'Preparaciones Unidosis')))" description="Existencias críticas, uso de emergencia y preparación trazable de dosis unitarias">
@@ -65,7 +66,8 @@
         <section class="card" id="uso-paro">
                 <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-clock-rotate-left text-danger"></i> Consultar uso del Carro de Paro</h2><span class="muted">{{ number_format($paroUsage->total(), 0, ',', '.') }} registros</span></div>
                 <div class="card-body">
-                    <form action="{{ route('carts.usage.index') }}" method="get" class="form-grid" data-live-search>
+                    <form action="{{ route('carts.usage.pagination.search') }}" method="post" class="form-grid" data-live-search>
+                        @csrf
                         <div class="form-group"><label for="buscar-uso-paro">Buscar uso</label><input class="form-control" id="buscar-uso-paro" name="buscar_uso" value="{{ $usageFilters['buscar_uso'] ?? '' }}" placeholder="Producto, lote, responsable o motivo"></div>
                         <div class="form-group"><label for="uso-desde">Desde</label><input class="form-control" id="uso-desde" name="uso_desde" type="date" value="{{ $usageFilters['uso_desde'] ?? '' }}"></div>
                         <div class="form-group"><label for="uso-hasta">Hasta</label><input class="form-control" id="uso-hasta" name="uso_hasta" type="date" value="{{ $usageFilters['uso_hasta'] ?? '' }}"></div>
@@ -112,7 +114,7 @@
                                     <option
                                         value="{{ $recipe->receta_id }}"
                                         data-treatment-id="{{ $recipe->tratamiento_id }}"
-                                        data-details="{{ json_encode($recipe->detalles, JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT | JSON_HEX_TAG) }}"
+                                        data-details="{{ $recipe->details_json }}"
                                     >{{ $recipe->paciente }} · {{ $recipe->tratamiento }} · {{ $recipe->numero_receta }}</option>
                                 @endforeach
                             </select>
@@ -163,7 +165,8 @@
     <section class="card" id="preparaciones-unidosis">
         <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-clipboard-check text-primary"></i> Preparaciones y rótulos unidosis</h2><span class="muted">{{ number_format($preparations->total(), 0, ',', '.') }} registros</span></div>
         <div class="card-body">
-            <form action="{{ route('carts.unidosis.index') }}" method="get" class="form-grid" data-live-search>
+            <form action="{{ route('carts.unidosis.pagination.search') }}" method="post" class="form-grid" data-live-search>
+                @csrf
                 <div class="form-group"><label for="buscar-preparacion">Buscar preparación</label><input class="form-control" id="buscar-preparacion" name="buscar_preparacion" value="{{ $preparationFilters['buscar_preparacion'] ?? '' }}" placeholder="Paciente, tratamiento, carro o preparador"></div>
                 <div class="form-group"><label for="estado-preparacion">Estado</label><select class="form-control" id="estado-preparacion" name="estado_preparacion"><option value="">Todos</option>@foreach (['PREPARANDO', 'CONFIRMADA', 'ANULADA'] as $state)<option value="{{ $state }}" @selected(($preparationFilters['estado_preparacion'] ?? null) === $state)>{{ $state }}</option>@endforeach</select></div>
                 <div class="form-group"><label for="preparacion-desde">Desde</label><input class="form-control" id="preparacion-desde" name="preparacion_desde" type="date" value="{{ $preparationFilters['preparacion_desde'] ?? '' }}"></div>
@@ -181,9 +184,9 @@
                     <td>{{ $preparation->preparador }}<small class="table-subtitle">Confirma: {{ $preparation->confirmador ?? 'Pendiente' }}</small></td>
                     <td>
                         <span class="badge {{ $preparation->estado === 'CONFIRMADA' ? 'badge-success' : 'badge-warning' }}">{{ $preparation->estado }}</span>
-                        @if ($preparation->estado === 'PREPARANDO' && $isPharmacist)
-                            @if (is_string($preparation->public_id) && $preparation->public_id !== '')
-                                <form action="{{ app(\App\Services\Records\RecordAccessService::class)->signedRoute('carts.unidosis.confirm', 'unidosis', $preparation->public_id, ['preparationPublicId' => $preparation->public_id]) }}" method="post" class="table-action">@csrf @method('patch')<button class="btn btn-outline btn-small" type="submit">Confirmar QF</button></form>
+                        @if ($canConfirmUnidosis && $preparation->estado === 'PREPARANDO')
+                            @if (isset($preparation->confirmation_url))
+                                <form action="{{ $preparation->confirmation_url }}" method="post" class="table-action">@csrf @method('patch')<button class="btn btn-outline btn-small" type="submit">Confirmar QF</button></form>
                             @else
                                 <small class="table-subtitle">Confirmación no disponible para este registro.</small>
                             @endif

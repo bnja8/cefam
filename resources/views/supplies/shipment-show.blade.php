@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends('layouts.app')
 @section('content')
     <x-page-header :title="'Detalle de remesa '.$shipment->codigo_remesa" description="Productos recibidos, lotes y resultado del control de recepción">
@@ -124,7 +125,7 @@
                         </div>
                     </details>
 
-                    @if (auth()->user()?->hasPermission('supplies.quality.resolve') && ((float) $detail->cantidad_cuarentena > 0 || (float) $detail->cantidad_excedente > 0))
+                    @if ($canResolveQuality && ((float) $detail->cantidad_cuarentena > 0 || (float) $detail->cantidad_excedente > 0))
                         <div class="supply-received-resolution">
                             <h4>Resolver observación de calidad</h4>
                             <form action="{{ route('supplies.shipments.resolve', ['shipmentPublicId' => request()->route('shipmentPublicId'), 'detailId' => $detail->remesa_detalle_id, 'contexto' => request()->query('contexto')]) }}" method="post" class="form-grid">

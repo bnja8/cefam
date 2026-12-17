@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @if (auth()->check())
     <section class="card" aria-labelledby="error-status-title">
         <div class="empty-panel">
@@ -12,7 +13,7 @@
 @else
     <main class="login-card">
         <div class="login-brand">
-            <span class="sidebar-logo-icon"><img src="{{ asset('logo.jpg') }}" alt=""></span>
+            <span class="sidebar-logo-icon"><img src="{{ asset('icono.jpg') }}" alt=""></span>
             <div><strong>Farmacia Asistencial</strong></div>
         </div>
         @if ($showStatusCode ?? true)

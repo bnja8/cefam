@@ -1,4 +1,5 @@
 <?php
+// Propósito: Construye un mensaje de correo institucional con su asunto y plantilla.
 
 namespace App\Mail;
 

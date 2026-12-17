@@ -1,4 +1,5 @@
 <?php
+// Propósito: Representa una entidad persistida y expone sus relaciones y conversiones de datos.
 
 
 namespace App\Models;
@@ -26,7 +27,6 @@ class Producto extends Model
             'es_controlado' => 'boolean',
             'activo' => 'boolean',
             'contenido_envase_cantidad' => 'decimal:3',
-            'presentaciones_comerciales' => 'array',
         ];
     }
 

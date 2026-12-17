@@ -1,7 +1,9 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
 const MAX_DATE = '9999-12-31';
 const MAX_DATE_TIME = '9999-12-31T23:59';
 const DATE_INPUT_TYPES = ['date', 'datetime-local'];
 const YEAR_PREFIX = /^([+-]?)(\d+)(-.*)$/;
+let delegatedListenersInitialized = false;
 
 const constrainDateInput = (input) => {
     const maximum = input.type === 'datetime-local' ? MAX_DATE_TIME : MAX_DATE;
@@ -20,6 +22,8 @@ const enforceFourDigitYear = (input) => {
 
 const initializeFourDigitDateEntries = () => {
     document.querySelectorAll('[data-four-digit-date-entry]').forEach((entry) => {
+        if (entry.dataset.dateEntryInitialized === 'true') return;
+
         const display = entry.querySelector('[data-four-digit-date-display]');
         const picker = entry.querySelector('[data-four-digit-date-picker]');
         const value = entry.querySelector('[data-four-digit-date-value]');
@@ -29,6 +33,7 @@ const initializeFourDigitDateEntries = () => {
             || !(value instanceof HTMLInputElement)
             || !(pickerButton instanceof HTMLButtonElement)) return;
 
+        entry.dataset.dateEntryInitialized = 'true';
         // A fixed-width text field blocks extra year digits; the paired native date field keeps calendar picking and ISO submission.
         const setDisplayFromIso = (isoDate) => {
             const match = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -108,18 +113,21 @@ export const initializeDateInputs = () => {
     document.querySelectorAll('input[type="date"], input[type="datetime-local"]').forEach(constrainDateInput);
     initializeFourDigitDateEntries();
 
-    document.addEventListener('focusin', (event) => {
-        const input = event.target;
-        if (isDateInput(input)) constrainDateInput(input);
-    });
-
-    ['input', 'change'].forEach((eventName) => {
-        document.addEventListener(eventName, (event) => {
+    if (!delegatedListenersInitialized) {
+        document.addEventListener('focusin', (event) => {
             const input = event.target;
-            if (!isDateInput(input)) return;
-
-            constrainDateInput(input);
-            enforceFourDigitYear(input);
+            if (isDateInput(input)) constrainDateInput(input);
         });
-    });
+
+        ['input', 'change'].forEach((eventName) => {
+            document.addEventListener(eventName, (event) => {
+                const input = event.target;
+                if (!isDateInput(input)) return;
+
+                constrainDateInput(input);
+                enforceFourDigitYear(input);
+            });
+        });
+        delegatedListenersInitialized = true;
+    }
 };

@@ -1,4 +1,5 @@
 <?php
+// Propósito: Declara un endpoint HTTP y lo conecta con middleware y una acción controladora.
 
 use App\Http\Controllers\DeliveryOrders\DeliveryOrderController;
 use Illuminate\Support\Facades\Route;

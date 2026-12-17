@@ -1,3 +1,4 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
 export const initializeConditionalDetailFields = () => {
     document.querySelectorAll('[data-detail-toggle]').forEach((toggle) => {
         const form = toggle.closest('form');

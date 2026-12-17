@@ -1,17 +1,21 @@
 # Farmacia Asistencial CESFAM
 
-Aplicación Laravel para apoyar el inventario y la dispensación de una farmacia asistencial. Laravel gestiona la lógica, los modelos y las rutas web; las páginas se renderizan con Blade y usan los recursos JavaScript y CSS de `resources`. Las migraciones Laravel crean y actualizan el esquema directamente, sin depender de archivos `.sql`; `database/schema/nuevo_schema.sql` se conserva como referencia e importación manual opcional. Los RUT de pacientes, profesionales de salud y usuarios funcionan como claves primarias; sus relaciones usan las columnas `paciente_rut`, `profesional_rut` y `usuario_rut`.
+Aplicación Laravel para apoyar el inventario y la dispensación de una farmacia asistencial. Laravel gestiona la lógica, los modelos y las rutas web; las páginas se renderizan con Blade y usan los recursos JavaScript y CSS de `resources`. Las migraciones Laravel crean y actualizan el esquema directamente; `database/schema/nuevo_schema.sql` es solo un snapshot de referencia y no sustituye las migraciones. La identidad civil se almacena en `personas`, cuya clave primaria es `persona_id` y cuyo RUT es único. Los perfiles se vinculan a esa identidad; `usuarios` conserva el RUT como clave primaria y las operaciones mantienen referencias públicas como `paciente_rut`, `profesional_rut` y `usuario_rut`.
 
 Laravel es el único componente que se conecta a MariaDB/MySQL. La interfaz web se sirve desde la misma aplicación; la API JSON versionada se mantiene disponible para integraciones y clientes que la necesiten.
 
-Los cambios incrementales del esquema se registran en migraciones Laravel. Los archivos SQL de `database/schema` son snapshots de referencia y no son necesarios para instalar o migrar la base de datos.
+Los cambios incrementales del esquema se registran en migraciones Laravel. Los archivos SQL de `database/schema` son snapshots de referencia y no son una ruta de instalación admitida: el snapshot no incluye triggers, incluida la protección de reasignación de detalles con resoluciones. Instala y actualiza siempre mediante `php artisan migrate`.
+
+La migración de identidad requiere nombres, ambos apellidos y fecha de nacimiento para cada RUT existente, y falla explícitamente ante datos incompletos o contradictorios; completa y concilia esos registros antes de desplegarla. No se asignan fechas ficticias. Los perfiles no guardan copias de los datos civiles y el teléfono se administra desde `personas`.
+
+Los nombres comerciales alternativos de productos se guardan en `productos_nombres_comerciales`; las presentaciones con factor de conversión siguen en `presentaciones_producto`. `es_medicamento` y `es_controlado` son indicadores calculados desde `tipo_producto` y `tipo_control_legal`. El estado y la resolución de una solicitud de ajuste pertenecen a su grupo; cada detalle conserva su movimiento individual y su sede, vinculada a la sede de la cabecera. Las migraciones de integridad comprueban referencias huérfanas y clasificaciones contradictorias antes de aplicar restricciones; resuelve los conflictos que señalen antes del despliegue.
 
 ## Requisitos
 
 - PHP 8.5.12 o superior con extensiones PDO del motor elegido.
 - Laravel 13.
 - Composer.
-- MySQL 8.0 o superior; SQLite se utiliza exclusivamente para las pruebas automatizadas.
+- MySQL 8.0.13 o superior (los índices funcionales de integridad requieren esa versión); MariaDB no se ha validado con este esquema. SQLite se utiliza exclusivamente para las pruebas automatizadas.
 - Node.js y npm para compilar los recursos de Vite.
 
 ## Instalación
@@ -35,7 +39,7 @@ Los cambios incrementales del esquema se registran en migraciones Laravel. Los a
    php artisan serve
    ```
 
-   Para ejecutar las pruebas, se usa SQLite en memoria; la base operativa configurada en `.env.example` es MySQL (`DB_CONNECTION=mysql`). `php artisan migrate --force` crea el esquema desde cero con las migraciones y también reconoce un esquema completo que ya se haya importado. `php artisan migrate --seed` además ejecuta `DatabaseSeeder`, que carga roles, categorías, ubicaciones, el catálogo farmacéutico de referencia y la cuenta administradora inicial. Las sesiones se guardan en archivos (`SESSION_DRIVER=file`), así no dependen de una tabla `sessions` ajena al esquema de farmacia.
+   Para ejecutar las pruebas habituales, se usa SQLite en memoria; la base operativa configurada en `.env.example` es MySQL (`DB_CONNECTION=mysql`). `php artisan migrate --force` crea o actualiza el esquema según el historial de migraciones. `php artisan migrate --seed` además ejecuta `DatabaseSeeder`, que carga roles, categorías, ubicaciones, el catálogo farmacéutico de referencia y la cuenta administradora inicial. Las sesiones se guardan en archivos (`SESSION_DRIVER=file`), así no dependen de una tabla `sessions` ajena al esquema de farmacia. En instalaciones y actualizaciones, aplica todas las migraciones para instalar también las restricciones y triggers que no aparecen en los snapshots SQL. Los cambios de normalización e integridad y su evidencia se registran en [docs/database/avance-3fn.md](docs/database/avance-3fn.md).
 
 4. Inicia Laravel con `php artisan serve` y abre la URL local que indica el comando. Usa esa misma URL, incluido el puerto, en `APP_URL` para que se carguen las imágenes de los productos. Para recargar los recursos CSS y JavaScript durante el desarrollo, ejecuta `npm run dev` en otra terminal; `npm run build` genera los recursos para producción.
 
@@ -74,6 +78,7 @@ Las pantallas activas se renderizan desde las plantillas Blade en `resources/vie
 
 - JavaScript organizado en módulos por responsabilidad bajo `resources/js/modules`; `resources/js/app.js` conserva únicamente las importaciones y la inicialización.
 - Inicio de sesión, cuentas con contraseña hasheada y roles CESFAM.
+- Los dos primeros intentos fallidos no aplican espera; el tercer error inicia un temporizador progresivo, sin desactivar la cuenta. La recuperación solicita una contraseña temporal enviada al correo confirmado; vence a los 20 minutos y obliga a establecer una nueva antes de usar la aplicación. Los inicios de sesión se notifican al correo confirmado con fecha, navegador y dirección IP. Configura SES y un worker de colas para enviar estos avisos.
 - Panel con stock disponible por categoría, pacientes y recetas atendidas, productos sin existencias, productos más dispensados y alertas operativas.
 - Navegación por módulos con hubs responsivos de tarjetas de acceso y retorno al hub desde las vistas operativas; las rutas de alta y traspaso abren directamente sus formularios. Las operaciones muestran notificaciones globales de éxito o error y conservan el mensaje contextual en la vista.
 - Búsqueda autenticada de pacientes, productos, lotes y códigos de barra desde la barra superior.
@@ -84,7 +89,7 @@ Las pantallas activas se renderizan desde las plantillas Blade en `resources/vie
 - API activa: endpoints autenticados JSON de sesión, panel y los módulos de inventario, remesas, pacientes, personal, terceros, programas y afiliaciones, usuarios, recetas, dispensaciones, carros, libro controlado, órdenes de entrega, alertas, reportes, búsqueda y notificaciones.
 - Arquitectura de ejecución: Laravel autentica las sesiones, ejecuta las reglas del dominio y renderiza las vistas Blade; los recursos estáticos se compilan con Vite. La API permanece como interfaz complementaria, no como requisito para servir la aplicación web.
 - Recepciones posteriores del mismo producto, lote y ubicación se suman al stock existente, validando que la fecha de vencimiento del lote coincida, conservando el stock mínimo configurado y registrando cada recepción por separado para trazabilidad.
-- Ajustes de existencias por solicitud: Administrador, Técnico Farmacéutico y QF pueden solicitar; solo un QF distinto del solicitante autoriza o rechaza. El stock cambia únicamente al aprobarse, y la solicitud queda vinculada al movimiento y a la auditoría. El esquema incremental está en `database/schema/database_1.11.sql`.
+- Ajustes de existencias por solicitud: Administrador, Técnico Farmacéutico y QF pueden solicitar; solo un QF distinto del solicitante autoriza o rechaza. El stock cambia únicamente al aprobarse, y la solicitud queda vinculada al movimiento y a la auditoría. Los detalles pertenecen a un grupo y su sede queda protegida mediante una relación compuesta; el esquema vigente se gestiona con migraciones y su snapshot de referencia es `database/schema/nuevo_schema.sql`.
 - La estructura conserva `productos` como catálogo, `lotes` como partidas únicas por `(producto_id, numero_lote)` e `inventario` como stock único por `(lote_id, ubicacion_id)`. Las fechas de vencimiento distintas corresponden a lotes distintos, no a productos distintos; el número de lote repetido con vencimiento contradictorio se rechaza. Las recepciones nuevas guardan la fecha de primera recepción del lote y su estado activo/inactivo; la migración recupera fechas antiguas desde remesas o movimientos cuando existe esa trazabilidad y deja el dato vacío cuando no puede determinarse.
 - Dispensación con receta vigente obligatoria, validación de paciente y producto prescrito, control de cuotas y asignación FEFO de lotes vigentes.
 - La asignación FEFO está centralizada y bloquea existencias dentro de la transacción; si el stock no alcanza, se revierten juntos el descuento, la entrega, las cuotas, los movimientos y la auditoría. Un lote sigue vigente durante su fecha de vencimiento.
@@ -162,3 +167,13 @@ Mantén `APP_KEY` estable y, si ejecutas más de una instancia, igual en todas. 
 ```bash
 php artisan test
 ```
+
+## Paginación de listados
+
+Las páginas usan el componente Blade `x-record-pagination` para anunciar el rango de resultados, mostrar navegación numérica accesible y conservar un enlace HTML funcional. La navegación parcial ya existente intercepta esos enlaces cuando JavaScript está disponible; el servidor sigue resolviendo cada listado mediante Laravel y la consulta paginada.
+
+Las rutas amigables habilitadas son `/pagina/{numero}` para el panel institucional, `/inventario/catalogo/pagina/{numero}`, `/inventario/ubicaciones/pagina/{numero}`, `/categorias-producto/pagina/{numero}`, `/inventario/institucional/pagina/{numero}`, `/inventario/traspasos/pagina/{numero}`, `/inventario/ajustes/pagina/{numero}`, `/reportes/existencias/pagina/{numero}`, `/carros/pagina/{numero}` y `/programas/pagina/{numero}`. La página 1 se normaliza a la ruta base. Las URL anteriores con `page`, `catalog_page`, `pagina_sedes`, `categories_page` o `productos_page` se redirigen conservando solo los filtros permitidos por cada listado. En estas rutas solo se propagan filtros declarados explícitamente; las búsquedas de pacientes y datos clínicos conservan su tratamiento previo para no exponerlos en URL nuevas.
+
+La configuración central de estas rutas y el límite de página está en `config/pagination.php`. Las vistas con varios paginadores independientes —por ejemplo las colas clínicas, el historial y los listados simultáneos de inventario o reportes— conservan nombres de página separados para no cambiar el estado de otra tabla. Los enlaces a recursos firmados y las API mantienen sus rutas y parámetros originales.
+
+La vista institucional ahora pagina las sedes directamente desde la base de datos; los agregados generales se calculan con consultas separadas, sin cargar todas las sedes para dividirlas en memoria. La selección de cantidad de registros por página y la actualización AJAX limitada a una sola tabla aún no están estandarizadas en todos los módulos; el comportamiento de navegación parcial actual reemplaza el contenido principal de la página, no únicamente la tabla.

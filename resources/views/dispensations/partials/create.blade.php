@@ -1,8 +1,10 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
     @if ($screen === 'create')
+        {{-- Registro de dispensación: identifica paciente, receta vigente y persona autorizada. --}}
     <section class="card" id="registrar-entrega">
         <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-barcode text-primary"></i> Registrar dispensación</h2></div>
         <div class="card-body">
-            <form id="dispensation-form" action="{{ $selectedPatientStoreUrl ?: route('dispensations.index') }}" method="post" class="stack-form" data-dispensation-form>
+            <form id="dispensation-form" action="{{ $selectedPatientStoreUrl ?: route('dispensations.index') }}" method="post" class="stack-form" data-dispensation-form data-person-lookup data-person-lookup-url="{{ route('people.lookup') }}" data-person-type="personas_autorizadas">
                 @csrf
                 <input type="hidden" name="idempotency_key" value="{{ old('idempotency_key', (string) \Illuminate\Support\Str::uuid()) }}">
                 <input type="hidden" name="transcripcion_manual" value="1">
@@ -32,7 +34,7 @@
                             <span data-authorized-person-button-label>{{ old('nueva_persona_autorizada') ? 'Cerrar formulario' : 'Registrar persona autorizada' }}</span>
                         </button>
                     </div>
-                    @if (auth()->user()->hasPermission('patients.clinical.view'))
+                    @if ($canViewClinicalHistory)
                         <div class="notice notice-warning form-span" data-patient-allergy-warning role="alert" hidden>
                             <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
                             <div><strong>Alergias registradas en la ficha</strong><p data-patient-allergy-text></p></div>
@@ -62,23 +64,35 @@
                     <div class="form-grid">
                         <div class="form-group">
                             <label for="nueva-persona-autorizada-rut">RUT de la persona autorizada *</label>
-                            <input class="form-control" id="nueva-persona-autorizada-rut" name="nueva_persona_autorizada[rut]" value="{{ old('nueva_persona_autorizada.rut') }}" maxlength="12" placeholder="12.345.678-9" data-rut-input data-new-authorized-person-field @required(old('nueva_persona_autorizada')) @disabled(! old('nueva_persona_autorizada'))>
+                            <input class="form-control" id="nueva-persona-autorizada-rut" name="nueva_persona_autorizada[rut]" value="{{ old('nueva_persona_autorizada.rut') }}" maxlength="12" placeholder="12.345.678-9" data-rut-input data-person-rut aria-describedby="nueva-persona-autorizada-rut-error" data-new-authorized-person-field @required(old('nueva_persona_autorizada')) @disabled(! old('nueva_persona_autorizada'))>
+                            <small id="nueva-persona-autorizada-rut-error" class="field-error" data-rut-error aria-live="polite"></small>
+                            <small data-person-lookup-status aria-live="polite"></small>
                             @error('nueva_persona_autorizada.rut')<small class="field-error">{{ $message }}</small>@enderror
                         </div>
                         <div class="form-group">
                             <label for="nueva-persona-autorizada-nombre">Nombre *</label>
-                            <input class="form-control" id="nueva-persona-autorizada-nombre" name="nueva_persona_autorizada[nombre]" value="{{ old('nueva_persona_autorizada.nombre') }}" maxlength="50" placeholder="Nombre" data-new-authorized-person-field @required(old('nueva_persona_autorizada')) @disabled(! old('nueva_persona_autorizada'))>
+                            <input class="form-control" id="nueva-persona-autorizada-nombre" name="nueva_persona_autorizada[nombre]" value="{{ old('nueva_persona_autorizada.nombre') }}" maxlength="50" placeholder="Nombre" data-person-identity-field data-person-field="nombre" data-new-authorized-person-field @required(old('nueva_persona_autorizada')) @disabled(! old('nueva_persona_autorizada'))>
                             @error('nueva_persona_autorizada.nombre')<small class="field-error">{{ $message }}</small>@enderror
                         </div>
                         <div class="form-group">
                             <label for="nueva-persona-autorizada-apellido-paterno">Apellido paterno *</label>
-                            <input class="form-control" id="nueva-persona-autorizada-apellido-paterno" name="nueva_persona_autorizada[apellidoPaterno]" value="{{ old('nueva_persona_autorizada.apellidoPaterno') }}" maxlength="50" placeholder="Apellido paterno" data-new-authorized-person-field @required(old('nueva_persona_autorizada')) @disabled(! old('nueva_persona_autorizada'))>
+                            <input class="form-control" id="nueva-persona-autorizada-apellido-paterno" name="nueva_persona_autorizada[apellidoPaterno]" value="{{ old('nueva_persona_autorizada.apellidoPaterno') }}" maxlength="50" placeholder="Apellido paterno" data-person-identity-field data-person-field="apellidoPaterno" data-new-authorized-person-field @required(old('nueva_persona_autorizada')) @disabled(! old('nueva_persona_autorizada'))>
                             @error('nueva_persona_autorizada.apellidoPaterno')<small class="field-error">{{ $message }}</small>@enderror
                         </div>
                         <div class="form-group">
                             <label for="nueva-persona-autorizada-apellido-materno">Apellido materno *</label>
-                            <input class="form-control" id="nueva-persona-autorizada-apellido-materno" name="nueva_persona_autorizada[apellidoMaterno]" value="{{ old('nueva_persona_autorizada.apellidoMaterno') }}" maxlength="50" placeholder="Apellido materno" data-new-authorized-person-field @required(old('nueva_persona_autorizada')) @disabled(! old('nueva_persona_autorizada'))>
+                            <input class="form-control" id="nueva-persona-autorizada-apellido-materno" name="nueva_persona_autorizada[apellidoMaterno]" value="{{ old('nueva_persona_autorizada.apellidoMaterno') }}" maxlength="50" placeholder="Apellido materno" data-person-identity-field data-person-field="apellidoMaterno" data-new-authorized-person-field @required(old('nueva_persona_autorizada')) @disabled(! old('nueva_persona_autorizada'))>
                             @error('nueva_persona_autorizada.apellidoMaterno')<small class="field-error">{{ $message }}</small>@enderror
+                        </div>
+                        <div class="form-group">
+                            <label for="nueva-persona-autorizada-fecha-nacimiento">Fecha de nacimiento *</label>
+                            <input class="form-control" id="nueva-persona-autorizada-fecha-nacimiento" name="nueva_persona_autorizada[fecha_nacimiento]" type="date" min="{{ \App\Rules\PatientBirthDate::MINIMUM_DATE }}" max="{{ now()->toDateString() }}" value="{{ old('nueva_persona_autorizada.fecha_nacimiento') }}" data-person-identity-field data-person-field="fecha_nacimiento" data-new-authorized-person-field @required(old('nueva_persona_autorizada')) @disabled(! old('nueva_persona_autorizada'))>
+                            @error('nueva_persona_autorizada.fecha_nacimiento')<small class="field-error">{{ $message }}</small>@enderror
+                        </div>
+                        <div class="form-group">
+                            <label for="nueva-persona-autorizada-telefono">Teléfono</label>
+                            <div class="mobile-phone-input"><span aria-hidden="true">+56 9</span><input class="form-control" id="nueva-persona-autorizada-telefono" name="nueva_persona_autorizada[telefono]" type="tel" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="tel-national" placeholder="12345678" value="{{ \App\Support\People\ChileanMobilePhone::inputValue(old('nueva_persona_autorizada.telefono')) }}" data-chilean-mobile-phone data-person-identity-field data-person-field="telefono" data-new-authorized-person-field @disabled(! old('nueva_persona_autorizada'))></div>
+                            @error('nueva_persona_autorizada.telefono')<small class="field-error">{{ $message }}</small>@enderror
                         </div>
                         <div class="form-group">
                             <label for="nueva-persona-autorizada-vinculo">Vínculo con el paciente *</label>
@@ -151,7 +165,7 @@
                     @foreach ($detailRows as $index => $detail)
                         <div class="detail-row prescription-detail-row dispensation-prescription-row" data-dispensation-row data-prescription-row>
                             <header class="dispensation-prescription-heading" data-dispensation-prescription-heading hidden>
-                                <strong data-dispensation-product-name></strong>
+                                <button class="dispensation-product-image-trigger" type="button" data-product-image-trigger data-dispensation-product-name disabled></button>
                                 <div class="dispensation-fefo-summary" data-prescription-fefo role="status" aria-live="polite" hidden></div>
                             </header>
                             <x-product-search
@@ -186,7 +200,7 @@
             <template id="dispensation-detail-template">
                 <div class="detail-row prescription-detail-row dispensation-prescription-row" data-dispensation-row data-prescription-row>
                     <header class="dispensation-prescription-heading" data-dispensation-prescription-heading hidden>
-                        <strong data-dispensation-product-name></strong>
+                        <button class="dispensation-product-image-trigger" type="button" data-product-image-trigger data-dispensation-product-name disabled></button>
                         <div class="dispensation-fefo-summary" data-prescription-fefo role="status" aria-live="polite" hidden></div>
                     </header>
                     <x-product-search id="dispensation-product-template" field-key="producto_id" barcode-url="{{ route('products.barcode.lookup') }}" field-class="prescription-field-product" search-label="Medicamento *" search-help="Busca el medicamento indicado en la receta y selecciona un resultado." :prescription="true" :show-availability="false" />
@@ -199,6 +213,15 @@
                     <button class="icon-btn detail-remove prescription-field-remove" type="button" aria-label="Eliminar medicamento"><i class="fa-solid fa-trash"></i></button>
                 </div>
             </template>
+            <dialog class="delivery-order-dialog dispensation-product-image-dialog" data-dispensation-product-image-dialog aria-labelledby="dispensation-product-image-title">
+                <header class="delivery-order-dialog-header">
+                    <h2 id="dispensation-product-image-title" data-dispensation-product-image-title>Imagen del medicamento</h2>
+                    <form method="dialog"><button class="btn btn-outline btn-small" type="submit">Cerrar</button></form>
+                </header>
+                <div class="delivery-order-dialog-body dispensation-product-image-body">
+                    <img class="dispensation-product-image-preview" data-dispensation-product-image alt="">
+                </div>
+            </dialog>
             <dialog class="controlled-auth-dialog" data-controlled-auth data-open-on-load="{{ $errors->has('autorizacion_qf') ? 'true' : 'false' }}" aria-labelledby="controlled-auth-title">
                 <div class="controlled-auth-heading">
                     <span class="controlled-auth-icon" aria-hidden="true"><i class="fa-solid fa-shield-halved"></i></span>
@@ -230,7 +253,7 @@
         @php($order = $deliveryOrder['order'])
         <dialog class="delivery-order-dialog" data-dispensation-result-dialog data-open-on-load="true" data-print-status-scope aria-labelledby="dispensation-result-title">
             <header class="delivery-order-dialog-header">
-                <span class="delivery-order-dialog-icon" aria-hidden="true"><img src="{{ asset('logo.jpg') }}" alt=""></span>
+                <span class="delivery-order-dialog-icon" aria-hidden="true"><img src="{{ asset('icono.jpg') }}" alt=""></span>
                 <div>
                     <h2 id="dispensation-result-title">{{ $order->es_sos ? 'Tratamiento SOS' : 'Receta Médica' }}</h2>
                     <p>CESFAM Central · Atención Primaria de Salud · Operación auditada</p>
@@ -259,7 +282,7 @@
                 <div class="delivery-order-items-wrap">
                     <table class="delivery-order-items">
                         <thead>
-                            <tr><th>Medicamento / Insumo</th><th>Lote FEFO</th><th>Vencimiento</th><th>Entregado</th><th>Etiqueta</th></tr>
+                            <tr><th>Medicamento / Insumo</th><th>Lote FEFO</th><th>Vencimiento</th><th>Entregado</th>@if ($printLinks['labels'])<th>Etiqueta</th>@endif</tr>
                         </thead>
                         <tbody>
                             @foreach ($deliveryOrder['details'] as $detail)
@@ -271,22 +294,34 @@
                                     <td>{{ $detail->numero_lote }}</td>
                                     <td>{{ \Illuminate\Support\Carbon::parse($detail->fecha_vencimiento)->format('d/m/Y') }}</td>
                                     <td><strong>{{ \App\Support\Formatting\NumberFormat::format($detail->cantidad) }} {{ $detail->unidad_base_codigo }}</strong></td>
-                                    <td>
-                                        <button class="btn btn-outline btn-small" type="button" aria-label="Imprimir etiqueta de {{ $detail->producto }}" data-print-label-url="{{ app(\App\Services\Records\RecordAccessService::class)->signedRoute('delivery-orders.label', 'entregas', $order->public_id, ['orderPublicId' => $order->public_id, 'detailPublicId' => $detail->public_id]) }}">
-                                            <i class="fa-solid fa-print" aria-hidden="true"></i> Imprimir etiqueta
-                                        </button>
-                                    </td>
+                                    @if ($printLinks['labels'])
+                                        <td>
+                                            @if (isset($printLinks['details'][$detail->public_id]))
+                                                <button class="btn btn-outline btn-small" type="button" aria-label="Imprimir etiqueta de {{ $detail->producto }}" data-print-label-url="{{ $printLinks['details'][$detail->public_id] }}">
+                                                    <i class="fa-solid fa-print" aria-hidden="true"></i> Imprimir etiqueta
+                                                </button>
+                                            @else
+                                                <span class="muted">Etiqueta no disponible</span>
+                                            @endif
+                                        </td>
+                                    @endif
                                 </tr>
                             @endforeach
                         </tbody>
                     </table>
                 </div>
-                <p class="delivery-order-print-status" data-print-status aria-live="polite">Se genera una etiqueta por medicamento y lote; cada solicitud de impresión queda auditada.</p>
+                @if ($printLinks['labels'])
+                    <p class="delivery-order-print-status" data-print-status aria-live="polite">Se genera una etiqueta por medicamento y lote. Cada solicitud de impresión queda auditada.</p>
+                @endif
                 <footer class="delivery-order-dialog-footer">
                     <span>Dispensación confirmada por <strong>{{ $order->responsable }}</strong></span>
                     <div class="delivery-order-dialog-actions">
-                        <button class="btn btn-outline" type="button" data-print-label-url="{{ app(\App\Services\Records\RecordAccessService::class)->signedRoute('delivery-orders.labels', 'entregas', $order->public_id, ['orderPublicId' => $order->public_id]) }}"><i class="fa-solid fa-print" aria-hidden="true"></i> Imprimir etiquetas</button>
-                        <button class="btn btn-outline" type="button" data-print-order-url="{{ app(\App\Services\Records\RecordAccessService::class)->signedRoute('delivery-orders.receipt', 'entregas', $order->public_id, ['orderPublicId' => $order->public_id]) }}"><i class="fa-solid fa-print" aria-hidden="true"></i> Imprimir Orden</button>
+                        @if ($printLinks['labels'])
+                            <button class="btn btn-outline" type="button" data-print-label-url="{{ $printLinks['labels'] }}"><i class="fa-solid fa-print" aria-hidden="true"></i> Imprimir etiquetas</button>
+                        @endif
+                        @if ($printLinks['receipt'])
+                            <button class="btn btn-outline" type="button" data-print-order-url="{{ $printLinks['receipt'] }}"><i class="fa-solid fa-print" aria-hidden="true"></i> Imprimir Orden</button>
+                        @endif
                         <form method="dialog"><button class="btn btn-primary" type="submit">Finalizar y Nueva Atención</button></form>
                     </div>
                 </footer>

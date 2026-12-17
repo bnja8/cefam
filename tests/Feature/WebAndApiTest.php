@@ -1,4 +1,5 @@
 <?php
+// Propósito: Verifica una conducta funcional o estructural y protege una regla frente a regresiones.
 
 namespace Tests\Feature;
 
@@ -14,7 +15,11 @@ class WebAndApiTest extends TestCase
 
     public function test_browser_routes_render_blade_pages_and_protect_authenticated_pages(): void
     {
-        $this->get('/login')->assertOk()->assertSee('Bienvenido');
+        $this->get('/login')
+            ->assertOk()
+            ->assertSee('Bienvenido')
+            ->assertSee('¿Olvidaste la contraseña?')
+            ->assertSee('class="login-recovery-link"', false);
         $this->from('/login')->post('/login', [
             'rut' => 'invalid',
             'password' => 'incorrecta',
@@ -54,7 +59,7 @@ class WebAndApiTest extends TestCase
 
         $this->get('/')
             ->assertOk()
-            ->assertSee('Panel de Control');
+            ->assertSee('Panel de Gerencia');
 
         $this->post('/logout')->assertRedirect(route('login'));
         $this->assertGuest();
@@ -111,6 +116,9 @@ class WebAndApiTest extends TestCase
         ])->assertOk()
             ->assertJsonPath('data.rut', '12345674')
             ->assertJsonPath('data.roles.0', 'Gerencia');
+
+        $this->getJson('/api/v1/controlled-ledger')->assertForbidden();
+
         $this->withSession([
             'auditor_site_id' => DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id'),
         ]);
@@ -128,7 +136,7 @@ class WebAndApiTest extends TestCase
         $this->getJson('/api/v1/carts/stock')
             ->assertOk();
         $this->getJson('/api/v1/controlled-ledger')
-            ->assertForbidden();
+            ->assertOk();
 
         $this->postJson('/api/v1/logout')
             ->assertOk()
@@ -137,20 +145,26 @@ class WebAndApiTest extends TestCase
         $this->getJson('/api/v1/user')->assertUnauthorized();
     }
 
-    public function test_api_login_disables_account_after_three_failed_attempts_and_returns_locked_response_during_cooldown(): void
+    public function test_api_login_cooldown_does_not_disable_the_account(): void
     {
         config(['app.administrator_initial_password' => 'test-only-admin-secret-2026']);
         $this->seed();
         $credentials = ['rut' => '1.234.567-4', 'password' => 'incorrecta'];
 
-        for ($attempt = 0; $attempt < 3; $attempt++) {
-            $this->postJson('/api/v1/login', $credentials)->assertUnprocessable();
+        foreach (range(1, 3) as $attempt) {
+            $response = $this->postJson('/api/v1/login', $credentials)->assertUnprocessable();
+            if ($attempt < 3) {
+                $response->assertJsonMissingPath('retry_after');
+            } else {
+                $response->assertJsonPath('retry_after', 10);
+            }
         }
 
         $this->assertDatabaseHas('usuarios', [
             'rut' => '12345674',
-            'activo' => false,
-            'intentos_fallidos' => 3,
+            'activo' => true,
+            'intentos_fallidos' => 0,
+            'bloqueada_at' => null,
         ]);
         $this->postJson('/api/v1/login', $credentials)
             ->assertStatus(423)

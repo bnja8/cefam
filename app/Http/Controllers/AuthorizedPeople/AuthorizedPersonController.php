@@ -1,11 +1,15 @@
 <?php
+// Propósito: Coordina las solicitudes HTTP, aplica autorización y transforma datos para una interfaz o respuesta JSON.
 
 namespace App\Http\Controllers\AuthorizedPeople;
 
 use App\Http\Controllers\Controller;
 use App\Models\Usuario;
+use App\Rules\PatientBirthDate;
 use App\Services\Audit\AuditLogger;
+use App\Services\People\PersonaService;
 use App\Services\Records\RecordAccessService;
+use App\Support\People\ChileanMobilePhone;
 use App\Support\People\PersonName;
 use App\Support\People\Rut;
 use Illuminate\Http\JsonResponse;
@@ -30,7 +34,7 @@ class AuthorizedPersonController extends Controller
 
             if ($request->expectsJson()) {
                 $patients = DB::table('pacientes')->where('activo', true)
-                    ->orderBy('apellidoPaterno')->orderBy('apellidoMaterno')->orderBy('nombre')
+                    ->tap(fn ($query) => PersonName::orderBy($query, 'pacientes'))
                     ->get(['rut', PersonName::expression('pacientes', 'nombre_completo')]);
 
                 return response()->json([
@@ -80,8 +84,9 @@ class AuthorizedPersonController extends Controller
                         });
                 });
             })
+            ->join('personas', 'personas.persona_id', '=', 'personas_autorizadas.persona_id')
             ->orderByDesc('personas_autorizadas.persona_autorizada_id')
-            ->paginate(15, [
+            ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('page'), [
                 'personas_autorizadas.persona_autorizada_id',
                 'personas_autorizadas.public_id',
                 'personas_autorizadas.rut',
@@ -136,6 +141,7 @@ class AuthorizedPersonController extends Controller
 
         return view('authorized-people.index', [
             'screen' => 'list',
+            'showAdministratorActions' => $user->hasAnyRole(['Administrador']),
             'authorizedPeople' => $authorizedPeople,
             'filters' => $filters,
             'canRegister' => $user->hasPermission('authorized-people.manage'),
@@ -144,7 +150,12 @@ class AuthorizedPersonController extends Controller
     }
 
     // Valida y guarda un nuevo registro.
-    public function store(Request $request, AuditLogger $audit, RecordAccessService $recordAccess): RedirectResponse|JsonResponse
+    public function store(
+        Request $request,
+        AuditLogger $audit,
+        RecordAccessService $recordAccess,
+        PersonaService $personas
+    ): RedirectResponse|JsonResponse
     {
         $user = Auth::user();
         if (! $user instanceof Usuario || ! $user->hasPermission('authorized-people.manage')) {
@@ -152,7 +163,10 @@ class AuthorizedPersonController extends Controller
             abort(403);
         }
 
-        $request->merge(['rut' => Rut::limpiarRut((string) $request->input('rut', ''))]);
+        $request->merge([
+            'rut' => Rut::limpiarRut((string) $request->input('rut', '')),
+            'telefono' => ChileanMobilePhone::normalize($request->input('telefono')),
+        ]);
         $data = $request->validate([
             'paciente_rut' => ['required', 'string', 'max:12', 'exists:pacientes,rut,activo,1'],
             'return_patient_public_id' => [
@@ -171,6 +185,8 @@ class AuthorizedPersonController extends Controller
             'nombre' => ['required', 'string', 'max:50'],
             'apellidoPaterno' => ['required', 'string', 'max:50'],
             'apellidoMaterno' => ['required', 'string', 'max:50'],
+            'fecha_nacimiento' => ['nullable', 'bail', new PatientBirthDate],
+            'telefono' => ['nullable', 'string', 'regex:/^\+56 9 \d{8}$/'],
             'vinculo' => ['required', 'string', 'max:100'],
         ]);
 
@@ -178,10 +194,21 @@ class AuthorizedPersonController extends Controller
         unset($data['return_patient_public_id']);
 
         $authorizedPersonPublicId = (string) Str::uuid();
-        $authorizedPersonId = DB::table('personas_autorizadas')->insertGetId($data + [
+        $personData = $data;
+        unset($personData['paciente_rut'], $personData['vinculo']);
+        $authorizedData = $data;
+        unset($authorizedData['nombre'], $authorizedData['apellidoPaterno'], $authorizedData['apellidoMaterno'], $authorizedData['fecha_nacimiento'], $authorizedData['telefono']);
+        $authorizedPersonId = DB::transaction(function () use ($personas, $personData, $authorizedData, $authorizedPersonPublicId): int {
+            $personaId = $personas->createIfMissing($personData);
+            $id = DB::table('personas_autorizadas')->insertGetId($authorizedData + [
+            'persona_id' => $personaId,
             'public_id' => $authorizedPersonPublicId,
             'activo' => true,
-        ]);
+            ]);
+            $personas->syncContactClaims((string) $authorizedData['rut']);
+
+            return $id;
+        });
         $audit->record('CREACION', 'personas_autorizadas', $authorizedPersonId, 'EXITOSO', [
             'rut' => $data['rut'],
             'paciente_rut' => $data['paciente_rut'],
@@ -229,7 +256,17 @@ class AuthorizedPersonController extends Controller
         Request $request,
         RecordAccessService $recordAccess
     ): View|JsonResponse {
-        $authorizedPerson = DB::table('personas_autorizadas')->where('public_id', $authorizedPersonPublicId)->first();
+        $authorizedPerson = DB::table('personas_autorizadas')
+            ->join('personas', 'personas.persona_id', '=', 'personas_autorizadas.persona_id')
+            ->where('personas_autorizadas.public_id', $authorizedPersonPublicId)
+            ->first([
+                'personas_autorizadas.*',
+                'personas.nombres as nombre',
+                'personas.apellido_paterno as apellidoPaterno',
+                'personas.apellido_materno as apellidoMaterno',
+                'personas.fecha_nacimiento',
+                'personas.telefono',
+            ]);
         abort_unless($authorizedPerson, 404);
         $authorizedPersonId = (int) $authorizedPerson->persona_autorizada_id;
         $this->authorizePermission('authorized-people.manage', $audit, 'personas_autorizadas', $authorizedPersonId);
@@ -248,7 +285,7 @@ class AuthorizedPersonController extends Controller
             return response()->json([
                 'data' => $authorizedPerson,
                 'options' => [
-                    'patients' => DB::table('pacientes')->where('activo', true)->orderBy('apellidoPaterno')->orderBy('apellidoMaterno')
+                    'patients' => DB::table('pacientes')->where('activo', true)->tap(fn ($query) => PersonName::orderBy($query, 'pacientes'))
                         ->get(['rut', PersonName::expression('pacientes', 'nombre_completo')]),
                     'selectedPatient' => $selectedPatient,
                 ],
@@ -262,13 +299,26 @@ class AuthorizedPersonController extends Controller
     }
 
     // Valida y actualiza el registro existente.
-    public function update(Request $request, string $authorizedPersonPublicId, AuditLogger $audit): RedirectResponse|JsonResponse
+    public function update(Request $request, string $authorizedPersonPublicId, AuditLogger $audit, PersonaService $personas): RedirectResponse|JsonResponse
     {
-        $authorizedPerson = DB::table('personas_autorizadas')->where('public_id', $authorizedPersonPublicId)->first();
+        $authorizedPerson = DB::table('personas_autorizadas')
+            ->join('personas', 'personas.persona_id', '=', 'personas_autorizadas.persona_id')
+            ->where('personas_autorizadas.public_id', $authorizedPersonPublicId)
+            ->first([
+                'personas_autorizadas.*',
+                'personas.nombres as nombre',
+                'personas.apellido_paterno as apellidoPaterno',
+                'personas.apellido_materno as apellidoMaterno',
+                'personas.fecha_nacimiento',
+                'personas.telefono',
+            ]);
         abort_unless($authorizedPerson, 404);
         $authorizedPersonId = (int) $authorizedPerson->persona_autorizada_id;
         $this->authorizePermission('authorized-people.manage', $audit, 'personas_autorizadas', $authorizedPersonId);
-        $request->merge(['rut' => Rut::limpiarRut((string) $request->input('rut', ''))]);
+        $request->merge([
+            'rut' => Rut::limpiarRut((string) $request->input('rut', '')),
+            'telefono' => ChileanMobilePhone::normalize($request->input('telefono')),
+        ]);
         $data = $request->validate([
             'paciente_rut' => ['required', 'string', 'max:12', 'exists:pacientes,rut,activo,1'],
             'rut' => [
@@ -282,10 +332,15 @@ class AuthorizedPersonController extends Controller
             'nombre' => ['required', 'string', 'max:50'],
             'apellidoPaterno' => ['required', 'string', 'max:50'],
             'apellidoMaterno' => ['required', 'string', 'max:50'],
+            'fecha_nacimiento' => ['nullable', 'bail', new PatientBirthDate],
+            'telefono' => ['nullable', 'string', 'regex:/^\+56 9 \d{8}$/'],
             'vinculo' => ['required', 'string', 'max:100'],
         ]);
         $data['activo'] = $request->boolean('activo');
+        $personas->update($authorizedPerson->rut, $data);
+        unset($data['nombre'], $data['apellidoPaterno'], $data['apellidoMaterno'], $data['fecha_nacimiento'], $data['telefono']);
         DB::table('personas_autorizadas')->where('persona_autorizada_id', $authorizedPersonId)->update($data);
+        $personas->syncContactClaims($authorizedPerson->rut);
         $audit->record('ACTUALIZACION', 'personas_autorizadas', $authorizedPersonId, 'EXITOSO', [
             'rut' => $data['rut'],
             'paciente_rut' => $data['paciente_rut'],

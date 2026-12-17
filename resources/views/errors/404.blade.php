@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends(auth()->check() ? 'layouts.app' : 'layouts.error-guest')
 
 @section('title', 'Página no encontrada')

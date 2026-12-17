@@ -1,5 +1,8 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends('layouts.app')
+@section('title', $siteOverview ? 'Panel de sede' : 'Panel de Control')
 @section('content')
+    @if (! $siteOverview)
     <x-page-header
         title="Panel de Control"
         :description="$dashboardScopeLabel ? 'Resumen operativo de la farmacia asistencial CESFAM · '.$dashboardScopeLabel : 'Resumen operativo de la farmacia asistencial CESFAM'"
@@ -8,55 +11,29 @@
             <span class="dashboard-date-badge"><i class="fa-regular fa-calendar" aria-hidden="true"></i> {{ now()->format('d/m/Y') }}</span>
         </x-slot:actions>
     </x-page-header>
-
-    @if ($canViewRecipes || ($canViewDispensations && $canCreateDispensations) || $canViewPatients || $canViewInventory)
-    <section class="dashboard-quick-actions" aria-labelledby="quick-actions-title">
-        <div class="quick-actions-heading">
-            <h2 id="quick-actions-title">Accesos rápidos</h2>
-            <p>Ir directamente a los módulos principales</p>
-        </div>
-        <nav class="quick-actions-grid" aria-label="Módulos principales">
-            @if ($canViewRecipes)
-            <a class="quick-action-link" href="{{ route('recipes.index') }}">
-                <span class="quick-action-icon quick-action-icon-recipes"><i class="fa-solid fa-file-prescription" aria-hidden="true"></i></span>
-                <span class="quick-action-copy"><strong>Recetas</strong><small>Consultar recetas</small></span>
-                <i class="fa-solid fa-arrow-right quick-action-arrow" aria-hidden="true"></i>
-            </a>
-            @endif
-            @if ($canViewDispensations && $canCreateDispensations)
-            <a class="quick-action-link" href="{{ route('dispensations.index') }}">
-                <span class="quick-action-icon quick-action-icon-dispensations"><i class="fa-solid fa-prescription-bottle-medical" aria-hidden="true"></i></span>
-                <span class="quick-action-copy"><strong>Dispensación</strong><small>Registrar una entrega</small></span>
-                <i class="fa-solid fa-arrow-right quick-action-arrow" aria-hidden="true"></i>
-            </a>
-            @endif
-            @if ($canViewPatients)
-            <a class="quick-action-link" href="{{ route('patients.index') }}">
-                <span class="quick-action-icon quick-action-icon-patients"><i class="fa-solid fa-user-group" aria-hidden="true"></i></span>
-                <span class="quick-action-copy"><strong>Pacientes</strong><small>Buscar y gestionar pacientes</small></span>
-                <i class="fa-solid fa-arrow-right quick-action-arrow" aria-hidden="true"></i>
-            </a>
-            @endif
-            @if ($canViewInventory)
-            <a class="quick-action-link" href="{{ route('inventory.index') }}">
-                <span class="quick-action-icon quick-action-icon-inventory"><i class="fa-solid fa-boxes-stacked" aria-hidden="true"></i></span>
-                <span class="quick-action-copy"><strong>Inventario</strong><small>Revisar existencias</small></span>
-                <i class="fa-solid fa-arrow-right quick-action-arrow" aria-hidden="true"></i>
-            </a>
-            @endif
-        </nav>
-    </section>
     @endif
 
-    <div class="dashboard-flow">
+    @include('dashboard.partials.role-tasks')
+
+    <div @class(['dashboard-flow', 'management-site-flow' => $siteOverview])>
+    @if ($siteOverview)
+        @include('dashboard.site-overview')
+    @endif
+
     @if ($dashboardCanViewDispensations || $dashboardCanViewRecipes || $dashboardCanViewAlerts || $dashboardCanViewInventory)
-    <section class="dashboard-metrics-grid" aria-label="Indicadores operativos">
+    <section @class(['management-site-metrics' => $siteOverview]) aria-label="Indicadores operativos">
+        @if ($siteOverview)
+            <h2>Operación de farmacia</h2>
+        @endif
+        <div class="dashboard-metrics-grid">
         @if ($dashboardCanViewDispensations)
         <article class="dashboard-metric-card dashboard-metric-blue">
             <div>
-                <span class="dashboard-metric-label">Atenciones hoy</span>
+                <span class="dashboard-metric-label">{{ $siteOverview ? 'Dispensaciones hoy' : 'Atenciones hoy' }}</span>
                 <strong class="dashboard-metric-value">{{ number_format($todayDeliveryCount, 0, ',', '.') }}</strong>
-                @if ($todayDeliveryCount >= $yesterdayDeliveryCount)
+                @if ($todayDeliveryCount === $yesterdayDeliveryCount)
+                    <span class="dashboard-metric-change muted">Igual que ayer</span>
+                @elseif ($todayDeliveryCount > $yesterdayDeliveryCount)
                     <span class="dashboard-metric-change"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i> {{ number_format($todayDeliveryCount - $yesterdayDeliveryCount, 0, ',', '.') }} vs ayer</span>
                 @else
                     <span class="dashboard-metric-change dashboard-metric-change-down"><i class="fa-solid fa-arrow-down" aria-hidden="true"></i> {{ number_format($yesterdayDeliveryCount - $todayDeliveryCount, 0, ',', '.') }} vs ayer</span>
@@ -68,12 +45,12 @@
         @if ($dashboardCanViewRecipes)
         <article class="dashboard-metric-card dashboard-metric-violet">
             <div>
-                <span class="dashboard-metric-label">Recetas pendientes</span>
+                <span class="dashboard-metric-label">{{ $siteOverview ? 'Recetas vigentes' : 'Recetas pendientes' }}</span>
                 <strong class="dashboard-metric-value">{{ number_format($pendingPrescriptions, 0, ',', '.') }}</strong>
                 @if ($canViewRecipes)
-                    <a class="dashboard-metric-link" href="{{ route('recipes.index') }}">En espera en ventanilla</a>
+                    <a class="dashboard-metric-link" href="{{ route('recipes.index') }}">{{ $siteOverview ? 'Consultar recetas' : 'En espera en ventanilla' }}</a>
                 @else
-                    <span class="dashboard-metric-footnote">En espera en ventanilla</span>
+                    <span class="dashboard-metric-footnote">{{ $siteOverview ? 'Con vigencia al día de hoy' : 'En espera en ventanilla' }}</span>
                 @endif
             </div>
             <span class="dashboard-metric-icon"><i class="fa-solid fa-clock" aria-hidden="true"></i></span>
@@ -82,7 +59,7 @@
         @if ($dashboardCanViewAlerts)
         <article class="dashboard-metric-card dashboard-metric-red">
             <div>
-                <span class="dashboard-metric-label">Stock crítico</span>
+                <span class="dashboard-metric-label">{{ $siteOverview ? 'Productos con stock crítico' : 'Stock crítico' }}</span>
                 <strong class="dashboard-metric-value">{{ number_format($lowStockCount, 0, ',', '.') }}</strong>
                 @if ($canViewAlerts)
                     <a class="dashboard-metric-link" href="{{ route('alerts.map') }}">Revisar alerta</a>
@@ -103,12 +80,13 @@
             <span class="dashboard-metric-icon"><i class="fa-solid fa-calendar-days" aria-hidden="true"></i></span>
         </article>
         @endif
+        </div>
     </section>
     @endif
 
-    @if ($dashboardCanViewDispensations || $dashboardCanViewAlerts || $dashboardCanViewInventory)
+    @if ($canViewDispensations || $dashboardCanViewAlerts || $dashboardCanViewInventory)
     <section class="dashboard-operations-grid" aria-label="Operación diaria">
-        @if ($dashboardCanViewDispensations)
+        @if ($canViewDispensations)
         <section class="card dashboard-deliveries-card" aria-labelledby="latest-deliveries-title" data-print-status-scope>
             <header class="card-header dashboard-section-header">
                 <div class="dashboard-section-title">
@@ -147,8 +125,8 @@
                             <td class="dashboard-delivery-responsible">{{ $delivery->responsable }}</td>
                             @if ($canPrintDispensations)
                             <td>
-                                @if ($delivery->orden_entrega_id && is_string($delivery->order_public_id) && $delivery->order_public_id !== '')
-                                    <button class="btn btn-outline btn-small dashboard-receipt-link" type="button" data-print-order-url="{{ app(\App\Services\Records\RecordAccessService::class)->signedRoute('delivery-orders.receipt', 'entregas', $delivery->order_public_id, ['orderPublicId' => $delivery->order_public_id]) }}" aria-label="Guardar o cancelar el comprobante de la dispensación">
+                                @if ($delivery->orden_entrega_id && $receiptLinks->has($delivery->order_public_id))
+                                    <button class="btn btn-outline btn-small dashboard-receipt-link" type="button" data-print-order-url="{{ $receiptLinks->get($delivery->order_public_id) }}" aria-label="Guardar o cancelar el comprobante de la dispensación">
                                         <i class="fa-solid fa-receipt" aria-hidden="true"></i> Imprimir comprobante
                                     </button>
                                 @elseif ($delivery->orden_entrega_id)
@@ -313,11 +291,8 @@
                         <svg class="donut-chart" viewBox="0 0 180 180" role="img" aria-label="Distribución de {{ number_format($stockCount, 0, ',', '.') }} unidades disponibles por categoría">
                             <circle class="donut-track" cx="90" cy="90" r="54" />
                             @foreach ($donutSlices as $slice)
-                                <circle class="donut-segment" cx="90" cy="90" r="54" @style([
-                                    'stroke' => $slice['color'],
-                                    'stroke-dasharray' => $slice['length'].' '.$circleCircumference,
-                                    'stroke-dashoffset' => -$slice['offset'],
-                                ])>
+                                <circle class="donut-segment" cx="90" cy="90" r="54"
+                                    stroke="{{ $slice['color'] }}" stroke-dasharray="{{ $slice['length'] }} {{ $circleCircumference }}" stroke-dashoffset="{{ -$slice['offset'] }}">
                                     <title>{{ $slice['name'] }}: {{ \App\Support\Formatting\NumberFormat::format($slice['total']) }} unidades ({{ $slice['percentage'] }}%)</title>
                                 </circle>
                             @endforeach
@@ -328,7 +303,7 @@
                     <div class="stock-legend">
                         @forelse ($donutSlices as $slice)
                             <div class="stock-legend-row">
-                                <span class="stock-legend-name"><i class="legend-dot" @style(['background' => $slice['color']])></i>{{ $slice['name'] }}</span>
+                                <span class="stock-legend-name"><i class="legend-dot" style="background: {{ $slice['color'] }}"></i>{{ $slice['name'] }}</span>
                                 <strong>{{ \App\Support\Formatting\NumberFormat::format($slice['total']) }}</strong>
                                 <small>{{ $slice['percentage'] }}%</small>
                             </div>
@@ -352,7 +327,7 @@
                     @forelse ($mostDispensed as $product)
                         <div class="chart-bar-row">
                             <span class="chart-bar-label" title="{{ $product->nombre }}">{{ $product->nombre }}</span>
-                            <span class="chart-bar-track"><span class="chart-bar-fill chart-bar-fill-alt" @style(['width' => min(100, ((float) $product->cantidad / $maxDispensed) * 100).'%'])></span></span>
+                            <span class="chart-bar-track"><span class="chart-bar-fill chart-bar-fill-alt" style="width: {{ min(100, ((float) $product->cantidad / $maxDispensed) * 100) }}%"></span></span>
                             <strong class="chart-bar-value">{{ \App\Support\Formatting\NumberFormat::format($product->cantidad) }}</strong>
                         </div>
                     @empty
@@ -367,61 +342,4 @@
     @endif
     </div>
 
-    @if ($canPrintDispensations && $deliveryOrder)
-        @php($order = $deliveryOrder['order'])
-        <dialog class="delivery-order-dialog" data-dispensation-result-dialog data-open-on-load="true" data-print-status-scope aria-labelledby="dashboard-result-title">
-            <header class="delivery-order-dialog-header">
-                <span class="delivery-order-dialog-icon" aria-hidden="true"><img src="{{ asset('logo.jpg') }}" alt=""></span>
-                <div>
-                    <h2 id="dashboard-result-title">{{ $order->es_sos ? 'Tratamiento SOS' : 'Receta Médica' }}</h2>
-                    <p>CESFAM Central · Atención Primaria de Salud · Operación auditada</p>
-                </div>
-                <form method="dialog">
-                    <button class="delivery-order-dialog-close" type="submit" aria-label="Cerrar comprobante"><i class="fa-solid fa-xmark"></i></button>
-                </form>
-            </header>
-            <div class="delivery-order-dialog-body">
-                <div class="delivery-order-summary">
-                    <div><span>N° ORDEN ENTREGA</span><strong>{{ $order->numero_orden }}</strong></div>
-                    <div><span>{{ $order->es_sos ? 'TIPO DE DISPENSACIÓN' : 'FOLIO RECETA COTEJADA' }}</span><strong>{{ $order->es_sos ? 'TRATAMIENTO SOS' : ($order->numero_receta ?: 'Sin folio') }}</strong></div>
-                    <div><span>FECHA Y HORA DESPACHO</span><strong>{{ \Illuminate\Support\Carbon::parse($order->fecha_hora)->format('d/m/Y H:i') }}</strong></div>
-                </div>
-                <div class="delivery-order-parties">
-                    <article>
-                        <span>PACIENTE TITULAR</span>
-                        <strong>{{ $order->paciente }} ({{ $order->rut }})</strong>
-                    </article>
-                    <article>
-                        <span>PERSONA QUE RETIRA</span>
-                        <strong>{{ $order->es_sos ? 'SOS' : ($order->persona_autorizada ? $order->persona_autorizada.($order->persona_autorizada_rut ? ' ('.$order->persona_autorizada_rut.')' : '') : 'Paciente') }}</strong>
-                    </article>
-                </div>
-                <div class="delivery-order-items-wrap">
-                    <table class="delivery-order-items">
-                        <thead><tr><th>Medicamento / Insumo</th><th>Lote FEFO</th><th>Vencimiento</th><th>Entregado</th><th>Etiqueta</th></tr></thead>
-                        <tbody>
-                            @foreach ($deliveryOrder['details'] as $detail)
-                                <tr>
-                                    <td><strong>{{ $detail->producto }}</strong><small>{{ $detail->dosis ?: 'Según indicación profesional' }} · {{ \App\Support\Prescriptions\MedicationFrequency::label($detail->horario) }}</small></td>
-                                    <td>{{ $detail->numero_lote }}</td>
-                                    <td>{{ \Illuminate\Support\Carbon::parse($detail->fecha_vencimiento)->format('d/m/Y') }}</td>
-                                    <td><strong>{{ \App\Support\Formatting\NumberFormat::format($detail->cantidad) }} {{ $detail->unidad_base_codigo }}</strong></td>
-                                    <td><button class="btn btn-outline btn-small" type="button" data-print-label-url="{{ app(\App\Services\Records\RecordAccessService::class)->signedRoute('delivery-orders.label', 'entregas', $order->public_id, ['orderPublicId' => $order->public_id, 'detailPublicId' => $detail->public_id]) }}"><i class="fa-solid fa-print" aria-hidden="true"></i> Imprimir etiqueta</button></td>
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
-                </div>
-                <p class="delivery-order-print-status" data-print-status aria-live="polite">Se genera una etiqueta por medicamento y lote; cada solicitud de impresión queda auditada.</p>
-                <footer class="delivery-order-dialog-footer">
-                    <span>Dispensación confirmada por <strong>{{ $order->responsable }}</strong></span>
-                    <div class="delivery-order-dialog-actions">
-                        <button class="btn btn-outline" type="button" data-print-label-url="{{ app(\App\Services\Records\RecordAccessService::class)->signedRoute('delivery-orders.labels', 'entregas', $order->public_id, ['orderPublicId' => $order->public_id]) }}"><i class="fa-solid fa-print" aria-hidden="true"></i> Imprimir etiquetas</button>
-                        <button class="btn btn-outline" type="button" data-print-order-url="{{ app(\App\Services\Records\RecordAccessService::class)->signedRoute('delivery-orders.receipt', 'entregas', $order->public_id, ['orderPublicId' => $order->public_id]) }}"><i class="fa-solid fa-print" aria-hidden="true"></i> Imprimir Orden</button>
-                        <form method="dialog"><button class="btn btn-primary" type="submit">Cerrar</button></form>
-                    </div>
-                </footer>
-            </div>
-        </dialog>
-    @endif
 @endsection

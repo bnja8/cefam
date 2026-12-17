@@ -1,4 +1,5 @@
 <?php
+// Propósito: Implementa un caso de uso concreto y reutilizable sobre el dominio de la aplicación.
 
 namespace App\Actions\Carts;
 
@@ -162,9 +163,10 @@ class CartPreparationAction
                 $prescriptionDetail = $prescriptionDetails->get($detail['receta_detalle_id']);
                 $dispensed = (float) DB::table('entrega_detalle')
                     ->join('entregas', 'entregas.entrega_id', '=', 'entrega_detalle.entrega_id')
+                    ->join('lotes', 'lotes.lote_id', '=', 'entrega_detalle.lote_id')
                     ->where('entregas.receta_id', $data['receta_id'])
                     ->where('entregas.estado', 'CONFIRMADA')
-                    ->where('entrega_detalle.producto_id', $prescriptionDetail->producto_id)
+                    ->where('lotes.producto_id', $prescriptionDetail->producto_id)
                     ->sum('entrega_detalle.cantidad');
                 $prepared = (float) DB::table('preparacion_unidosis_detalle')
                     ->join('preparaciones_unidosis', 'preparaciones_unidosis.preparacion_id', '=', 'preparacion_unidosis_detalle.preparacion_id')

@@ -1,9 +1,11 @@
 <?php
+// Propósito: Carga datos semilla de forma coherente con las reglas y dependencias del dominio.
 
 // Carga datos iniciales de demo data seeder.
 
 namespace Database\Seeders;
 
+use App\Services\People\PersonaService;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -13,6 +15,7 @@ class DemoDataSeeder extends Seeder
     // Ejecuta la operación de run.
     public function run(): void
     {
+        $personas = app(PersonaService::class);
         $userRut = DB::table('usuarios')->where('rut', '12345674')->value('rut');
         $sedeId = DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
         if (! $userRut) {
@@ -31,18 +34,23 @@ class DemoDataSeeder extends Seeder
             ['ines', 21000005, 'Inés', 'Araya', 'Fuentes', '1992-06-07', false],
         ] as [$key, $rutBody, $name, $lastName, $secondLastName, $birthDate, $active]) {
             $rut = $this->rut($rutBody);
+            $personaId = $personas->createIfMissing([
+                'rut' => $rut,
+                'nombre' => $name,
+                'apellidoPaterno' => $lastName,
+                'apellidoMaterno' => $secondLastName,
+                'fecha_nacimiento' => $birthDate,
+                'telefono' => '900000'.str_pad((string) ($rutBody % 1000), 3, '0', STR_PAD_LEFT),
+            ]);
             DB::table('pacientes')->updateOrInsert(
                 ['rut' => $rut],
                 [
+                    'persona_id' => $personaId,
                     'public_id' => $this->publicIdFor('pacientes', ['rut' => $rut]),
-                    'nombre' => $name,
-                    'apellidoPaterno' => $lastName,
-                    'apellidoMaterno' => $secondLastName,
-                    'fecha_nacimiento' => $birthDate,
-                    'telefono' => '900000'.str_pad((string) ($rutBody % 1000), 3, '0', STR_PAD_LEFT),
                     'activo' => $active,
                 ]
             );
+            $personas->syncContactClaims($rut);
             $patients[$key] = DB::table('pacientes')->where('rut', $rut)->value('rut');
         }
 
@@ -75,7 +83,6 @@ class DemoDataSeeder extends Seeder
                 'descripcion' => 'Registro de demostración para pruebas de búsqueda y filtros.',
                 'categoria_id' => $categoryIds[$category],
                 'unidad_base_inventario_id' => $baseUnitId,
-                'es_controlado' => false,
                 'activo' => $active,
             ];
             $productId = DB::table('productos')->where('numero_serie', $code)->value('producto_id');
@@ -184,24 +191,31 @@ class DemoDataSeeder extends Seeder
         }
 
         foreach ([
-            ['elena', 'DEMO-TER-001', 'Sofía', 'Muñoz', 'Navarro', 'Hija', true],
-            ['roberto', 'DEMO-TER-002', 'Pedro', 'Vargas', 'Leiva', 'Hermano', true],
-            ['patricia', 'DEMO-TER-003', 'Laura', 'Riquelme', 'Díaz', 'Cuidadora', false],
-        ] as [$patientKey, $rut, $name, $lastName, $secondLastName, $relationship, $active]) {
+            ['elena', '210000062', 'Sofía', 'Muñoz', 'Navarro', '1990-04-18', 'Hija', true],
+            ['roberto', '210000070', 'Pedro', 'Vargas', 'Leiva', '1986-09-03', 'Hermano', true],
+            ['patricia', '210000089', 'Laura', 'Riquelme', 'Díaz', '1988-01-26', 'Cuidadora', false],
+        ] as [$patientKey, $rut, $name, $lastName, $secondLastName, $birthDate, $relationship, $active]) {
+            $personaId = $personas->createIfMissing([
+                'rut' => $rut,
+                'nombre' => $name,
+                'apellidoPaterno' => $lastName,
+                'apellidoMaterno' => $secondLastName,
+                'fecha_nacimiento' => $birthDate,
+                'telefono' => null,
+            ]);
             DB::table('personas_autorizadas')->updateOrInsert(
                 ['paciente_rut' => $patients[$patientKey], 'rut' => $rut],
                 [
+                    'persona_id' => $personaId,
                     'public_id' => $this->publicIdFor('personas_autorizadas', [
                         'paciente_rut' => $patients[$patientKey],
                         'rut' => $rut,
                     ]),
-                    'nombre' => $name,
-                    'apellidoPaterno' => $lastName,
-                    'apellidoMaterno' => $secondLastName,
                     'vinculo' => $relationship,
                     'activo' => $active,
                 ]
             );
+            $personas->syncContactClaims($rut);
         }
 
         $programs = [];

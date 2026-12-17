@@ -1,4 +1,5 @@
 <?php
+// Propósito: Coordina las solicitudes HTTP, aplica autorización y transforma datos para una interfaz o respuesta JSON.
 
 namespace App\Http\Controllers\Patients;
 
@@ -20,7 +21,6 @@ class PatientQueueController extends Controller
         'INMEDIATA' => 'Atención inmediata',
         'PRIORITARIA' => 'Atención prioritaria',
         'HABITUAL' => 'Atención habitual',
-        'PENDIENTE' => 'Pendiente de clasificación',
     ];
 
     public function index(
@@ -41,12 +41,21 @@ class PatientQueueController extends Controller
         $sedeId = $sedeContext->writeSedeId();
         $sede = DB::table('sedes')->where('sede_id', $sedeId)->first(['sede_id', 'nombre']);
         abort_unless($sede, 404);
+        $requestedListing = $request->header('X-Pagination-Listing');
+        $isFullPage = ! is_string($requestedListing) || $requestedListing === '';
 
         // Restringe el resumen de evaluaciones a ingresos de esta sede y a estados que aparecen en estas bandejas.
         $latestAssessment = DB::table('evaluaciones_iniciales')
             ->join('ingresos_pacientes as assessment_intakes', 'assessment_intakes.ingreso_id', '=', 'evaluaciones_iniciales.ingreso_id')
             ->where('assessment_intakes.sede_id', $sedeId)
             ->whereIn('assessment_intakes.estado', ['REGISTRADO', 'EN_EVALUACION'])
+            ->where(function ($query): void {
+                $query->whereIn('evaluaciones_iniciales.estado_evaluacion', ['FINALIZADA', 'REEVALUACION'])
+                    ->orWhere(function ($legacy): void {
+                        $legacy->whereNull('evaluaciones_iniciales.estado_evaluacion')
+                            ->whereIn('evaluaciones_iniciales.prioridad_atencion', ['INMEDIATA', 'PRIORITARIA', 'HABITUAL']);
+                    });
+            })
             ->select('evaluaciones_iniciales.ingreso_id')
             ->selectRaw('MAX(evaluaciones_iniciales.evaluacion_id) as latest_evaluacion_id')
             ->groupBy('evaluaciones_iniciales.ingreso_id');
@@ -59,8 +68,8 @@ class PatientQueueController extends Controller
             ->leftJoin('evaluaciones_iniciales', 'evaluaciones_iniciales.evaluacion_id', '=', 'latest_assessment.latest_evaluacion_id')
             ->leftJoin('usuarios as atendedor', 'atendedor.rut', '=', 'ingresos_pacientes.atendido_por_rut')
             ->where('ingresos_pacientes.sede_id', $sedeId)
-            ->whereIn('ingresos_pacientes.estado', ['REGISTRADO', 'EN_EVALUACION'])
-            ->orderByRaw("CASE WHEN evaluaciones_iniciales.evaluacion_id IS NULL OR evaluaciones_iniciales.prioridad_atencion IS NULL OR evaluaciones_iniciales.prioridad_atencion = 'PENDIENTE' THEN 0 WHEN evaluaciones_iniciales.prioridad_atencion = 'INMEDIATA' THEN 1 WHEN evaluaciones_iniciales.prioridad_atencion = 'PRIORITARIA' THEN 2 ELSE 3 END")
+            ->where('ingresos_pacientes.estado', 'REGISTRADO')
+            ->orderByRaw("CASE WHEN evaluaciones_iniciales.evaluacion_id IS NULL OR evaluaciones_iniciales.prioridad_atencion IS NULL THEN 0 WHEN evaluaciones_iniciales.prioridad_atencion = 'INMEDIATA' THEN 1 WHEN evaluaciones_iniciales.prioridad_atencion = 'PRIORITARIA' THEN 2 ELSE 3 END")
             ->orderBy('ingresos_pacientes.fecha_hora_ingreso')
             ->orderBy('ingresos_pacientes.ingreso_id');
         $intakeColumns = [
@@ -75,6 +84,7 @@ class PatientQueueController extends Controller
             'ingresos_pacientes.atendido_por_rut',
             'ingresos_pacientes.inicio_atencion_en',
             'evaluaciones_iniciales.prioridad_atencion',
+            'ingresos_pacientes.atencion_preferente_estado',
             'pacientes.rut as paciente_rut',
             'pacientes.public_id as paciente_public_id',
             PersonName::expression('pacientes', 'paciente_nombre'),
@@ -82,35 +92,22 @@ class PatientQueueController extends Controller
         ];
 
         // Cada bandeja trae como máximo 15 filas; usar nombres distintos permite paginarlas sin interferencias.
-        $waiting = (clone $intakesQuery)
-            ->whereNull('ingresos_pacientes.atendido_por_rut')
-            ->paginate(15, $intakeColumns, 'pendientes_page')
-            ->withQueryString();
-        $inProgress = (clone $intakesQuery)
-            ->whereNotNull('ingresos_pacientes.atendido_por_rut')
-            ->paginate(15, $intakeColumns, 'en_evaluacion_page')
-            ->withQueryString();
+        $waiting = ($isFullPage || $requestedListing === 'patients.queue.index.pendientes_page')
+            ? (clone $intakesQuery)
+            ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('pendientes_page'), $intakeColumns, 'pendientes_page')
+            ->withQueryString()
+            : null;
 
-        foreach ([$waiting, $inProgress] as $intakePage) {
-            $intakePage->getCollection()->each(function ($intake) use ($request, $recordAccess, $currentUserId): void {
-                $intake->prioridad_label = self::PRIORITIES[$intake->prioridad_atencion] ?? 'Pendiente de clasificación';
-                $intake->select_url = in_array($intake->estado, ['REGISTRADO', 'EN_EVALUACION'], true)
+        foreach (array_filter([$waiting]) as $intakePage) {
+            $intakePage->getCollection()->each(function ($intake) use ($request, $recordAccess): void {
+                $intake->prioridad_label = self::PRIORITIES[$intake->prioridad_atencion] ?? 'Sin clasificar';
+                $intake->select_url = $intake->estado === 'REGISTRADO'
                     && $intake->atendido_por_rut === null
                     ? $recordAccess->signedRoute(
                         'patients.queue.select',
                         'ingresos_pacientes',
                         $intake->ingreso_public_id,
                         ['intakePublicId' => $intake->ingreso_public_id],
-                        $request
-                    )
-                    : null;
-                $intake->assessment_url = $intake->estado === 'EN_EVALUACION'
-                    && (string) $intake->atendido_por_rut === $currentUserId
-                    ? $recordAccess->signedRoute(
-                        'patients.assessments.create',
-                        'ingresos_pacientes',
-                        $intake->ingreso_public_id,
-                        ['patientPublicId' => $intake->paciente_public_id, 'intakePublicId' => $intake->ingreso_public_id],
                         $request
                     )
                     : null;
@@ -126,14 +123,14 @@ class PatientQueueController extends Controller
             });
         }
 
-        $latestCompletedAssessment = DB::table('evaluaciones_iniciales')
+        $latestCompletedAssessment = $isFullPage ? DB::table('evaluaciones_iniciales')
             ->join('ingresos_pacientes as completed_intakes', 'completed_intakes.ingreso_id', '=', 'evaluaciones_iniciales.ingreso_id')
             ->where('completed_intakes.sede_id', $sedeId)
             ->where('completed_intakes.estado', '<>', 'EN_EVALUACION')
             ->select('evaluaciones_iniciales.ingreso_id')
             ->selectRaw('MAX(evaluaciones_iniciales.evaluacion_id) as latest_evaluacion_id')
-            ->groupBy('evaluaciones_iniciales.ingreso_id');
-        $completedToday = DB::table('ingresos_pacientes')
+            ->groupBy('evaluaciones_iniciales.ingreso_id') : null;
+        $completedToday = $latestCompletedAssessment ? DB::table('ingresos_pacientes')
             ->joinSub($latestCompletedAssessment, 'latest_assessment', function ($join): void {
                 $join->on('latest_assessment.ingreso_id', '=', 'ingresos_pacientes.ingreso_id');
             })
@@ -145,12 +142,13 @@ class PatientQueueController extends Controller
                 $query->whereIn('evaluaciones_iniciales.prioridad_atencion', ['INMEDIATA', 'PRIORITARIA', 'HABITUAL'])
                     ->orWhere('evaluaciones_iniciales.derivacion_externa', true);
             })
-            ->count(DB::raw('DISTINCT ingresos_pacientes.ingreso_id'));
+            ->count(DB::raw('DISTINCT ingresos_pacientes.ingreso_id')) : 0;
 
         return view('patients.queue.index', [
+            'canViewFollowUps' => $user->hasRoutePermissions('patients.followups.index'),
             'sede' => $sede,
+            'partialListingId' => $isFullPage ? null : $requestedListing,
             'waiting' => $waiting,
-            'inProgress' => $inProgress,
             'completedToday' => $completedToday,
         ]);
     }

@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 <div class="product-ingredient-row" data-ingredient-row>
     <div class="form-group">
         <label for="principio-{{ $index }}">Principio activo *</label>

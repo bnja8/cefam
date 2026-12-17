@@ -1,17 +1,18 @@
 <?php
+// Propósito: Implementa un caso de uso concreto y reutilizable sobre el dominio de la aplicación.
 
 namespace App\Actions\Dispensations;
 
-use App\Services\Records\RecordAccessService;
 use App\Services\Sedes\SedeContext;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 class DispensationProductSearchAction
 {
-    public function searchProducts(Request $request, RecordAccessService $recordAccess): JsonResponse
+    public function searchProducts(Request $request): JsonResponse
     {
         $data = $request->validate([
             'q' => ['required', 'string', 'max:100'],
@@ -26,23 +27,20 @@ class DispensationProductSearchAction
             ->orderBy('productos.nombre')
             ->limit(20)
             ->get()
-            ->map(function ($product) use ($recordAccess, $request): array {
+            ->map(function ($product): array {
                 $publicId = (string) $product->public_id;
 
                 return [
                     'producto_id' => (int) $product->producto_id,
                     'nombre' => $product->nombre,
+                    'imagen_url' => $product->imagen_producto
+                        ? Storage::disk('public')->url($product->imagen_producto)
+                        : null,
                     'es_controlado' => (bool) $product->es_controlado,
                     'stock_disponible' => (float) $product->stock_disponible,
                     'unidad_base_codigo' => $product->unidad_base_codigo,
                     'fefo_url' => $publicId !== ''
-                        ? $recordAccess->signedRoute(
-                            'products.api.fefo',
-                            'productos',
-                            $publicId,
-                            ['productPublicId' => $publicId],
-                            $request
-                        )
+                        ? route('dispensations.products.fefo', ['productPublicId' => $publicId])
                         : null,
                 ];
             })
@@ -77,6 +75,7 @@ class DispensationProductSearchAction
                 'productos.producto_id',
                 'productos.public_id',
                 'productos.nombre',
+                'productos.imagen_producto',
                 'productos.es_controlado',
                 'base_units.codigo as unidad_base_codigo',
             ])

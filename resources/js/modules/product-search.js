@@ -1,4 +1,6 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
 const states = new WeakMap();
+let globalEventHandlersInitialized = false;
 const getState = (input) => {
     if (!states.has(input)) {
         states.set(input, { timer: null, controller: null, activeIndex: -1, products: [] });
@@ -152,6 +154,7 @@ const chooseProduct = (input, product) => {
         : '';
     if (product.unidad_base_codigo) option.dataset.unit = product.unidad_base_codigo;
     if (typeof product.fefo_url === 'string') option.dataset.fefoUrl = product.fefo_url;
+    if (typeof product.imagen_url === 'string') option.dataset.imageUrl = product.imagen_url;
     if (product.via_administracion) option.dataset.route = product.via_administracion;
     if (Array.isArray(product.ubicaciones)) {
         option.dataset.hasLocationDetails = 'true';
@@ -173,6 +176,9 @@ const chooseProduct = (input, product) => {
     select.dispatchEvent(new Event('change', { bubbles: true }));
 };
 export const initializeProductSearch = () => {
+    if (globalEventHandlersInitialized) return;
+    globalEventHandlersInitialized = true;
+
     document.addEventListener('input', (event)  => {
         const input = event.target.closest('[data-product-search-input]');
         if (!input) return;

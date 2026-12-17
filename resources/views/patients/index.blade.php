@@ -1,8 +1,9 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends('layouts.app')
 @section('content')
     <x-page-header :title="$screen === 'create' ? 'Registrar paciente' : 'Gestión de Pacientes'" description="Registro de beneficiarios CESFAM y programas inscritos">
         <x-slot:actions>
-            @if ($screen === 'list' && auth()->user()->hasPermission('patients.create'))
+            @if ($screen === 'list' && $canCreatePatient)
                 <a class="btn btn-primary" href="{{ route('patients.create') }}"><i class="fa-solid fa-user-plus"></i> Registrar paciente</a>
             @endif
             @if ($screen === 'list' && $canViewQueue)
@@ -12,7 +13,7 @@
                 @can('view-medical-queue')
                     <a class="btn btn-outline" href="{{ route('patients.consultations.queue') }}"><i class="fa-solid fa-user-doctor" aria-hidden="true"></i> Cola de atención médica</a>
                 @endcan
-                @if (auth()->user()->hasRoutePermissions('patients.followups.index'))
+                @if ($canViewFollowUps)
                     <a class="btn btn-outline" href="{{ route('patients.followups.index') }}"><i class="fa-solid fa-calendar-check" aria-hidden="true"></i> Seguimientos y controles</a>
                 @endif
             @endif
@@ -24,7 +25,8 @@
         <div class="card-header">
             <h2 class="card-title"><i class="fa-solid fa-hospital-user text-primary"></i> Pacientes registrados</h2>
         </div>
-        <form action="{{ route('patients.index') }}" method="get" class="patient-filter-grid" data-live-search>
+        <form action="{{ route('patients.pagination.search') }}" method="post" class="patient-filter-grid" data-live-search>
+            @csrf
             <div class="form-group">
                 <label for="buscar-paciente">Paciente</label>
                 <input class="form-control" id="buscar-paciente" name="buscar" value="{{ request('buscar') }}" placeholder="Buscar por RUT o nombre">
@@ -123,7 +125,7 @@
     </section>
     @endif
 
-    @if ($screen === 'create' && auth()->user()->hasPermission('patients.create'))
+    @if ($screen === 'create' && $canCreatePatient)
     <section class="card" id="nuevo-paciente">
         <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-user-plus text-primary"></i> Registrar paciente</h2></div>
         <div class="card-body">
@@ -131,10 +133,10 @@
                 @csrf
                 <div class="form-span"><h3>A. Identificación del paciente</h3><p class="muted">Busca por RUT. Si el paciente ya existe, sus datos se mostrarán bloqueados y podrás abrir su ficha o registrar un nuevo ingreso. La edad se calcula desde su fecha de nacimiento.</p></div>
                 <div class="form-group"><label for="rut">RUT *</label><input class="form-control" id="rut" name="rut" value="{{ old('rut') }}" required maxlength="12" placeholder="12.345.678-9" data-rut-input data-person-rut aria-describedby="rut-error"><small id="rut-error" class="field-error" data-rut-error aria-live="polite"></small><small data-person-lookup-status aria-live="polite"></small><div class="form-actions" data-person-existing-actions hidden><a class="btn btn-outline btn-small" data-person-file-link hidden>Ver ficha del paciente</a><a class="btn btn-primary btn-small" data-person-intake-link hidden>Registrar ingreso</a></div></div>
-                <div class="form-group"><label for="nombre">Nombre *</label><input class="form-control" id="nombre" name="nombre" value="{{ old('nombre') }}" required maxlength="50" data-patient-identity-field></div>
-                <div class="form-group"><label for="apellidoPaterno">Apellido paterno *</label><input class="form-control" id="apellidoPaterno" name="apellidoPaterno" value="{{ old('apellidoPaterno') }}" required maxlength="50" data-patient-identity-field></div>
-                <div class="form-group"><label for="apellidoMaterno">Apellido materno</label><input class="form-control" id="apellidoMaterno" name="apellidoMaterno" value="{{ old('apellidoMaterno') }}" maxlength="50" data-patient-identity-field></div>
-                <div class="form-group"><label for="fecha_nacimiento">Fecha de nacimiento *</label><input class="form-control" id="fecha_nacimiento" name="fecha_nacimiento" type="date" min="{{ \App\Rules\PatientBirthDate::MINIMUM_DATE }}" max="{{ now()->toDateString() }}" value="{{ old('fecha_nacimiento') }}" required data-patient-identity-field>@error('fecha_nacimiento')<small class="field-error">{{ $message }}</small>@enderror</div>
+                <div class="form-group"><label for="nombre">Nombre *</label><input class="form-control" id="nombre" name="nombre" value="{{ old('nombre') }}" required maxlength="50" data-patient-identity-field data-person-identity-field data-person-field="nombre"></div>
+                <div class="form-group"><label for="apellidoPaterno">Apellido paterno *</label><input class="form-control" id="apellidoPaterno" name="apellidoPaterno" value="{{ old('apellidoPaterno') }}" required maxlength="50" data-patient-identity-field data-person-identity-field data-person-field="apellidoPaterno"></div>
+                <div class="form-group"><label for="apellidoMaterno">Apellido materno</label><input class="form-control" id="apellidoMaterno" name="apellidoMaterno" value="{{ old('apellidoMaterno') }}" maxlength="50" data-patient-identity-field data-person-identity-field data-person-field="apellidoMaterno"></div>
+                <div class="form-group"><label for="fecha_nacimiento">Fecha de nacimiento *</label><input class="form-control" id="fecha_nacimiento" name="fecha_nacimiento" type="date" min="{{ \App\Rules\PatientBirthDate::MINIMUM_DATE }}" max="{{ now()->toDateString() }}" value="{{ old('fecha_nacimiento') }}" required data-patient-identity-field data-person-identity-field data-person-field="fecha_nacimiento">@error('fecha_nacimiento')<small class="field-error">{{ $message }}</small>@enderror</div>
                 <x-phone-input id="telefono" :identity-field="true" />
                 <div class="form-group"><label for="email">Correo electrónico</label><input class="form-control" id="email" type="email" name="email" value="{{ old('email') }}" maxlength="254" autocomplete="email" data-patient-identity-field>@error('email')<small class="field-error">{{ $message }}</small>@enderror</div>
                 <label class="check-label form-span"><input type="hidden" name="email_consent" value="0"><input type="checkbox" name="email_consent" value="1" @checked(old('email_consent')) data-patient-identity-field> Autorizo recibir por correo comunicaciones relacionadas con tratamientos, recetas y dispensaciones.</label>

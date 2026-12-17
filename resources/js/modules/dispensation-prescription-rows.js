@@ -1,3 +1,4 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
 import { refreshDistinctProductOptions } from './forms';
 
 export const createDispensationPrescriptionRows = ({
@@ -26,7 +27,15 @@ export const createDispensationPrescriptionRows = ({
         const isSosMode = dispensationList?.dataset.treatmentSos === 'true';
         const productId = productSelect?.value || '';
         if (heading) heading.hidden = !productId;
-        if (productName) productName.textContent = productSelect?.selectedOptions[0]?.textContent.trim() || '';
+        if (productName) {
+            const name = productSelect?.selectedOptions[0]?.textContent.trim() || '';
+            const imageUrl = productSelect?.selectedOptions[0]?.dataset.imageUrl;
+            productName.textContent = name;
+            productName.disabled = !imageUrl;
+            productName.setAttribute('aria-label', imageUrl
+                ? `Ver imagen de ${name}`
+                : `${name}. No hay imagen registrada.`);
+        }
         const detail = details.find((item)  => String(item.producto_id) === String(productId));
         const isPrescriptionSourceLocked = Boolean(recipe?.value && detail);
         row.classList.toggle('is-prescription-locked', isPrescriptionSourceLocked);
@@ -168,6 +177,7 @@ export const createDispensationPrescriptionRows = ({
             ? ''
             : String(detail.stock_disponible);
         if (typeof detail.fefo_url === 'string') option.dataset.fefoUrl = detail.fefo_url;
+        if (typeof detail.imagen_url === 'string') option.dataset.imageUrl = detail.imagen_url;
         if (detail.unidad_base_codigo) option.dataset.unit = detail.unidad_base_codigo;
         if (detail.via_administracion) option.dataset.route = detail.via_administracion;
 
@@ -276,3 +286,4 @@ export const createDispensationPrescriptionRows = ({
         refresh,
     };
 };
+// Construye dinámicamente las filas de medicamentos manteniendo cantidades y datos prescriptos.

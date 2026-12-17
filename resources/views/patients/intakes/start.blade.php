@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends('layouts.app')
 @section('content')
     @php($patient = $initialPrefill['patient'] ?? null)
@@ -40,6 +41,31 @@
                     <div class="form-group"><label for="intake-comuna">Comuna</label><select class="form-control" id="intake-comuna" name="comuna" disabled data-intake-patient-field="comuna" data-intake-demographic-field><option value="">Selecciona una comuna</option>@foreach ($communeSuggestions as $commune)<option value="{{ $commune }}" @selected(old('comuna', $patient['comuna'] ?? '') === $commune)>{{ $commune }}</option>@endforeach</select>@error('comuna')<small class="field-error">{{ $message }}</small>@enderror</div>
                     <div class="form-group"><label for="intake-telefono">Teléfono</label><div class="mobile-phone-input"><span aria-hidden="true">+56 9</span><input class="form-control" id="intake-telefono" name="telefono" type="text" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="tel-national" placeholder="12345678" aria-label="Teléfono; ingresa los 8 dígitos después de +56 9" value="{{ \App\Support\People\ChileanMobilePhone::inputValue(old('telefono', $patient['telefono'] ?? '')) }}" disabled data-chilean-mobile-phone data-intake-patient-field="telefono" data-intake-demographic-field></div><small>Ingresa los 8 dígitos del número móvil.</small>@error('telefono')<small class="field-error">{{ $message }}</small>@enderror</div>
                     <div class="form-group"><label for="intake-prevision">Previsión de salud</label><select class="form-control" id="intake-prevision" name="prevision" disabled data-intake-patient-field="prevision" data-intake-demographic-field><option value="">Sin informar</option>@foreach ($insuranceOptions as $value => $label)<option value="{{ $value }}" @selected(old('prevision', $patient['prevision'] ?? '') === $value)>{{ $label }}</option>@endforeach</select>@error('prevision')<small class="field-error">{{ $message }}</small>@enderror</div>
+                    <fieldset class="form-span product-section" data-intake-dependent>
+                        <legend>Atención preferente</legend>
+                        <p class="muted">La preferencia requiere una acreditación verificable. Si falta información, conserva el estado «Por verificar» y no retrasa la atención urgente.</p>
+                        <div class="form-grid">
+                            <div class="form-group">
+                                <label for="atencion-preferente-estado">Estado de atención preferente *</label>
+                                <select class="form-control" id="atencion-preferente-estado" name="atencion_preferente_estado" data-detail-toggle required data-intake-dependent @disabled(! $patient)>
+                                    <option value="POR_VERIFICAR" @selected(old('atencion_preferente_estado', 'POR_VERIFICAR') === 'POR_VERIFICAR')>Por verificar</option>
+                                    <option value="ACREDITADA" @selected(old('atencion_preferente_estado') === 'ACREDITADA')>Acreditada</option>
+                                    <option value="NO_APLICA" @selected(old('atencion_preferente_estado') === 'NO_APLICA')>No aplica</option>
+                                </select>
+                            </div>
+                            <div class="form-group" data-detail-for="atencion_preferente_estado" @if (old('atencion_preferente_estado') !== 'ACREDITADA') hidden @endif>
+                                <label for="atencion-preferente-tipo">Tipo de preferencia acreditada *</label>
+                                <input class="form-control" id="atencion-preferente-tipo" name="atencion_preferente_tipo" maxlength="80" value="{{ old('atencion_preferente_tipo') }}" data-detail-field data-detail-required data-intake-dependent @if (old('atencion_preferente_estado') !== 'ACREDITADA') disabled @endif>
+                            </div>
+                            <div class="form-group form-span" data-detail-for="atencion_preferente_estado" @if (old('atencion_preferente_estado') !== 'ACREDITADA') hidden @endif>
+                                <label for="atencion-preferente-fundamento">Fundamento verificable *</label>
+                                <textarea class="form-control" id="atencion-preferente-fundamento" name="atencion_preferente_fundamento" rows="2" maxlength="3000" data-detail-field data-detail-required data-intake-dependent @if (old('atencion_preferente_estado') !== 'ACREDITADA') disabled @endif>{{ old('atencion_preferente_fundamento') }}</textarea>
+                            </div>
+                        </div>
+                        @error('atencion_preferente_estado')<small class="field-error">{{ $message }}</small>@enderror
+                        @error('atencion_preferente_tipo')<small class="field-error">{{ $message }}</small>@enderror
+                        @error('atencion_preferente_fundamento')<small class="field-error">{{ $message }}</small>@enderror
+                    </fieldset>
                     <p class="muted form-span" data-intake-locked-help @if (! $patient) hidden @endif>Los datos de una ficha existente son de solo lectura. Para corregirlos, usa la edición de la ficha del paciente.</p>
                     @if ($canCreatePatients)
                         <p class="muted form-span" data-intake-new-patient-help hidden>RUT sin ficha: completa estos datos para crear el registro junto con el ingreso.</p>

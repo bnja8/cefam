@@ -1,4 +1,5 @@
 <?php
+// Propósito: Orquesta reglas de negocio y operaciones de base de datos que mantienen la consistencia del dominio.
 // Convierte las cantidades ingresadas a las unidades base del inventario.
 
 

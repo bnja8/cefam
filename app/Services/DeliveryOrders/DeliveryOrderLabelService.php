@@ -1,4 +1,5 @@
 <?php
+// Propósito: Orquesta reglas de negocio y operaciones de base de datos que mantienen la consistencia del dominio.
 
 namespace App\Services\DeliveryOrders;
 
@@ -15,6 +16,8 @@ class DeliveryOrderLabelService
             ->join('entregas', 'entregas.entrega_id', '=', 'ordenes_entrega.entrega_id')
             ->join('pacientes', 'pacientes.rut', '=', 'entregas.paciente_rut')
             ->leftJoin('personas_autorizadas', 'personas_autorizadas.persona_autorizada_id', '=', 'entregas.persona_autorizada_id')
+            ->join('personas as paciente_persona', 'paciente_persona.rut', '=', 'pacientes.rut')
+            ->leftJoin('personas as autorizada_persona', 'autorizada_persona.rut', '=', 'personas_autorizadas.rut')
             ->where('ordenes_entrega.orden_entrega_id', $orderId)
             ->first([
                 'ordenes_entrega.orden_entrega_id',
@@ -26,12 +29,12 @@ class DeliveryOrderLabelService
                 'entregas.paciente_nombre_snapshot',
                 'entregas.persona_autorizada_nombre_snapshot',
                 'entregas.persona_autorizada_rut_snapshot',
-                'pacientes.nombre as paciente_nombre_actual',
-                'pacientes.apellidoPaterno as paciente_apellido_paterno_actual',
-                'pacientes.apellidoMaterno as paciente_apellido_materno_actual',
-                'personas_autorizadas.nombre as persona_autorizada_nombre_actual',
-                'personas_autorizadas.apellidoPaterno as persona_autorizada_apellido_paterno_actual',
-                'personas_autorizadas.apellidoMaterno as persona_autorizada_apellido_materno_actual',
+                'paciente_persona.nombres as paciente_nombre_actual',
+                'paciente_persona.apellido_paterno as paciente_apellido_paterno_actual',
+                'paciente_persona.apellido_materno as paciente_apellido_materno_actual',
+                'autorizada_persona.nombres as persona_autorizada_nombre_actual',
+                'autorizada_persona.apellido_paterno as persona_autorizada_apellido_paterno_actual',
+                'autorizada_persona.apellido_materno as persona_autorizada_apellido_materno_actual',
                 'personas_autorizadas.rut as persona_autorizada_rut_actual',
             ]);
 
@@ -43,11 +46,8 @@ class DeliveryOrderLabelService
         abort_unless($expectedDetails > 0, 404);
 
         $rawDetails = DB::table('entrega_detalle')
-            ->join('productos', 'productos.producto_id', '=', 'entrega_detalle.producto_id')
-            ->join('lotes', function ($join) {
-                $join->on('lotes.lote_id', '=', 'entrega_detalle.lote_id')
-                    ->on('lotes.producto_id', '=', 'entrega_detalle.producto_id');
-            })
+            ->join('lotes', 'lotes.lote_id', '=', 'entrega_detalle.lote_id')
+            ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
             ->leftJoin('unidades_medida', 'unidades_medida.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
             ->where('entrega_detalle.entrega_id', $order->entrega_id)
             ->orderBy('productos.nombre')
@@ -56,7 +56,7 @@ class DeliveryOrderLabelService
             ->get([
                 'entrega_detalle.entrega_detalle_id',
                 'entrega_detalle.public_id',
-                'entrega_detalle.producto_id',
+                'lotes.producto_id as producto_id',
                 'entrega_detalle.lote_id',
                 'entrega_detalle.cantidad',
                 'entrega_detalle.dosis',

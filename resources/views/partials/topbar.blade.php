@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 <header class="topbar">
     <div class="topbar-left">
         <button class="sidebar-toggle-btn" id="sidebar-toggle" type="button" aria-label="Mostrar navegación" aria-controls="sidebar" aria-expanded="false">

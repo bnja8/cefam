@@ -1,3 +1,6 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
+let notificationMenuInitialized = false;
+
 export const initializeNotifications = () /* Callback que procesa el paso actual. */ => {
     const notification = document.querySelector('[data-notification-toast]');
 
@@ -30,7 +33,7 @@ export const initializeNotifications = () /* Callback que procesa el paso actual
     }
 
     const menu = document.querySelector('[data-notification-menu]');
-    if (!menu) return;
+    if (!menu || notificationMenuInitialized) return;
 
     const toggle = menu.querySelector('[data-notification-toggle]');
     const panel = menu.querySelector('[data-notification-panel]');
@@ -40,6 +43,7 @@ export const initializeNotifications = () /* Callback que procesa el paso actual
     const emptyUnread = menu.querySelector('[data-notification-filter-empty]');
 
     if (!toggle || !panel) return;
+    notificationMenuInitialized = true;
 
     const setOpen = (open) => {
         panel.hidden = !open;

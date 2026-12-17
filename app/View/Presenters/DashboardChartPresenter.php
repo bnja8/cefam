@@ -1,4 +1,5 @@
 <?php
+// Propósito: Prepara datos o enlaces derivados para las vistas de Laravel.
 
 namespace App\View\Presenters;
 

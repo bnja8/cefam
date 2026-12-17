@@ -1,4 +1,5 @@
 <?php
+// Propósito: Define una regla de validación reutilizable para datos ingresados por usuarios.
 
 namespace App\Rules;
 
@@ -20,21 +21,22 @@ final class UniquePersonContact implements ValidationRule
 
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
+        if ($this->type !== 'email') {
+            return;
+        }
+
         $normalizedValue = PersonContactValue::normalize($this->type, $value);
         if ($normalizedValue === null) {
             return;
         }
 
-        $claimedByAnotherPerson = DB::table('person_contact_claims')
-            ->where('contact_type', $this->type)
-            ->where('normalized_value', $normalizedValue)
+        $claimedByAnotherAccount = DB::table('usuarios')
+            ->whereRaw('LOWER(TRIM(email)) = ?', [$normalizedValue])
             ->where('rut', '<>', $this->rut)
             ->exists();
 
-        if ($claimedByAnotherPerson) {
-            $fail($this->type === 'email'
-                ? 'Este correo electrónico ya está asociado a otra persona.'
-                : 'Este teléfono ya está asociado a otra persona.');
+        if ($claimedByAnotherAccount) {
+            $fail('Este correo electrónico ya está asociado a otra cuenta.');
         }
     }
 }

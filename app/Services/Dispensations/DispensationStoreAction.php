@@ -1,8 +1,10 @@
 <?php
+// Propósito: Orquesta reglas de negocio y operaciones de base de datos que mantienen la consistencia del dominio.
 
 namespace App\Services\Dispensations;
 
 use App\Services\Audit\AuditLogger;
+use App\Services\People\PersonaService;
 use App\Services\Patients\PatientFileService;
 use App\Services\Sedes\SedeContext;
 use App\Support\People\PersonName;
@@ -18,15 +20,19 @@ class DispensationStoreAction
     public function __construct(
         private readonly AuditLogger $audit,
         private readonly PatientFileService $patientFiles,
+        private readonly PersonaService $personas,
         private readonly DispensationPrescriptionValidator $prescriptionValidator,
         private readonly DispensationProductWriter $productWriter,
         private readonly DispensationAuthorizationService $authorization
     ) {}
 
+    // Confirma una dispensación completa dentro de una transacción:
+    // valida receta y sede, descuenta stock FEFO y genera trazabilidad y auditoría.
     public function store(array $data): array
     {
         $audit = $this->audit;
         $patientFiles = $this->patientFiles;
+        $personas = $this->personas;
         $sedeId = app(SedeContext::class)->writeSedeId();
         $idempotencyKey = $data['idempotency_key'] ?? null;
         $requestHash = is_string($idempotencyKey)
@@ -51,14 +57,25 @@ class DispensationStoreAction
                 $audit,
                 $authorizerRut,
                 $patientFiles,
+                $personas,
                 $hasControlledProduct,
                 $sedeId,
                 $idempotencyKey,
                 $requestHash
             ) {
                 $isSos = filter_var($data['tratamiento_sos'] ?? false, FILTER_VALIDATE_BOOLEAN);
-                $patient = DB::table('pacientes')->where('rut', $data['paciente_rut'])
-                    ->where('activo', true)->lockForUpdate()->first();
+                $patient = DB::table('pacientes')
+                    ->join('personas', 'personas.persona_id', '=', 'pacientes.persona_id')
+                    ->where('pacientes.rut', $data['paciente_rut'])
+                    ->where('pacientes.activo', true)
+                    ->select([
+                        'pacientes.*',
+                        'personas.nombres as nombre',
+                        'personas.apellido_paterno as apellidoPaterno',
+                        'personas.apellido_materno as apellidoMaterno',
+                    ])
+                    ->lockForUpdate()
+                    ->first();
                 if (! $patient) {
                     throw ValidationException::withMessages(['paciente_rut' => 'El paciente no está activo.']);
                 }
@@ -97,12 +114,23 @@ class DispensationStoreAction
                         ]);
                     }
 
+                    $personaId = $personas->createIfMissing($newAuthorizedPerson);
+                    $authorizedData = $newAuthorizedPerson;
+                    unset(
+                        $authorizedData['nombre'],
+                        $authorizedData['apellidoPaterno'],
+                        $authorizedData['apellidoMaterno'],
+                        $authorizedData['fecha_nacimiento'],
+                        $authorizedData['telefono']
+                    );
                     $authorizedPersonId = DB::table('personas_autorizadas')->insertGetId([
                         'public_id' => (string) Str::uuid(),
-                        ...$newAuthorizedPerson,
+                        ...$authorizedData,
+                        'persona_id' => $personaId,
                         'paciente_rut' => $patient->rut,
                         'activo' => true,
                     ]);
+                    $personas->syncContactClaims((string) $authorizedData['rut']);
                     $data['persona_autorizada_id'] = $authorizedPersonId;
                     $audit->record('CREACION', 'personas_autorizadas', $authorizedPersonId, 'EXITOSO', [
                         'rut' => $newAuthorizedPerson['rut'],
@@ -113,14 +141,16 @@ class DispensationStoreAction
 
                 $authorizedPerson = null;
                 if (! empty($data['persona_autorizada_id'])) {
-                    $authorizedPerson = DB::table('personas_autorizadas')->where('persona_autorizada_id', $data['persona_autorizada_id'])
+                    $authorizedPerson = DB::table('personas_autorizadas')
+                        ->join('personas', 'personas.persona_id', '=', 'personas_autorizadas.persona_id')
+                        ->where('personas_autorizadas.persona_autorizada_id', $data['persona_autorizada_id'])
                         ->where('paciente_rut', $data['paciente_rut'])->where('activo', true)
                         ->lockForUpdate()->first([
-                            'persona_autorizada_id',
-                            'rut',
-                            'nombre',
-                            'apellidoPaterno',
-                            'apellidoMaterno',
+                            'personas_autorizadas.persona_autorizada_id',
+                            'personas_autorizadas.rut',
+                            'personas.nombres as nombre',
+                            'personas.apellido_paterno as apellidoPaterno',
+                            'personas.apellido_materno as apellidoMaterno',
                         ]);
                     if (! $authorizedPerson) {
                         throw ValidationException::withMessages(['persona_autorizada_id' => 'La persona autorizada no corresponde a este paciente.']);
@@ -149,11 +179,12 @@ class DispensationStoreAction
                     ->keyBy('producto_id') : collect();
                 $alreadyDispensed = $recipe ? DB::table('entrega_detalle')
                     ->join('entregas', 'entregas.entrega_id', '=', 'entrega_detalle.entrega_id')
+                    ->join('lotes', 'lotes.lote_id', '=', 'entrega_detalle.lote_id')
                     ->where('entregas.receta_id', $recipe->receta_id)
                     ->where('entregas.estado', 'CONFIRMADA')
-                    ->select('entrega_detalle.producto_id')
+                    ->select('lotes.producto_id')
                     ->selectRaw('SUM(entrega_detalle.cantidad) as cantidad')
-                    ->groupBy('entrega_detalle.producto_id')
+                    ->groupBy('lotes.producto_id')
                     ->pluck('cantidad', 'producto_id') : collect();
                 if ($recipe) {
                     $alreadyPrepared = DB::table('preparacion_unidosis_detalle')
@@ -247,11 +278,12 @@ class DispensationStoreAction
                 if ($recipe) {
                     $dispensedByProduct = DB::table('entrega_detalle')
                         ->join('entregas', 'entregas.entrega_id', '=', 'entrega_detalle.entrega_id')
+                        ->join('lotes', 'lotes.lote_id', '=', 'entrega_detalle.lote_id')
                         ->where('entregas.receta_id', $recipe->receta_id)
                         ->where('entregas.estado', 'CONFIRMADA')
-                        ->select('entrega_detalle.producto_id')
+                        ->select('lotes.producto_id')
                         ->selectRaw('SUM(entrega_detalle.cantidad) as cantidad_dispensada')
-                        ->groupBy('entrega_detalle.producto_id');
+                        ->groupBy('lotes.producto_id');
                     $hasUndispensedPrescriptionItems = DB::table('receta_detalle')
                         ->leftJoinSub($dispensedByProduct, 'dispensado', fn ($join) => $join
                             ->on('dispensado.producto_id', '=', 'receta_detalle.producto_id'))

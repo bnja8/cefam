@@ -1,3 +1,4 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
 import { initializeDynamicForms } from './forms';
 import { initializeTreatmentPlanForm } from './treatment-plan-form';
 

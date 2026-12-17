@@ -1,3 +1,4 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
 export const initializeProgramEnrollments = () => {
     document.querySelectorAll('[data-program-enrollment]').forEach((form) => {
         const programSelect = form.querySelector('[data-enrollment-program]');

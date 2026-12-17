@@ -1,13 +1,13 @@
 <?php
+// Propósito: Coordina las solicitudes HTTP, aplica autorización y transforma datos para una interfaz o respuesta JSON.
 
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Mail\SystemMessage;
 use App\Models\Usuario;
-use App\Services\Authentication\AccountRecoveryService;
-use App\Services\Authentication\LoginAttemptCooldown;
 use App\Services\Audit\AuditLogger;
-use App\Services\Notifications\UserNotificationService;
+use App\Services\Authentication\LoginAttemptCooldown;
 use App\Support\People\Rut;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -15,25 +15,20 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\View\View;
 
 class AuthController extends Controller
 {
-    private const MAXIMUM_FAILED_ATTEMPTS = 3;
-
     public function create(): View
     {
         return view('auth.login');
     }
 
-    // Verifica las credenciales y registra los intentos dentro de una transacción que bloquea la fila de la cuenta.
     public function store(
         Request $request,
         AuditLogger $audit,
-        UserNotificationService $notifications,
-        LoginAttemptCooldown $loginCooldown,
-        AccountRecoveryService $accountRecovery
+        LoginAttemptCooldown $loginCooldown
     ): JsonResponse|RedirectResponse {
         $cooldownRemaining = $loginCooldown->remainingFor($request);
         if ($cooldownRemaining > 0) {
@@ -56,8 +51,7 @@ class AuthController extends Controller
         }
 
         $result = DB::transaction(function () use ($canonicalRut, $password, $audit): array {
-            // Lock the account row while checking and incrementing so simultaneous requests cannot bypass the three-attempt limit.
-            $user = Usuario::query()->where('rut', $canonicalRut)->lockForUpdate()->first();
+            $user = Usuario::query()->where('rut', $canonicalRut)->first();
 
             if (! $user instanceof Usuario) {
                 $audit->record('INICIO_SESION_FALLIDO', 'autenticacion', null, 'RECHAZADO', [
@@ -65,60 +59,59 @@ class AuthController extends Controller
                     'motivo' => 'cuenta_no_encontrada',
                 ]);
 
-                return ['user' => null, 'locked' => false];
+                return ['user' => null, 'password_change_required' => false];
             }
 
-            if (! $user->activo) {
+            if (! $user->activo || $user->bloqueada_at !== null) {
                 $audit->record('INICIO_SESION_FALLIDO', 'autenticacion', null, 'RECHAZADO', [
                     'rut_intentado' => $canonicalRut,
-                    'motivo' => $user->bloqueada_at ? 'cuenta_bloqueada' : 'cuenta_desactivada',
+                    'motivo' => $user->bloqueada_at !== null
+                        ? 'cuenta_bloqueada'
+                        : 'cuenta_desactivada_administrativamente',
                 ]);
 
-                return ['user' => null, 'locked' => false];
+                return ['user' => null, 'password_change_required' => false];
             }
 
             if (Hash::check($password, $user->getAuthPassword())) {
-                DB::table('usuarios')->where('rut', $canonicalRut)->update([
-                    'intentos_fallidos' => 0,
-                    'bloqueada_at' => null,
-                ]);
+                $passwordChangeRequired = (bool) $user->password_change_required;
+                if ($passwordChangeRequired
+                    && ($user->temporary_password_expires_at === null || ! $user->temporary_password_expires_at->isFuture())) {
+                    $audit->record('INICIO_SESION_FALLIDO', 'autenticacion', null, 'RECHAZADO', [
+                        'rut_intentado' => $canonicalRut,
+                        'motivo' => 'contrasena_temporal_vencida',
+                    ]);
+
+                    return ['user' => null, 'password_change_required' => false];
+                }
                 $audit->record('INICIO_SESION', 'autenticacion', null, 'EXITOSO', [], $canonicalRut);
 
-                return ['user' => $user, 'locked' => false];
+                return ['user' => $user, 'password_change_required' => $passwordChangeRequired];
             }
 
-            $failedAttempts = min(self::MAXIMUM_FAILED_ATTEMPTS, (int) $user->intentos_fallidos + 1);
-            $isNowLocked = $failedAttempts >= self::MAXIMUM_FAILED_ATTEMPTS;
-            DB::table('usuarios')->where('rut', $canonicalRut)->update([
-                'intentos_fallidos' => $failedAttempts,
-                'activo' => ! $isNowLocked,
-                'bloqueada_at' => $isNowLocked ? now() : null,
-            ]);
             $audit->record('INICIO_SESION_FALLIDO', 'autenticacion', null, 'RECHAZADO', [
                 'rut_intentado' => $canonicalRut,
-                'intentos_fallidos' => $failedAttempts,
-                'limite' => self::MAXIMUM_FAILED_ATTEMPTS,
+                'motivo' => 'contrasena_incorrecta',
             ]);
 
-            if ($isNowLocked) {
-                $audit->record('CUENTA_BLOQUEADA', 'usuarios', null, 'EXITOSO', [
-                    'rut' => $canonicalRut,
-                    'motivo' => 'tres_intentos_fallidos',
-                ]);
-            }
-
-            return ['user' => null, 'locked' => $isNowLocked];
+            return ['user' => null, 'password_change_required' => false];
         });
-
-        if ($result['locked']) {
-            $this->notifyGerencia($canonicalRut, $notifications);
-            $accountRecovery->sendForLockedAccount($canonicalRut);
-        }
 
         if ($result['user'] instanceof Usuario) {
             $loginCooldown->clearForRut($canonicalRut);
             Auth::login($result['user']);
             $request->session()->regenerate();
+            $request->session()->put('auth_session_version', (int) $result['user']->auth_session_version);
+            $this->notifySuccessfulLogin($result['user'], $request);
+
+            if ($result['password_change_required']) {
+                return ($request->expectsJson() || $request->routeIs('api.*'))
+                    ? response()->json([
+                        'message' => 'Debes cambiar tu contraseña temporal para continuar.',
+                        'password_change_required' => true,
+                    ], 423)
+                    : redirect()->route('temporary-password.form');
+            }
 
             return ($request->expectsJson() || $request->routeIs('api.*'))
                 ? $this->authenticatedUserResponse($request)
@@ -126,6 +119,22 @@ class AuthController extends Controller
         }
 
         return $this->invalidCredentials($request, $loginCooldown);
+    }
+
+    private function notifySuccessfulLogin(Usuario $user, Request $request): void
+    {
+        if (! $user->email || ! $user->email_verified_at) {
+            return;
+        }
+
+        $device = mb_substr((string) $request->userAgent(), 0, 500);
+        $ip = $request->ip() ?? 'No disponible';
+        $message = 'Se inició sesión en tu cuenta el '.now()->format('d/m/Y H:i:s').".\n"
+            .'Dispositivo/navegador: '.($device !== '' ? $device : 'No identificado')."\n"
+            .'Dirección IP: '.$ip.".\n"
+            .'Si no reconoces este acceso, solicita una contraseña temporal desde la página de inicio de sesión.';
+
+        Mail::to($user->email)->queue(new SystemMessage('Nuevo inicio de sesión en tu cuenta', $message));
     }
 
     private function recordUnmatchedAttempt(Request $request, AuditLogger $audit, ?string $canonicalRut): void
@@ -136,35 +145,6 @@ class AuthController extends Controller
         ], static fn (mixed $value): bool => $value !== null));
     }
 
-    private function notifyGerencia(string $rut, UserNotificationService $notifications): void
-    {
-        if (! Route::has('institutional-account-security.index')) {
-            return;
-        }
-
-        $managerRuts = DB::table('usuario_rol')
-            ->join('roles', 'roles.rol_id', '=', 'usuario_rol.rol_id')
-            ->join('usuarios', 'usuarios.rut', '=', 'usuario_rol.usuario_rut')
-            ->where('usuarios.activo', true)
-            ->where(function ($query): void {
-                $query->where('roles.slug', 'gerencia')->orWhere('roles.nombre', 'Gerencia');
-            })
-            ->distinct()
-            ->pluck('usuario_rol.usuario_rut');
-
-        $accountName = DB::table('usuarios')->where('rut', $rut)->value('nombre');
-        foreach ($managerRuts as $managerRut) {
-            $notifications->create(
-                (string) $managerRut,
-                'CUENTA_BLOQUEADA',
-                'Cuenta desactivada por intentos fallidos',
-                'La cuenta '.($accountName ? $accountName.' ('.$rut.')' : $rut).' fue desactivada después de tres intentos de acceso incorrectos.',
-                'Revisar seguridad de cuentas',
-                route('institutional-account-security.index', [], false)
-            );
-        }
-    }
-
     private function invalidCredentials(Request $request, LoginAttemptCooldown $loginCooldown): JsonResponse|RedirectResponse
     {
         $cooldownSeconds = $loginCooldown->registerFailedAttempt($request);
@@ -173,7 +153,6 @@ class AuthController extends Controller
             $response = redirect()->route('login')
                 ->withErrors(['rut' => 'Credenciales inválidas'])
                 ->withInput($request->only('rut'));
-
             if ($cooldownSeconds > 0) {
                 $response->with('login_cooldown_until', now()->addSeconds($cooldownSeconds)->timestamp);
             } else {

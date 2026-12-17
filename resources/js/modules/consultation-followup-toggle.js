@@ -1,3 +1,4 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
 export const initializeConsultationFollowUpToggle = () => {
     document.querySelectorAll('[data-consultation-outcome]').forEach((outcome) => {
         const form = outcome.closest('form');

@@ -1,4 +1,5 @@
 <?php
+// Propósito: Coordina las solicitudes HTTP, aplica autorización y transforma datos para una interfaz o respuesta JSON.
 
 namespace App\Http\Controllers\Inventory;
 
@@ -9,6 +10,7 @@ use App\Services\Alerts\StockAlertService;
 use App\Services\Inventory\InventoryStockService;
 use App\Services\Records\RecordAccessService;
 use App\Services\Sedes\SedeContext;
+use App\Support\Pagination\PaginationLinks;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -73,8 +75,12 @@ class InventoryController extends Controller
         ]);
     }
 
-    public function apiIndex(InventorySearchRequest $request, InventoryStockService $inventory, RecordAccessService $recordAccess): JsonResponse
-    {
+    public function apiIndex(
+        InventorySearchRequest $request,
+        InventoryStockService $inventory,
+        RecordAccessService $recordAccess,
+        PaginationLinks $paginationLinks
+    ): JsonResponse {
         $filters = $request->validated();
         $products = $inventory->products(
             $filters['buscar'] ?? null,
@@ -126,7 +132,20 @@ class InventoryController extends Controller
                 ];
             });
 
-        return response()->json($products);
+        $payload = $products->toArray();
+        $payload['links'] = [
+            'first' => $paginationLinks->url($products, 1),
+            'last' => $paginationLinks->url($products, $products->lastPage()),
+            'prev' => $products->onFirstPage() ? null : $paginationLinks->url($products, $products->currentPage() - 1),
+            'next' => $products->hasMorePages() ? $paginationLinks->url($products, $products->currentPage() + 1) : null,
+            'current' => $paginationLinks->url($products, $products->currentPage()),
+        ];
+        $payload['pagination_html'] = view('components.record-pagination', [
+            'paginator' => $products,
+            'driver' => 'inventory-api',
+        ])->render();
+
+        return response()->json($payload);
     }
 
     public function apiProductLots(string $productPublicId, InventoryStockService $inventory): JsonResponse
@@ -148,7 +167,7 @@ class InventoryController extends Controller
         $data = $inventory->fefoLots($productId);
         abort_unless($data, 404);
 
-        return response()->json($data);
+        return response()->json($data)->header('Cache-Control', 'no-store, private');
     }
 
     public function apiProductDetail(string $productPublicId, InventoryStockService $inventory): JsonResponse
@@ -170,17 +189,23 @@ class InventoryController extends Controller
         ]);
     }
 
-    public function productStock(string $productPublicId, InventoryStockService $inventory, RecordAccessService $recordAccess): View
-    {
+    public function productStock(
+        string $productPublicId,
+        InventoryStockService $inventory,
+        RecordAccessService $recordAccess,
+        SedeContext $sedeContext,
+    ): View {
         $productId = $this->productId($productPublicId);
         $user = Auth::user();
         abort_unless($user instanceof Usuario, 401);
         $data = $inventory->productStock($productId);
         abort_unless($data, 404);
-
+        $sedeId = $sedeContext->currentSedeId($user);
+        $lots = $data['lots'];
         return view('inventory.product-stock', [
             ...$data,
-            'lots' => $data['lots']->withQueryString(),
+            'hasStockSite' => $sedeId !== null,
+            'canTransferStock' => $user->hasRoutePermissions('inventory.transfer.form'),
             'canManageCatalog' => $user->hasPermission('inventory.products.manage'),
             'canManageStockLimits' => $user->hasPermission('inventory.limits.manage'),
             'stockLimitsUrl' => $recordAccess->signedRoute('products.stock-limits.update', 'productos', $productPublicId, ['productPublicId' => $productPublicId]),

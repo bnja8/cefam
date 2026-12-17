@@ -1,3 +1,4 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
 export const initializePatientIntakeForm = () => {
     const form = document.querySelector('[data-patient-intake-form]');
     if (!form) return;
@@ -192,6 +193,16 @@ export const initializePatientIntakeForm = () => {
             patientFields.forEach((field) => {
                 field.value = data.patient[field.dataset.intakePatientField] ?? '';
             });
+            const preference = data.preference ?? {};
+            const preferenceState = form.querySelector('[name="atencion_preferente_estado"]');
+            const preferenceType = form.querySelector('[name="atencion_preferente_tipo"]');
+            const preferenceReason = form.querySelector('[name="atencion_preferente_fundamento"]');
+            if (preferenceState) {
+                preferenceState.value = preference.estado || 'POR_VERIFICAR';
+                preferenceState.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+            if (preferenceType) preferenceType.value = preference.tipo || '';
+            if (preferenceReason) preferenceReason.value = preference.fundamento || '';
             rutInput.value = data.patient.rut ?? rutInput.value;
             patientPublicId.value = data.patient.public_id;
             form.action = data.store_url;

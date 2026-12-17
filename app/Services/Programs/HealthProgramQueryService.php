@@ -1,4 +1,5 @@
 <?php
+// Propósito: Orquesta reglas de negocio y operaciones de base de datos que mantienen la consistencia del dominio.
 
 namespace App\Services\Programs;
 
@@ -48,7 +49,7 @@ class HealthProgramQueryService
                     ->orWhere('programas_salud.descripcion', 'like', $term));
             })
             ->orderByDesc('programas_salud.programa_id')
-            ->paginate(15, [
+            ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('programas_page'), [
                 'programas_salud.programa_id',
                 'programas_salud.public_id',
                 'programas_salud.sede_id',
@@ -109,7 +110,7 @@ class HealthProgramQueryService
                     ->orWhere('programas_salud.activo', false)))
             ->orderByDesc('paciente_programa.fecha_inicio')
             ->orderByDesc('paciente_programa.paciente_programa_id')
-            ->paginate(15, [
+            ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('afiliaciones_page'), [
                 'paciente_programa.paciente_programa_id',
                 'pacientes.rut',
                 'pacientes.activo as paciente_activo',

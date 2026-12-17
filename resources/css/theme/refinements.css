@@ -86,7 +86,7 @@ body,
 
 .content-body {
     width: calc(100% - 36px);
-    max-width: 1480px;
+    max-width: none;
     margin: 18px auto;
     padding: 24px 28px 40px;
     border: 1px solid var(--border);

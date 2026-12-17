@@ -1,9 +1,11 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 <!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>@yield('title', 'Documento clínico') | CESFAM</title>
+    @include('partials.resource-preloads')
     <style>
         /* El ingreso clínico mantiene el mismo margen A4 al imprimir desde cualquier ancho de pantalla. */
         @page { size: A4 portrait; margin: 12mm; }

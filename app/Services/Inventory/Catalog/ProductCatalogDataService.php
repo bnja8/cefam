@@ -1,4 +1,5 @@
 <?php
+// Propósito: Orquesta reglas de negocio y operaciones de base de datos que mantienen la consistencia del dominio.
 
 namespace App\Services\Inventory\Catalog;
 
@@ -27,9 +28,11 @@ class ProductCatalogDataService
         $commercialPresentations = $data['presentaciones_comerciales']
             ?? ($productId === null
                 ? []
-                : $this->decodeCommercialPresentations(
-                    DB::table('productos')->where('producto_id', $productId)->value('presentaciones_comerciales')
-                ));
+                : DB::table('productos_nombres_comerciales')
+                    ->where('producto_id', $productId)
+                    ->orderBy('nombre_comercial_id')
+                    ->pluck('nombre')
+                    ->all());
         $data['presentaciones_comerciales'] = array_values(array_map(
             fn (string $name) => trim(preg_replace('/\s+/u', ' ', $name) ?? $name),
             array_filter(
@@ -41,23 +44,6 @@ class ProductCatalogDataService
         return $data;
     }
 
-    /**
-     * @return array<int, string>
-     */
-    public function decodeCommercialPresentations(?string $presentations): array
-    {
-        if ($presentations === null || $presentations === '') {
-            return [];
-        }
-
-        $decoded = json_decode($presentations, true, 512, JSON_THROW_ON_ERROR);
-        if (! is_array($decoded) || ! array_is_list($decoded)) {
-            throw new \UnexpectedValueException('Las presentaciones comerciales del producto deben ser una lista JSON.');
-        }
-
-        return array_values(array_filter($decoded, 'is_string'));
-    }
-
     // Prepara los atributos compatibles con el tipo de producto.
 
     public function productAttributes(array $data, bool $isControlled): array
@@ -66,7 +52,6 @@ class ProductCatalogDataService
 
         return [
             'tipo_producto' => $data['tipo_producto'],
-            'es_medicamento' => $isMedicine,
             'unidad_base_inventario_id' => $data['unidad_base_inventario_id'],
             'forma_farmaceutica_id' => $isMedicine ? $data['forma_farmaceutica_id'] : null,
             'via_administracion' => $isMedicine ? $data['via_administracion'] : null,
@@ -74,16 +59,11 @@ class ProductCatalogDataService
             'contenido_envase_unidad_id' => $isMedicine ? $data['contenido_envase_unidad_id'] : null,
             'tipo_presentacion' => $isMedicine ? $data['tipo_presentacion'] : null,
             'bioequivalencia_estado' => $isMedicine ? $data['bioequivalencia_estado'] : 'NO_APLICA',
-            'es_controlado' => $isMedicine && $isControlled,
             'tipo_control_legal' => $isMedicine && $isControlled
                 ? $data['tipo_control_legal']
                 : null,
             'registro_sanitario_isp' => $isMedicine ? ($data['registro_sanitario_isp'] ?? null) : null,
             'estado_registro_sanitario' => $isMedicine ? $data['estado_registro_sanitario'] : 'NO_APLICA',
-            'presentaciones_comerciales' => json_encode(
-                $data['presentaciones_comerciales'],
-                JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR
-            ),
         ];
     }
 

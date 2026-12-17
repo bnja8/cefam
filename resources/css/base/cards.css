@@ -27,10 +27,16 @@
 .flash-error { color: #991b1b; background: #fef2f2; border-color: #fecaca; }
 .flash ul { margin: 6px 0 0; padding-left: 17px; }
 .pagination-wrap { padding: 12px 18px; }
-.record-pagination { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.record-pagination { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .record-pagination-label { flex: 1; text-align: center; color: var(--muted, #64748b); font-size: 12px; }
 .record-pagination .pagination-disabled { color: var(--muted, #64748b); cursor: not-allowed; opacity: .6; }
+.record-pagination-summary { flex: 1 1 100%; color: var(--muted, #64748b); font-size: 12px; }
+.record-pagination-controls { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; }
+.record-pagination-mobile-label { display: none; color: var(--muted, #64748b); font-size: 12px; }
 @media (max-width: 480px) {
-    .record-pagination { gap: 6px; }
+    .record-pagination { justify-content: center; gap: 6px; }
     .record-pagination .btn { padding-right: 7px; padding-left: 7px; }
+    .record-pagination-summary { text-align: center; }
+    .record-pagination-edge, .record-pagination-page, .record-pagination-ellipsis { display: none; }
+    .record-pagination-mobile-label { display: inline; }
 }

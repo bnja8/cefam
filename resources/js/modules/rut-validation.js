@@ -1,3 +1,4 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
 // Valida y normaliza los RUT ingresados en formularios.
 const cleanRut = (rut) /* Conserva solo los caracteres válidos del RUT. */ => String(rut ?? '').replace(/[\s.-]/g, '').toUpperCase();
 const formatRut = (rut) => {

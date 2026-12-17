@@ -1,9 +1,10 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends('layouts.app')
 @section('content')
     <x-page-header title="Cola de atención médica" description="Solo muestra episodios con evaluación inicial completada y habilitados para consulta médica.">
         <x-slot:actions>
             <a class="btn btn-outline" href="{{ route('patients.followups.index') }}">Seguimientos y controles</a>
-            @if (auth()->user()->hasRoutePermissions('patients.queue.index'))
+            @if ($canViewQueue)
                 <a class="btn btn-outline" href="{{ route('patients.queue.index') }}">Cola de evaluación inicial</a>
             @endif
         </x-slot:actions>
@@ -12,6 +13,7 @@
     @if (session('status'))<div class="notice notice-info" role="status">{{ session('status') }}</div>@endif
     @if ($errors->has('ingreso'))<div class="notice notice-warning" role="alert">{{ $errors->first('ingreso') }}</div>@endif
 
+    @if (! $partialListingId || $partialListingId === 'patients.consultations.queue.disponibles_page')
     <section class="card" aria-labelledby="medical-available-title">
         <div class="card-header">
             <div><h2 class="card-title" id="medical-available-title">Disponibles para atención</h2><p class="muted">Episodios evaluados que ningún médico ha tomado todavía.</p></div>
@@ -44,7 +46,9 @@
         </div>
         <div class="card-body"><x-record-pagination :paginator="$available" /></div>
     </section>
+    @endif
 
+    @if (! $partialListingId || $partialListingId === 'patients.consultations.queue.asignados_page')
     <section class="card" aria-labelledby="medical-assigned-title">
         <div class="card-header">
             <div><h2 class="card-title" id="medical-assigned-title">Asignados a mí</h2><p class="muted">Episodios que tomaste y cuya consulta aún no has iniciado.</p></div>
@@ -77,7 +81,9 @@
         </div>
         <div class="card-body"><x-record-pagination :paginator="$assignedToMe" /></div>
     </section>
+    @endif
 
+    @if (! $partialListingId || $partialListingId === 'patients.consultations.queue.en_consulta_page')
     <section class="card" aria-labelledby="medical-progress-title">
         <div class="card-header">
             <div><h2 class="card-title" id="medical-progress-title">En consulta</h2><p class="muted">La acción para abrir la consulta solo está disponible para el médico asignado.</p></div>
@@ -103,4 +109,5 @@
         </div>
         <div class="card-body"><x-record-pagination :paginator="$inProgress" /></div>
     </section>
+    @endif
 @endsection

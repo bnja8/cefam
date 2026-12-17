@@ -1,4 +1,5 @@
 <?php
+// Propósito: Orquesta reglas de negocio y operaciones de base de datos que mantienen la consistencia del dominio.
 
 namespace App\Services\Prescriptions;
 
@@ -40,7 +41,7 @@ class PrescriptionQueryService
                     fn ($query) => $query->whereRaw('1 = 0')
                 )
                 ->when($activeProfessionals, fn ($query) => $query->where('activo', true))
-                ->orderBy('apellidoPaterno')->orderBy('apellidoMaterno')->orderBy('nombre')
+                ->tap(fn ($query) => PersonName::orderBy($query, 'personal_salud'))
                 ->get(['rut', PersonName::expression('personal_salud', 'nombre_completo'), 'tipo_profesional']),
         ];
     }
@@ -86,15 +87,16 @@ class PrescriptionQueryService
             })
             ->orderByDesc('recetas.fecha_registro')
             ->orderByDesc('recetas.receta_id')
-            ->paginate(15)
+            ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('page'))
             ->withQueryString();
         $prescriptionIds = $prescriptions->getCollection()->pluck('receta_id')->filter()->values()->all();
         $dispensedByProduct = DB::table('entrega_detalle')
             ->join('entregas', 'entregas.entrega_id', '=', 'entrega_detalle.entrega_id')
+            ->join('lotes', 'lotes.lote_id', '=', 'entrega_detalle.lote_id')
             ->where('entregas.estado', 'CONFIRMADA')
-            ->select('entregas.receta_id', 'entrega_detalle.producto_id')
+            ->select('entregas.receta_id', 'lotes.producto_id')
             ->selectRaw('SUM(entrega_detalle.cantidad) as cantidad_dispensada')
-            ->groupBy('entregas.receta_id', 'entrega_detalle.producto_id');
+            ->groupBy('entregas.receta_id', 'lotes.producto_id');
         $details = DB::table('receta_detalle')
             ->join('productos', 'productos.producto_id', '=', 'receta_detalle.producto_id')
             ->leftJoin('unidades_medida', 'unidades_medida.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')

@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 {{-- Renderiza el centro de alertas operativas y su historial. --}}
 @extends('layouts.app')
 @section('content')
@@ -22,7 +23,8 @@
         </div>
 
         <div class="card-body">
-            <form action="{{ route('alerts.map') }}" method="get" class="form-grid alert-search-form" data-live-search>
+            <form action="{{ route('alerts.map.pagination.search') }}" method="post" class="form-grid alert-search-form" data-live-search>
+                @csrf
                 <div class="form-group">
                     <label for="buscar-alerta">Producto o número de lote</label>
                     <input class="form-control" id="buscar-alerta" name="buscar_alerta" value="{{ $alertFilters['buscar_alerta'] ?? '' }}" placeholder="Nombre del producto o lote">
@@ -147,12 +149,13 @@
                 <h2 class="card-title"><i class="fa-solid fa-clock-rotate-left"></i> Historial de Alertas</h2>
                 <p>Registro de responsables, cambios, seguimientos y fecha de cada acción.</p>
             </div>
-            <a class="btn btn-primary" href="{{ route('alerts.history.export', $historyFilters) }}">
+            <a class="btn btn-primary" href="{{ route('alerts.history.export', $historyFilters) }}" data-no-partial-navigation>
                 <i class="fa-solid fa-file-excel" aria-hidden="true"></i> Descargar Excel
             </a>
         </div>
         <div class="card-body">
-        <form action="{{ route('alerts.history') }}" method="get" class="form-grid report-filter-form alert-search-form alert-history-filters" data-live-search>
+        <form action="{{ route('alerts.history.pagination.search') }}" method="post" class="form-grid report-filter-form alert-search-form alert-history-filters" data-live-search>
+            @csrf
             <div class="form-group">
                 <label for="buscar-historial-alertas">Buscar en el historial</label>
                 <input class="form-control" id="buscar-historial-alertas" name="buscar_historial" value="{{ $historyFilters['buscar_historial'] ?? '' }}" placeholder="Producto, lote, n.º de alerta, usuario o detalle">

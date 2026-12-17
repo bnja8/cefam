@@ -1,4 +1,5 @@
 <?php
+// Propósito: Define configuración central del sistema y permite sobreescribir valores mediante variables de entorno.
 // Define la configuración de cache.
 
 

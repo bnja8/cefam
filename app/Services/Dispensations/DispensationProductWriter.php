@@ -1,4 +1,5 @@
 <?php
+// Propósito: Orquesta reglas de negocio y operaciones de base de datos que mantienen la consistencia del dominio.
 
 namespace App\Services\Dispensations;
 
@@ -95,7 +96,6 @@ class DispensationProductWriter
                 'public_id' => (string) Str::uuid(),
                 'entrega_id' => $deliveryId,
                 'lote_id' => $lot->lote_id,
-                'producto_id' => $product->producto_id,
                 'cantidad' => $lot->cantidad_asignada,
                 'producto_nombre_snapshot' => $isSos
                     ? $product->nombre
@@ -138,7 +138,6 @@ class DispensationProductWriter
             }
             if ($product->es_controlado) {
                 DB::table('movimientos_controlados')->insert([
-                    'producto_id' => $product->producto_id,
                     'sede_id' => $sedeId,
                     'lote_id' => $lot->lote_id,
                     'tipo_movimiento' => 'SALIDA',

@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends('layouts.app')
 @section('content')
     <x-page-header :title="$screen === 'create' ? 'Registrar movimiento controlado' : ($screen === 'reconcile' ? 'Conciliar existencias controladas' : 'Libro Digital de Controlados')" description="Registro cronológico de movimientos con confirmación de identidad del usuario autorizado">

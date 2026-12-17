@@ -1,4 +1,5 @@
 <?php
+// Propósito: Verifica una conducta funcional o estructural y protege una regla frente a regresiones.
 
 namespace Tests\Feature;
 
@@ -7,6 +8,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\MySqlTestSafety;
 use Tests\TestCase;
 
 class InstitutionalCatalogMigrationTest extends TestCase
@@ -24,9 +26,7 @@ class InstitutionalCatalogMigrationTest extends TestCase
         $this->originalDefaultConnection = config('database.default');
         $connection = config("database.connections.{$this->originalDefaultConnection}");
         if (($connection['driver'] ?? null) === 'mysql') {
-            if (($connection['database'] ?? null) !== 'cefam_testing') {
-                throw new \RuntimeException('Catalog migration tests refuse an unauthorized MySQL database.');
-            }
+            MySqlTestSafety::assertCurrentConnection($this->originalDefaultConnection);
             $connection['prefix'] = self::MYSQL_TABLE_PREFIX;
         } else {
             $connection['database'] = ':memory:';

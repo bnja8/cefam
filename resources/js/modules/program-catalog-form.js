@@ -1,3 +1,4 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
 export const initializeProgramCatalogForms = () => {
     document.querySelectorAll('[data-program-catalog-form]').forEach((form) => {
         const site = form.querySelector('[data-program-site]');

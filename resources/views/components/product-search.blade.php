@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @props([
     'id',
     'name' => null,
@@ -63,6 +64,7 @@
                     value="{{ $product->producto_id }}"
                     data-controlled="{{ (int) ($product->es_controlado ?? false) }}"
                     data-stock="{{ $product->stock_disponible ?? '' }}"
+                    data-image-url="{{ $product->imagen_url ?? '' }}"
                     selected
                 >{{ $product->nombre }}</option>
             @endif

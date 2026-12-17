@@ -1,4 +1,5 @@
 <?php
+// Propósito: Coordina las solicitudes HTTP, aplica autorización y transforma datos para una interfaz o respuesta JSON.
 
 namespace App\Http\Controllers\Inventory;
 
@@ -64,7 +65,7 @@ class InstitutionalInventoryController extends Controller
                 'productos.tipo_control_legal'
             )
             ->orderBy('productos.nombre')
-            ->paginate(25, ['*'], 'productos_page')
+            ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('productos_page'), ['*'], 'productos_page')
             ->withQueryString();
 
         $today = today()->toDateString();

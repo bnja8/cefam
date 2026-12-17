@@ -1,4 +1,5 @@
 <?php
+// Propósito: Verifica una conducta funcional o estructural y protege una regla frente a regresiones.
 
 namespace Tests\Feature;
 
@@ -17,7 +18,6 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Foundation\Testing\RefreshDatabaseState;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -25,11 +25,14 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Tests\Support\MySqlTestSafety;
 use Tests\TestCase;
 
 class MySqlDispensationConcurrencyTest extends TestCase
 {
     private bool $testDatabasePrepared = false;
+
+    private string $testDatabaseName = '';
 
     private string $lockConnectionName = 'mysql_dispensation_lock_holder';
 
@@ -37,19 +40,18 @@ class MySqlDispensationConcurrencyTest extends TestCase
     {
         parent::setUp();
 
-        $connection = config('database.connections.'.DB::getDefaultConnection());
-        if (($connection['driver'] ?? null) !== 'mysql') {
+        if (DB::getDriverName() !== 'mysql') {
             $this->markTestSkipped('Esta prueba requiere MySQL.');
         }
-        if (($connection['database'] ?? null) !== 'cefam_testing'
-            || ($connection['host'] ?? null) !== '127.0.0.1'
-            || (string) ($connection['port'] ?? '') !== '3306'
-            || ($connection['username'] ?? null) !== 'cefam_test') {
-            throw new \RuntimeException('La prueba de concurrencia rechaza un destino MySQL que no sea cefam_testing.');
-        }
 
+        MySqlTestSafety::assertCurrentConnection();
+        $this->testDatabaseName = 'cefam_mysql_test_'.gmdate('Ymd_His').'_'.bin2hex(random_bytes(5));
+        MySqlTestSafety::createEmptyDatabase($this->testDatabaseName);
+        MySqlTestSafety::useDatabase($this->testDatabaseName);
         $this->testDatabasePrepared = true;
-        Artisan::call('migrate:fresh', ['--force' => true]);
+        if (Artisan::call('migrate', ['--force' => true]) !== 0) {
+            throw new \RuntimeException('No se pudieron aplicar las migraciones a la base aislada de concurrencia.');
+        }
         config(['app.administrator_initial_password' => 'MySQL-concurrency-test-secret-2026']);
         $this->seed();
         $this->seed(DemoDataSeeder::class);
@@ -68,8 +70,7 @@ class MySqlDispensationConcurrencyTest extends TestCase
                 }
                 DB::purge($this->lockConnectionName);
             }
-            Artisan::call('migrate:fresh', ['--force' => true]);
-            RefreshDatabaseState::$migrated = false;
+            MySqlTestSafety::useDatabase(MySqlTestSafety::rootDatabase());
         }
 
         parent::tearDown();
@@ -228,9 +229,10 @@ class MySqlDispensationConcurrencyTest extends TestCase
         }
         $this->assertSame(21.0, (float) DB::table('entrega_detalle')
             ->join('entregas', 'entregas.entrega_id', '=', 'entrega_detalle.entrega_id')
+            ->join('lotes', 'lotes.lote_id', '=', 'entrega_detalle.lote_id')
             ->where('entregas.receta_id', $prescription->receta_id)
             ->where('entregas.estado', 'CONFIRMADA')
-            ->where('entrega_detalle.producto_id', $productId)
+            ->where('lotes.producto_id', $productId)
             ->sum('entrega_detalle.cantidad'));
         DB::table('dispensation_concurrency_barrier')->where('run_id', $runId)->delete();
         DB::table('dispensation_concurrency_barrier')->where('run_id', $partialRunId)->delete();
@@ -740,7 +742,8 @@ class MySqlDispensationConcurrencyTest extends TestCase
             'sede_id' => $siteId,
             'categoria_id' => $categoryId,
             'unidad_base_inventario_id' => $baseUnitId,
-            'es_controlado' => true,
+            'tipo_producto' => 'MEDICAMENTO',
+            'tipo_control_legal' => 'OTRO',
             'activo' => true,
         ]);
         $lotId = DB::table('lotes')->insertGetId([
@@ -838,7 +841,8 @@ class MySqlDispensationConcurrencyTest extends TestCase
             'sede_id' => $siteId,
             'categoria_id' => $categoryId,
             'unidad_base_inventario_id' => $baseUnitId,
-            'es_controlado' => true,
+            'tipo_producto' => 'MEDICAMENTO',
+            'tipo_control_legal' => 'OTRO',
             'activo' => true,
         ]);
         $lotId = DB::table('lotes')->insertGetId([
@@ -2116,10 +2120,11 @@ class MySqlDispensationConcurrencyTest extends TestCase
             'estado_recepcion' => 'EN_CUARENTENA',
         ]);
         $this->assertSame(1, DB::table('resoluciones_recepcion')
-            ->where('remesa_id', $shipment->remesa_id)
-            ->where('remesa_detalle_id', $detail->remesa_detalle_id)
-            ->where('decision', 'LIBERAR_CUARENTENA')
-            ->where('cantidad', 7)
+            ->join('remesa_detalle', 'remesa_detalle.remesa_detalle_id', '=', 'resoluciones_recepcion.remesa_detalle_id')
+            ->where('remesa_detalle.remesa_id', $shipment->remesa_id)
+            ->where('resoluciones_recepcion.remesa_detalle_id', $detail->remesa_detalle_id)
+            ->where('resoluciones_recepcion.decision', 'LIBERAR_CUARENTENA')
+            ->where('resoluciones_recepcion.cantidad', 7)
             ->count());
         $movement = DB::table('movimientos_inventario')
             ->where('referencia_tipo', 'REMESA')
@@ -2389,8 +2394,8 @@ class MySqlDispensationConcurrencyTest extends TestCase
         $this->assertSame('APROBADA', DB::table('solicitudes_ajuste_grupos')
             ->where('grupo_ajuste_id', $groupId)
             ->value('estado'));
-        $this->assertSame('APROBADA', DB::table('solicitudes_ajuste_inventario')
-            ->where('solicitud_ajuste_id', $requestId)
+        $this->assertSame('APROBADA', DB::table('solicitudes_ajuste_grupos')
+            ->where('grupo_ajuste_id', $groupId)
             ->value('estado'));
         $this->assertSame($stockBefore + 5, (float) DB::table('inventario')
             ->where('lote_id', $lot->lote_id)
@@ -2674,6 +2679,15 @@ class MySqlDispensationConcurrencyTest extends TestCase
                 $command = escapeshellarg(PHP_BINARY).' '.escapeshellarg($script).' '
                     .implode(' ', array_map('escapeshellarg', $arguments));
                 $pipes = [];
+                $environment['APP_ENV'] = 'testing';
+                $environment['DB_CONNECTION'] = 'mysql';
+                $environment['DB_DATABASE'] = $this->testDatabaseName;
+                $environment['DB_HOST'] = '127.0.0.1';
+                $environment['DB_PORT'] = '3306';
+                $environment['DB_USERNAME'] = 'cefam_test';
+                $environment['CEFA_MYSQL_TEST_DATABASE'] = $this->testDatabaseName;
+                $environment['CEFA_MYSQL_TEST_ROOT_DATABASE'] = MySqlTestSafety::rootDatabase();
+                $environment['DB_PASSWORD'] = $_ENV['DB_PASSWORD'] ?? $_SERVER['DB_PASSWORD'] ?? getenv('DB_PASSWORD');
                 $process = proc_open($command, [
                     0 => ['pipe', 'r'],
                     1 => ['pipe', 'w'],

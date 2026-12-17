@@ -1,4 +1,5 @@
 <?php
+// Propósito: Implementa un caso de uso concreto y reutilizable sobre el dominio de la aplicación.
 
 namespace App\Actions\Supplies;
 
@@ -7,6 +8,7 @@ use App\Services\Alerts\StockAlertService;
 use App\Services\Audit\AuditLogger;
 use App\Services\Inventory\InventoryKardexService;
 use App\Services\Sedes\SedeContext;
+use App\Services\Supplies\ReceiptResolutionWriter;
 use App\Support\Inventory\InventoryQuantitySnapshot;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -24,7 +26,8 @@ class SupplyReceiptResolutionAction
         int $detailId,
         AuditLogger $audit,
         StockAlertService $alerts,
-        InventoryKardexService $kardex
+        InventoryKardexService $kardex,
+        ReceiptResolutionWriter $resolutionWriter
     ): RedirectResponse|JsonResponse {
         $this->authorize($audit);
         $data = $request->validate([
@@ -39,7 +42,7 @@ class SupplyReceiptResolutionAction
         ]);
         $sedeId = app(SedeContext::class)->writeSedeId();
 
-        DB::transaction(function () use ($data, $shipmentPublicId, $detailId, $sedeId, $audit, $alerts, $kardex): void {
+        DB::transaction(function () use ($data, $shipmentPublicId, $detailId, $sedeId, $audit, $alerts, $kardex, $resolutionWriter): void {
             $shipment = DB::table('remesas')
                 ->where('public_id', $shipmentPublicId)
                 ->where('sede_id', $sedeId)
@@ -143,9 +146,7 @@ class SupplyReceiptResolutionAction
                 DB::table('remesa_detalle')->where('remesa_detalle_id', $detailId)->increment('cantidad_rechazada', $quantity);
             }
 
-            DB::table('resoluciones_recepcion')->insert([
-                'remesa_id' => $shipment->remesa_id,
-                'remesa_detalle_id' => $detailId,
+            $resolutionWriter->insertForDetail($detail, [
                 'decision' => $data['decision'],
                 'cantidad' => $quantity,
                 'motivo' => trim($data['motivo']),

@@ -1,10 +1,12 @@
 <?php
+// Propósito: Carga datos semilla de forma coherente con las reglas y dependencias del dominio.
 
 // Carga datos iniciales de database seeder.
 
 namespace Database\Seeders;
 
 use App\Services\Patients\PatientFileService;
+use App\Services\People\PersonaService;
 use App\Services\Sedes\SiteRoleTemplateService;
 use App\Support\People\Rut;
 use Illuminate\Database\Seeder;
@@ -29,7 +31,6 @@ class DatabaseSeeder extends Seeder
             ['tecnico-farmaceutico', 'Técnico Farmacéutico', 'Operación de farmacia e inventario'],
             ['quimico-farmaceutico', 'Químico Farmacéutico', 'Supervisa tratamientos farmacológicos e inventario'],
             ['personal-administrativo', 'Personal Administrativo', 'Registro de datos personales e ingresos de pacientes'],
-            ['tens', 'TENS', 'Registro de ingresos y observaciones de pacientes'],
             ['enfermeria', 'Enfermería', 'Evaluación inicial y antecedentes de pacientes'],
             ['profesional-de-salud', 'Profesional de Salud', 'Evaluación inicial y antecedentes de pacientes'],
         ] as [$slug, $name, $description]) {
@@ -96,16 +97,25 @@ class DatabaseSeeder extends Seeder
             ]);
         }
 
+        $staffRut = Rut::limpiarRut('12.345.678-5');
+        $identity = [
+            'rut' => $staffRut,
+            'nombre' => 'María',
+            'apellidoPaterno' => 'González',
+            'apellidoMaterno' => 'López',
+            'fecha_nacimiento' => '1958-03-12',
+            'telefono' => '912345678',
+        ];
+        $staffPersonaId = app(PersonaService::class)->createIfMissing($identity);
         DB::table('personal_salud')->insertOrIgnore([
             'sede_id' => $defaultSedeId,
             'creado_at' => now(),
             'public_id' => (string) Str::uuid(),
-            'rut' => Rut::limpiarRut('12.345.678-5'),
-            'nombre' => 'Camila',
-            'apellidoPaterno' => 'Fuentes',
-            'apellidoMaterno' => 'Soto',
+            'rut' => $staffRut,
+            'persona_id' => $staffPersonaId,
             'tipo_profesional' => 'Médico Cirujano',
         ]);
+        app(PersonaService::class)->syncContactClaims($staffRut);
 
         $samplePatients = [
             ['rut' => '12.345.678-5', 'nombre' => 'María', 'apellidoPaterno' => 'González', 'apellidoMaterno' => 'López', 'fecha_nacimiento' => '1958-03-12', 'telefono' => '912345678'],
@@ -115,10 +125,15 @@ class DatabaseSeeder extends Seeder
         $patientFiles = app(PatientFileService::class);
         foreach ($samplePatients as $patient) {
             $patient['rut'] = Rut::limpiarRut($patient['rut']);
-            DB::table('pacientes')->insertOrIgnore($patient + [
+            $personaId = app(PersonaService::class)->createIfMissing($patient);
+            $patientData = $patient;
+            unset($patientData['nombre'], $patientData['apellidoPaterno'], $patientData['apellidoMaterno'], $patientData['fecha_nacimiento'], $patientData['telefono']);
+            DB::table('pacientes')->insertOrIgnore($patientData + [
+                'persona_id' => $personaId,
                 'public_id' => (string) Str::uuid(),
                 'activo' => true,
             ]);
+            app(PersonaService::class)->syncContactClaims($patient['rut']);
             $patientFiles->ensureForPatient($patient['rut']);
         }
 
@@ -131,12 +146,12 @@ class DatabaseSeeder extends Seeder
             throw new \RuntimeException('Ejecuta primero las migraciones farmacéuticas para crear las unidades de medida.');
         }
         $products = [
-            ['MED-001', 'Paracetamol 500 mg', false],
-            ['MED-002', 'Amoxicilina 500 mg', false],
-            ['MED-003', 'Losartán 50 mg', false],
-            ['MED-004', 'Metformina 850 mg', false],
+            ['MED-001', 'Paracetamol 500 mg'],
+            ['MED-002', 'Amoxicilina 500 mg'],
+            ['MED-003', 'Losartán 50 mg'],
+            ['MED-004', 'Metformina 850 mg'],
         ];
-        foreach ($products as [$code, $name, $controlled]) {
+        foreach ($products as [$code, $name]) {
             DB::table('productos')->insertOrIgnore([
                 'sede_id' => $defaultSedeId,
                 'public_id' => (string) Str::uuid(),
@@ -146,9 +161,7 @@ class DatabaseSeeder extends Seeder
                 'categoria_id' => $categoryId,
                 'unidad_base_inventario_id' => $baseUnitId,
                 'tipo_producto' => 'MEDICAMENTO',
-                'es_medicamento' => true,
                 'via_administracion' => 'ORAL',
-                'es_controlado' => $controlled,
                 'activo' => true,
             ]);
             $productId = DB::table('productos')->where('numero_serie', $code)->value('producto_id');

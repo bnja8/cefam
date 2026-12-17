@@ -1,4 +1,5 @@
 <?php
+// Propósito: Define configuración central del sistema y permite sobreescribir valores mediante variables de entorno.
 
 return [
     'modules' => [
@@ -239,22 +240,26 @@ return [
         'supplies.products.search' => ['supplies.view', 'supplies.request'],
         'supplies.shipments.store' => ['supplies.view', 'supplies.receive'],
         'inventory.catalog' => ['inventory.view', 'inventory.products.view'],
+        'inventory.catalog.page' => ['inventory.view', 'inventory.products.view'],
         'inventory.catalog.index' => ['inventory.view', 'inventory.products.view'],
         'products.create' => ['inventory.view', 'inventory.products.manage'],
         'products.store' => ['inventory.view', 'inventory.products.manage'],
         'products.edit' => ['inventory.view', 'inventory.products.manage'],
         'products.update' => ['inventory.view', 'inventory.products.manage'],
         'categories.index' => ['inventory.view', 'inventory.catalog.view'],
+        'categories.index.page' => ['inventory.view', 'inventory.catalog.view'],
         'categories.create' => ['inventory.view', 'inventory.catalog.manage'],
         'categories.store' => ['inventory.view', 'inventory.catalog.manage'],
         'categories.edit' => ['inventory.view', 'inventory.catalog.manage'],
         'categories.update' => ['inventory.view', 'inventory.catalog.manage'],
         'locations.create' => ['inventory.view', 'inventory.catalog.manage'],
         'locations.index' => ['inventory.view', 'inventory.catalog.view'],
+        'locations.index.page' => ['inventory.view', 'inventory.catalog.view'],
         'locations.store' => ['inventory.view', 'inventory.catalog.manage'],
         'locations.edit' => ['inventory.view', 'inventory.catalog.manage'],
         'locations.update' => ['inventory.view', 'inventory.catalog.manage'],
         'inventory.transfers.index' => ['inventory.view', 'inventory.transfer'],
+        'inventory.transfers.index.page' => ['inventory.view', 'inventory.transfer'],
         'inventory.transfer.form' => ['inventory.view', 'inventory.transfer'],
         'inventory.transfer' => ['inventory.view', 'inventory.transfer'],
         'inventory.receive.form' => ['inventory.view', 'supplies.receive'],
@@ -296,6 +301,7 @@ return [
         'dispensations.select-patient' => ['patients.view', 'dispensations.view', 'dispensations.create'],
         'dispensations.products' => ['dispensations.view', 'dispensations.create'],
         'dispensations.products.search' => ['dispensations.view', 'dispensations.create'],
+        'dispensations.products.fefo' => ['dispensations.view', 'dispensations.create'],
         'dispensations.index' => ['dispensations.view', 'dispensations.create'],
         'controlled-ledger.options' => ['controlled-ledger.view', 'controlled-ledger.create'],
         'controlled-ledger.reconciliation-options' => ['controlled-ledger.view', 'controlled-ledger.reconcile'],
@@ -374,6 +380,7 @@ return [
         'facilities.boxes.store' => ['facilities.view', 'facilities.manage'],
         'facilities.cities' => [],
         'inventory.institutional' => ['inventory.view_consolidated'],
+        'inventory.institutional.page' => ['inventory.view_consolidated'],
         'inventory.institutional.product-sites' => ['inventory.view_consolidated'],
     ],
     'role_defaults' => [

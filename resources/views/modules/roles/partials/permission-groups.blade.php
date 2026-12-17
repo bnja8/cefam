@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @php($moduleIcons = [
     'dashboard' => 'fa-chart-pie',
     'patients' => 'fa-user-group',

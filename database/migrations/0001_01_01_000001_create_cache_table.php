@@ -1,4 +1,5 @@
 <?php
+// Propósito: Migra incrementalmente la estructura o los datos y conserva una reversión segura cuando el contexto lo permite.
 // Actualiza el esquema de datos: 0001 01 01 000001 create cache table.
 
 

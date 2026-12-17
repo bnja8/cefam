@@ -1,4 +1,5 @@
 <?php
+// Propósito: Migra incrementalmente la estructura o los datos y conserva una reversión segura cuando el contexto lo permite.
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
@@ -35,11 +36,26 @@ return new class extends Migration
             }
         });
 
-        DB::table('entregas')
+        $deliveryQuery = DB::table('entregas')
             ->join('pacientes', 'pacientes.rut', '=', 'entregas.paciente_rut')
-            ->leftJoin('personas_autorizadas', 'personas_autorizadas.persona_autorizada_id', '=', 'entregas.persona_autorizada_id')
-            ->orderBy('entregas.entrega_id')
-            ->select([
+            ->leftJoin('personas_autorizadas', 'personas_autorizadas.persona_autorizada_id', '=', 'entregas.persona_autorizada_id');
+
+        if (Schema::hasTable('personas')) {
+            $deliveryQuery
+                ->join('personas as paciente_persona', 'paciente_persona.rut', '=', 'pacientes.rut')
+                ->leftJoin('personas as autorizada_persona', 'autorizada_persona.rut', '=', 'personas_autorizadas.rut')
+                ->select([
+                    'entregas.entrega_id',
+                    'paciente_persona.nombres as paciente_nombre',
+                    'paciente_persona.apellido_paterno as paciente_apellido_paterno',
+                    'paciente_persona.apellido_materno as paciente_apellido_materno',
+                    'personas_autorizadas.rut as persona_autorizada_rut',
+                    'autorizada_persona.nombres as persona_autorizada_nombre',
+                    'autorizada_persona.apellido_paterno as persona_autorizada_apellido_paterno',
+                    'autorizada_persona.apellido_materno as persona_autorizada_apellido_materno',
+                ]);
+        } else {
+            $deliveryQuery->select([
                 'entregas.entrega_id',
                 'pacientes.nombre as paciente_nombre',
                 'pacientes.apellidoPaterno as paciente_apellido_paterno',
@@ -48,7 +64,11 @@ return new class extends Migration
                 'personas_autorizadas.nombre as persona_autorizada_nombre',
                 'personas_autorizadas.apellidoPaterno as persona_autorizada_apellido_paterno',
                 'personas_autorizadas.apellidoMaterno as persona_autorizada_apellido_materno',
-            ])
+            ]);
+        }
+
+        $deliveryQuery
+            ->orderBy('entregas.entrega_id')
             ->chunk(500, function ($deliveries) {
                 foreach ($deliveries as $delivery) {
                     $snapshots = [

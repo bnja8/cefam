@@ -1,4 +1,5 @@
 <?php
+// Propósito: Orquesta reglas de negocio y operaciones de base de datos que mantienen la consistencia del dominio.
 
 namespace App\Services\Records;
 
@@ -16,7 +17,12 @@ class RecordAccessService
         'catalogo', 'ajustes', 'roles', 'tratamientos', 'sedes', 'edificios', 'boxes',
     ];
 
-    public function createContext(Request $request, string $section, string $publicId): array
+    public function createContext(
+        Request $request,
+        string $section,
+        string $publicId,
+        ?int $expiresAfterMinutes = null
+    ): array
     {
         abort_unless(
             $request->user()
@@ -25,7 +31,7 @@ class RecordAccessService
             403
         );
 
-        $minutes = max(1, (int) config('record_access.link_ttl_minutes', 10));
+        $minutes = max(1, $expiresAfterMinutes ?? (int) config('record_access.link_ttl_minutes', 10));
         $expires = now()->addMinutes($minutes);
         $contextId = Str::random(64);
 
@@ -66,10 +72,11 @@ class RecordAccessService
         string $section,
         string $publicId,
         array $parameters = [],
-        ?Request $request = null
+        ?Request $request = null,
+        ?int $expiresAfterMinutes = null
     ): string {
         $request ??= request();
-        $context = $this->createContext($request, $section, $publicId);
+        $context = $this->createContext($request, $section, $publicId, $expiresAfterMinutes);
         $parameters['contexto'] = $context['contexto'];
 
         return URL::temporarySignedRoute(

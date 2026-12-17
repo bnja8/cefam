@@ -1,9 +1,14 @@
 <?php
+// Propósito: Participa en el arranque de la aplicación y registra componentes necesarios.
 
 // Configura el inicio de la aplicación.
 
 use App\Http\Middleware\AuthorizeRoutePermission;
+use App\Http\Middleware\EnsureAccountSessionCurrent;
 use App\Http\Middleware\NormalizeRutInput;
+use App\Http\Middleware\NormalizePaginationUrl;
+use App\Http\Middleware\ReturnPaginationFragment;
+use App\Http\Middleware\RequirePasswordChange;
 use App\Http\Middleware\ValidateRecordContext;
 use App\Http\Middleware\ValidateSiteScopeContext;
 use App\Services\Authentication\LoginAttemptCooldown;
@@ -44,10 +49,16 @@ return Application::configure(basePath: dirname(__DIR__))
         // En web, normaliza el RUT antes de autorizar; la bitácora registra las acciones que ya pasaron el control de permisos.
         $middleware->web(append: [
             NormalizeRutInput::class,
+            EnsureAccountSessionCurrent::class,
+            RequirePasswordChange::class,
             AuthorizeRoutePermission::class,
+            NormalizePaginationUrl::class,
+            ReturnPaginationFragment::class,
         ]);
         $middleware->api(append: [
             NormalizeRutInput::class,
+            EnsureAccountSessionCurrent::class,
+            RequirePasswordChange::class,
         ]);
         $middleware->alias([
             'record.context' => ValidateRecordContext::class,

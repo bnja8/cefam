@@ -1,4 +1,5 @@
 <?php
+// Propósito: Coordina las solicitudes HTTP, aplica autorización y transforma datos para una interfaz o respuesta JSON.
 
 
 namespace App\Http\Controllers\DeliveryOrders;
@@ -9,6 +10,7 @@ use App\Services\Audit\AuditLogger;
 use App\Services\DeliveryOrders\DeliveryOrderData;
 use App\Services\DeliveryOrders\DeliveryOrderLabelService;
 use App\Services\Patients\ClinicalHistoryAccessService;
+use App\View\Presenters\DeliveryPrintLinks;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -21,7 +23,8 @@ class DeliveryOrderController extends Controller
         string $orderPublicId,
         DeliveryOrderData $orderData,
         ClinicalHistoryAccessService $clinicalHistory,
-        AuditLogger $audit
+        AuditLogger $audit,
+        DeliveryPrintLinks $printLinks,
     ): View|JsonResponse
     {
         $orderId = $this->orderId($orderPublicId);
@@ -30,7 +33,9 @@ class DeliveryOrderController extends Controller
 
         return ($request->routeIs('api.v1.*') || $request->expectsJson())
             ? response()->json(['data' => compact('order', 'details')])
-            : view('delivery-orders.show', compact('order', 'details'));
+            : view('delivery-orders.show', compact('order', 'details') + [
+                'labelsUrl' => $printLinks->labels($orderPublicId, $request),
+            ]);
     }
 
     public function receipt(

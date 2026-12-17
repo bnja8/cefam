@@ -1,10 +1,13 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends('layouts.app')
 @section('content')
     <x-page-header title="Detalle de dispensación" description="Consulta los medicamentos entregados e imprime las etiquetas de la orden">
         <x-slot:actions>
-            <button class="btn btn-primary" type="button" data-print-label-url="{{ app(\App\Services\Records\RecordAccessService::class)->signedRoute('delivery-orders.labels', 'entregas', $order->public_id, ['orderPublicId' => $order->public_id]) }}">
-                <i class="fa-solid fa-print" aria-hidden="true"></i> Imprimir etiquetas
-            </button>
+            @if ($labelsUrl)
+                <button class="btn btn-primary" type="button" data-print-label-url="{{ $labelsUrl }}">
+                    <i class="fa-solid fa-print" aria-hidden="true"></i> Imprimir etiquetas
+                </button>
+            @endif
             <a class="btn btn-outline" href="{{ route('dispensations.index') }}">Volver</a>
         </x-slot:actions>
     </x-page-header>

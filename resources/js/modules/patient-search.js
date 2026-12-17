@@ -1,5 +1,20 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
+let dismissalHandlerInitialized = false;
+
 export const initializePatientSearch = () /* Callback que procesa el paso actual. */ => {
+    if (!dismissalHandlerInitialized) {
+        document.addEventListener('click', (event) => {
+            if (event.target.closest('.patient-picker-control')) return;
+            document.querySelectorAll('[data-patient-search-url]').forEach((input) => {
+                input.dispatchEvent(new Event('patient-search:close'));
+            });
+        });
+        dismissalHandlerInitialized = true;
+    }
+
     document.querySelectorAll('[data-patient-search-url]').forEach((input)  => {
+        if (input.dataset.patientSearchInitialized === 'true') return;
+
         const patientValue = document.getElementById(input.dataset.patientValueTarget);
         const results = document.getElementById(input.getAttribute('aria-controls'));
         if (!patientValue || !results) return;
@@ -26,6 +41,8 @@ export const initializePatientSearch = () /* Callback que procesa el paso actual
             input.removeAttribute('aria-activedescendant');
             activeIndex = -1;
         };
+        input.dataset.patientSearchInitialized = 'true';
+        input.addEventListener('patient-search:close', closeResults);
         const showMessage = (message) => {
             results.replaceChildren();
             const element = document.createElement('div');
@@ -43,7 +60,12 @@ export const initializePatientSearch = () /* Callback que procesa el paso actual
                     showMessage('No es posible abrir el ingreso de este paciente.');
                     return;
                 }
-                window.location.assign(url);
+                const navigationEvent = new CustomEvent('app:navigate', {
+                    cancelable: true,
+                    detail: { url },
+                });
+                document.dispatchEvent(navigationEvent);
+                if (!navigationEvent.defaultPrevented) window.location.assign(url);
                 return;
             }
 
@@ -155,9 +177,6 @@ export const initializePatientSearch = () /* Callback que procesa el paso actual
             activeOption.scrollIntoView({ block: 'nearest' });
         });
 
-        document.addEventListener('click', (event)  => {
-            if (!event.target.closest('.patient-picker-control')) closeResults();
-        });
         if (patientValue.value) {
             input.setCustomValidity('');
             updateHelpText(selectedHelpText);

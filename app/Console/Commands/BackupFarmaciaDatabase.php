@@ -1,4 +1,5 @@
 <?php
+// Propósito: Implementa una tarea administrable desde la consola y reporta su resultado.
 
 
 namespace App\Console\Commands;

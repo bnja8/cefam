@@ -1,10 +1,12 @@
 <?php
+// Propósito: Carga datos semilla de forma coherente con las reglas y dependencias del dominio.
 // Carga datos iniciales de administrator seeder.
 
 
 namespace Database\Seeders;
 
 use App\Support\People\Rut;
+use App\Services\People\PersonaService;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -67,7 +69,30 @@ class AdministratorSeeder extends Seeder
 
             if ($previousAccountExists) {
                 $admin = (array) DB::table('usuarios')->where('rut', $previousRut)->first();
+                $identity = DB::table('personas')->where('rut', $previousRut)->first();
+                if ($identity === null || DB::table('personas')->where('rut', $adminRut)->exists()) {
+                    throw new \RuntimeException('No se puede migrar la cuenta administradora: la identidad de origen o destino no es válida.');
+                }
+                foreach (['pacientes', 'personal_salud', 'personas_autorizadas'] as $profileTable) {
+                    if (DB::table($profileTable)->where('rut', $previousRut)->exists()) {
+                        throw new \RuntimeException(
+                            'No se puede cambiar el RUT de la cuenta administradora porque la persona también tiene perfiles asociados.'
+                        );
+                    }
+                }
+
+                DB::table('personas')->insert([
+                    'rut' => $adminRut,
+                    'nombres' => $identity->nombres,
+                    'apellido_paterno' => $identity->apellido_paterno,
+                    'apellido_materno' => $identity->apellido_materno,
+                    'fecha_nacimiento' => $identity->fecha_nacimiento,
+                    'telefono' => $identity->telefono,
+                ]);
+                $personaId = (int) DB::table('personas')->where('rut', $adminRut)->value('persona_id');
                 $admin['rut'] = $adminRut;
+                $admin['persona_id'] = $personaId;
+                $admin['public_id'] = (string) Str::uuid();
                 DB::table('usuarios')->insert($admin);
 
                 foreach (self::USER_RUT_REFERENCES as $table => $columns) {
@@ -77,18 +102,27 @@ class AdministratorSeeder extends Seeder
                 }
 
                 DB::table('usuarios')->where('rut', $previousRut)->delete();
+                $previousPersonaId = DB::table('personas')->where('rut', $previousRut)->value('persona_id');
+                DB::table('person_contact_claims')->where('persona_id', $previousPersonaId)->delete();
+                DB::table('personas')->where('rut', $previousRut)->delete();
             } elseif (! $adminAccountExists) {
-                DB::table('usuarios')->insert([
+                $personaId = app(PersonaService::class)->createIfMissing([
                     'rut' => $adminRut,
-                    'public_id' => (string) Str::uuid(),
                     'nombre' => 'Administración',
                     'apellidoPaterno' => 'CESFAM',
                     'apellidoMaterno' => 'Farmacia',
+                    'fecha_nacimiento' => '1970-01-01',
                     'telefono' => null,
+                ]);
+                DB::table('usuarios')->insert([
+                    'rut' => $adminRut,
+                    'persona_id' => $personaId,
+                    'public_id' => (string) Str::uuid(),
                     'password_hash' => Hash::make($initialPassword),
                     'activo' => true,
                 ]);
             }
+            app(PersonaService::class)->syncContactClaims($adminRut);
 
             $adminRoleId = DB::table('roles')->where('slug', 'gerencia')->value('rol_id');
             DB::table('usuario_rol')->insertOrIgnore([

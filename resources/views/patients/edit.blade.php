@@ -1,9 +1,10 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends('layouts.app')
 @section('content')
     <x-page-header title="Editar paciente" description="Actualiza los datos y el estado de la ficha del paciente." />
     <section class="card">
         <div class="card-body">
-            <form action="{{ app(\App\Services\Records\RecordAccessService::class)->signedRoute('patients.update', 'pacientes', $patient->public_id, ['patientPublicId' => $patient->public_id]) }}" method="post" class="form-grid">
+            <form action="{{ $patient->update_url }}" method="post" class="form-grid">
                 @csrf
                 @method('put')
                 <div class="form-group"><label for="rut">RUT *</label><input class="form-control" id="rut" name="rut" value="{{ old('rut', $patient->rut) }}" required maxlength="12" readonly data-rut-input aria-describedby="rut-error"><small id="rut-error" class="field-error" data-rut-error aria-live="polite"></small></div>
@@ -19,7 +20,7 @@
                 <div class="form-group"><label for="direccion">Dirección</label><input class="form-control" id="direccion" name="direccion" value="{{ old('direccion', $patient->direccion) }}" maxlength="180" autocomplete="street-address"></div>
                 <div class="form-group"><label for="comuna">Comuna</label><select class="form-control" id="comuna" name="comuna"><option value="">Selecciona una comuna</option>@foreach ($communeSuggestions as $commune)<option value="{{ $commune }}" @selected(old('comuna', $patient->comuna) === $commune)>{{ $commune }}</option>@endforeach</select></div>
                 <label class="check-label"><input type="checkbox" name="activo" value="1" @checked(old('activo', $patient->activo))> Paciente activo</label>
-                <div class="form-actions"><button class="btn btn-primary" type="submit">Guardar cambios</button><a class="btn btn-outline" href="{{ app(\App\Services\Records\RecordAccessService::class)->signedRoute('patients.file', 'fichas', $patient->ficha_public_id, ['fichaPublicId' => $patient->ficha_public_id]) }}">Cancelar</a></div>
+                <div class="form-actions"><button class="btn btn-primary" type="submit">Guardar cambios</button><a class="btn btn-outline" href="{{ $cancelUrl }}">Cancelar</a></div>
             </form>
         </div>
     </section>

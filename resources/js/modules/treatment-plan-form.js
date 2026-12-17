@@ -1,4 +1,24 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
+let productRouteListenerInitialized = false;
+
 export const initializeTreatmentPlanForm = () => {
+    if (!productRouteListenerInitialized) {
+        document.addEventListener('change', (event) => {
+            const productSelect = event.target.closest('.treatment-medicine-row [data-product-select]');
+            if (!productSelect) return;
+
+            const routeSelect = productSelect.closest('.treatment-medicine-row')
+                ?.querySelector('[data-treatment-administration-route]');
+            if (!routeSelect) return;
+
+            const catalogRoute = productSelect.selectedOptions[0]?.dataset.route || '';
+            routeSelect.value = [...routeSelect.options].some((option) => option.value === catalogRoute)
+                ? catalogRoute
+                : '';
+        });
+        productRouteListenerInitialized = true;
+    }
+
     const form = document.querySelector('[data-treatment-plan-form]');
     if (!form) return;
 
@@ -128,20 +148,6 @@ export const initializeTreatmentPlanForm = () => {
         status.textContent = followupSelect.value
             ? 'El plan nuevo quedará asociado como seguimiento del tratamiento seleccionado.'
             : 'Puedes guardar el plan sin asociarlo a otro tratamiento.';
-    });
-    document.addEventListener('change', (event) => {
-        const productSelect = event.target.closest('.treatment-medicine-row [data-product-select]');
-        if (!productSelect) return;
-
-        const routeSelect = productSelect.closest('.treatment-medicine-row')
-            ?.querySelector('[data-treatment-administration-route]');
-        if (!routeSelect) return;
-
-        // Start with the route configured for this product, while leaving the field editable for the treatment plan.
-        const catalogRoute = productSelect.selectedOptions[0]?.dataset.route || '';
-        routeSelect.value = [...routeSelect.options].some((option) => option.value === catalogRoute)
-            ? catalogRoute
-            : '';
     });
     updateSections();
     loadPatientOptions();

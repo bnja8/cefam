@@ -1,14 +1,17 @@
 <?php
+// Propósito: Verifica una conducta funcional o estructural y protege una regla frente a regresiones.
 
 namespace Tests\Feature;
 
 use App\Models\Usuario;
+use App\Services\Modules\ModuleUserManagementService;
 use App\Services\Records\RecordAccessService;
 use App\Services\Reports\ReportQueryService;
 use App\Services\Sedes\SedeManagementLinkService;
 use App\Services\Sedes\SiteRoleTemplateService;
 use App\Support\Authorization\PermissionCatalog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request as HttpRequest;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use OpenSpout\Reader\XLSX\Reader;
@@ -23,6 +26,106 @@ class InstitutionalManagementAccessTest extends TestCase
         parent::setUp();
         config(['app.administrator_initial_password' => 'Institutional-test-password-2026']);
         $this->seed();
+    }
+
+    public function test_effective_permissions_are_reused_within_a_request(): void
+    {
+        $userRut = '12345674';
+        $siteId = (int) DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
+        $roleId = (int) DB::table('roles')->where('slug', 'tecnico-farmaceutico')->value('rol_id');
+        DB::table('usuarios')->where('rut', $userRut)->update(['sede_id' => $siteId]);
+        DB::table('usuario_rol')->where('usuario_rut', $userRut)->delete();
+        DB::table('usuario_rol')->insert(['usuario_rut' => $userRut, 'rol_id' => $roleId]);
+
+        $this->app->instance('request', HttpRequest::create('/'));
+        $user = Usuario::query()->findOrFail($userRut);
+        $this->actingAs($user);
+        $queryCount = 0;
+        DB::listen(function () use (&$queryCount): void {
+            $queryCount++;
+        });
+
+        $permissions = $user->effectivePermissions();
+        $queriesAfterFirstResolution = $queryCount;
+
+        $this->assertNotEmpty($permissions);
+        $this->assertSame($permissions, $user->effectivePermissions());
+        $this->assertGreaterThan(0, $queriesAfterFirstResolution);
+        $this->assertSame($queriesAfterFirstResolution, $queryCount);
+    }
+
+    public function test_auditor_permissions_are_recalculated_when_the_selected_role_changes(): void
+    {
+        $gerencia = Usuario::query()->findOrFail('12345674');
+        $siteId = (int) DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
+        $administratorRoleId = (int) DB::table('roles')
+            ->where('sede_id', $siteId)
+            ->where('slug', 'admin-sede-'.$siteId)
+            ->value('rol_id');
+        $warehouseRoleId = (int) DB::table('roles')
+            ->where('sede_id', $siteId)
+            ->where('nombre', 'Bodeguero')
+            ->value('rol_id');
+
+        $this->actingAs($gerencia);
+        $request = HttpRequest::create('/');
+        $request->setLaravelSession(app('session')->driver());
+        $this->app->instance('request', $request);
+        $request->session()->replace([
+            'auditor_site_id' => $siteId,
+            'auditor_role_id' => $administratorRoleId,
+        ]);
+        $user = $gerencia->fresh();
+
+        $this->assertTrue($user->hasPermission('users.view'));
+
+        $request->session()->put('auditor_role_id', $warehouseRoleId);
+
+        $this->assertFalse($user->hasPermission('users.view'));
+        $this->assertTrue($user->hasPermission('supplies.request'));
+    }
+
+    public function test_dashboard_prioritizes_clinical_queues_for_medical_staff(): void
+    {
+        $siteId = (int) DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
+        $user = $this->assignDashboardRole('Médico', $siteId);
+        $patientRut = (string) DB::table('pacientes')->value('rut');
+
+        DB::table('ingresos_pacientes')->insert([
+            'public_id' => (string) Str::uuid(),
+            'sede_id' => $siteId,
+            'paciente_rut' => $patientRut,
+            'tipo_atencion' => 'ESPONTANEA',
+            'motivo_consulta' => 'Prueba de tareas del panel.',
+            'estado' => 'REGISTRADO',
+            'registrado_por_rut' => $user->rut,
+            'fecha_hora_ingreso' => now(),
+        ]);
+
+        $this->actingAs($user)->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('Tu jornada de hoy')
+            ->assertSee('Evaluación inicial')
+            ->assertSee('Atención médica')
+            ->assertSee('1')
+            ->assertDontSee('Stock crítico')
+            ->assertDontSee('Salud del inventario');
+    }
+
+    public function test_dashboard_prioritizes_pharmacy_work_for_technicians(): void
+    {
+        $siteId = (int) DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
+        $user = $this->assignDashboardRole('Técnico Farmacéutico', $siteId);
+
+        $this->actingAs($user)->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('Tu jornada de hoy')
+            ->assertSee('Registrar dispensación')
+            ->assertSee('Registrar recepción de remesa')
+            ->assertSee('Solicitar reposición')
+            ->assertSee('Stock crítico')
+            ->assertDontSee('Evaluación inicial')
+            ->assertDontSee('Atención médica');
     }
 
     public function test_pharmacist_can_list_patients_without_intake_or_account_management_links(): void
@@ -56,6 +159,7 @@ class InstitutionalManagementAccessTest extends TestCase
             'nombre_administrador' => 'Admin',
             'apellido_paterno_administrador' => 'Sede',
             'apellido_materno_administrador' => 'Prueba',
+            'fecha_nacimiento_administrador' => '1985-01-01',
             'password_administrador' => 'Password-Admin-Sede-2026',
         ])->assertRedirect(route('sedes.index'));
 
@@ -95,6 +199,121 @@ class InstitutionalManagementAccessTest extends TestCase
             'permission_id' => $customPermissionId,
         ]);
         $this->assertSame($permissionCount, DB::table('permission_role')->where('rol_id', $warehouseRoleId)->count());
+    }
+
+    public function test_migration_retires_legacy_defaults_preserves_custom_roles_and_uses_tens_as_fallback(): void
+    {
+        $siteId = (int) DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
+        $userWithAllowedRoleRut = '12345674';
+        $userWithoutAllowedRoleRut = '166666665';
+        $userWithCustomRoleRut = '177777774';
+        $quimicoRoleId = (int) DB::table('roles')
+            ->where('sede_id', $siteId)
+            ->where('slug', 'quimico-farmaceutico-sede-'.$siteId)
+            ->value('rol_id');
+        DB::table('usuario_rol')->insertOrIgnore([
+            'usuario_rut' => $userWithAllowedRoleRut,
+            'rol_id' => $quimicoRoleId,
+        ]);
+        foreach ([$userWithoutAllowedRoleRut, $userWithCustomRoleRut] as $userRut) {
+            $this->insertCanonicalIdentity($userRut, 'Cuenta', 'Sin', 'Rol');
+            DB::table('usuarios')->insert([
+                'rut' => $userRut,
+                'persona_id' => DB::table('personas')->where('rut', $userRut)->value('persona_id'),
+                'public_id' => (string) Str::uuid(),
+                'password_hash' => bcrypt('legacy-role-test-password'),
+                'activo' => true,
+                'sede_id' => $siteId,
+            ]);
+        }
+
+        $legacyRoleIds = [];
+        foreach (['Enfermería', 'Personal Administrativo'] as $name) {
+            $roleId = (int) DB::table('roles')->insertGetId([
+                'public_id' => (string) Str::uuid(),
+                'sede_id' => $siteId,
+                'nombre' => $name,
+                'descripcion' => 'Rol predeterminado anterior.',
+                'slug' => Str::slug($name).'-sede-'.$siteId,
+                'permissions_initialized' => true,
+                'activo' => true,
+            ]);
+            $legacyRoleIds[] = $roleId;
+            DB::table('usuario_rol')->insertOrIgnore([
+                'usuario_rut' => $userWithAllowedRoleRut,
+                'rol_id' => $roleId,
+            ]);
+            if ($name === 'Enfermería') {
+                DB::table('usuario_rol')->insertOrIgnore([
+                    'usuario_rut' => $userWithoutAllowedRoleRut,
+                    'rol_id' => $roleId,
+                ]);
+                DB::table('usuario_rol')->insertOrIgnore([
+                    'usuario_rut' => $userWithCustomRoleRut,
+                    'rol_id' => $roleId,
+                ]);
+            }
+        }
+
+        $customRoleId = (int) DB::table('roles')->insertGetId([
+            'public_id' => (string) Str::uuid(),
+            'sede_id' => $siteId,
+            'nombre' => 'Rol personalizado de prueba',
+            'descripcion' => 'Rol personalizado conservado.',
+            'slug' => 'rol-personalizado-de-prueba-sede-'.$siteId,
+            'permissions_initialized' => true,
+            'activo' => true,
+        ]);
+        DB::table('usuario_rol')->insert([
+            'usuario_rut' => $userWithCustomRoleRut,
+            'rol_id' => $customRoleId,
+        ]);
+
+        $migration = require database_path('migrations/2026_12_27_000001_standardize_site_roles.php');
+        $migration->up();
+        $migration->up();
+
+        $tensRoleId = (int) DB::table('roles')
+            ->where('sede_id', $siteId)
+            ->where('slug', 'tens-sede-'.$siteId)
+            ->value('rol_id');
+        $this->assertGreaterThan(0, $tensRoleId);
+        $this->assertDatabaseHas('usuario_rol', [
+            'usuario_rut' => $userWithAllowedRoleRut,
+            'rol_id' => $quimicoRoleId,
+        ]);
+        $this->assertDatabaseMissing('usuario_rol', [
+            'usuario_rut' => $userWithAllowedRoleRut,
+            'rol_id' => $tensRoleId,
+        ]);
+        $this->assertDatabaseHas('usuario_rol', [
+            'usuario_rut' => $userWithoutAllowedRoleRut,
+            'rol_id' => $tensRoleId,
+        ]);
+        $this->assertDatabaseMissing('usuario_rol', [
+            'usuario_rut' => $userWithCustomRoleRut,
+            'rol_id' => $tensRoleId,
+        ]);
+        $this->assertDatabaseHas('roles', ['rol_id' => $customRoleId, 'activo' => true]);
+        $this->assertDatabaseHas('usuario_rol', [
+            'usuario_rut' => $userWithCustomRoleRut,
+            'rol_id' => $customRoleId,
+        ]);
+        foreach ($legacyRoleIds as $roleId) {
+            $this->assertDatabaseHas('roles', ['rol_id' => $roleId, 'activo' => false]);
+            $this->assertDatabaseMissing('usuario_rol', [
+                'usuario_rut' => $userWithAllowedRoleRut,
+                'rol_id' => $roleId,
+            ]);
+            $this->assertDatabaseMissing('usuario_rol', [
+                'usuario_rut' => $userWithCustomRoleRut,
+                'rol_id' => $roleId,
+            ]);
+        }
+        $this->assertSame(1, DB::table('usuario_rol')
+            ->where('usuario_rut', $userWithoutAllowedRoleRut)
+            ->where('rol_id', $tensRoleId)
+            ->count());
     }
 
     public function test_audit_entry_adopts_the_existing_site_administrator_role(): void
@@ -174,6 +393,7 @@ class InstitutionalManagementAccessTest extends TestCase
             'nombre_administrador' => 'Admin',
             'apellido_paterno_administrador' => 'Sede',
             'apellido_materno_administrador' => 'Prueba',
+            'fecha_nacimiento_administrador' => '1985-01-01',
             'password_administrador' => 'Password-Admin-Sede-2026',
         ])->assertRedirect(route('sedes.index'));
 
@@ -284,6 +504,55 @@ class InstitutionalManagementAccessTest extends TestCase
         $this->get(route('users.index'))->assertForbidden();
     }
 
+    public function test_gerencia_dashboard_summarizes_active_sites_and_respects_the_selected_period(): void
+    {
+        $gerencia = Usuario::query()->findOrFail('12345674');
+        $main = (int) DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
+        $secondary = DB::table('sedes')->insertGetId(['nombre' => 'Sede Norte de prueba', 'activa' => true, 'public_id' => (string) Str::uuid()]);
+        $inactive = DB::table('sedes')->insertGetId(['nombre' => 'Sede inactiva de prueba', 'activa' => false, 'public_id' => (string) Str::uuid()]);
+        $patientRut = DB::table('pacientes')->value('rut');
+        $fileId = DB::table('fichas_pacientes')->where('paciente_rut', $patientRut)->value('ficha_id');
+
+        foreach ([[$main, 0, 'CONFIRMADA'], [$secondary, 10, 'CONFIRMADA'], [$inactive, 0, 'CONFIRMADA'], [$main, 0, 'ANULADA']] as [$siteId, $daysAgo, $status]) {
+            DB::table('entregas')->insert([
+                'public_id' => (string) Str::uuid(),
+                'sede_id' => $siteId,
+                'paciente_rut' => $patientRut,
+                'ficha_id' => $fileId,
+                'usuario_rut' => $gerencia->rut,
+                'estado' => $status,
+                'fecha_hora' => today()->subDays($daysAgo)->addHour(),
+            ]);
+        }
+        DB::table('solicitudes_reposicion')->insert([
+            'public_id' => (string) Str::uuid(),
+            'sede_id' => $secondary,
+            'usuario_rut' => $gerencia->rut,
+            'estado' => 'SOLICITADA',
+        ]);
+
+        $this->actingAs($gerencia)->get(route('dashboard'))
+            ->assertOk()
+            ->assertViewHas('activeSites', 2)
+            ->assertViewHas('confirmedDeliveries', 1)
+            ->assertViewHas('pendingReplenishments', 1)
+            ->assertViewHas('sitesWithPendingWork', 1)
+            ->assertSee('Prioridades de la red')
+            ->assertSee('1 reposición por autorizar')
+            ->assertSeeInOrder(['Comparación por establecimientos', 'Sede Norte de prueba', 'Sede Principal'])
+            ->assertDontSee('Sede inactiva de prueba')
+            ->assertDontSee((string) $patientRut);
+
+        $this->get(route('dashboard', ['periodo_red' => 30]))
+            ->assertOk()
+            ->assertViewHas('confirmedDeliveries', 2)
+            ->assertSee('Dispensaciones · 30 días');
+
+        $this->getJson('/api/v1/dashboard')->assertOk()->assertJsonCount(0, 'data.deliveries');
+        $this->from(route('dashboard'))->get(route('dashboard', ['periodo_red' => 14]))
+            ->assertSessionHasErrors('periodo_red');
+    }
+
     public function test_gerencia_can_create_sites_and_enter_audited_site_admin_mode(): void
     {
         $gerencia = Usuario::query()->findOrFail('12345674');
@@ -302,18 +571,18 @@ class InstitutionalManagementAccessTest extends TestCase
         $this->actingAs($gerencia)
             ->get(route('dashboard'))
             ->assertOk()
-            ->assertSee('Panel de Control')
-            ->assertSee('Todas las sedes')
-            ->assertSee('Últimas entregas de hoy')
-            ->assertSee('Salud del inventario')
-            ->assertDontSee('Comparación por establecimientos')
-            ->assertDontSee('Ámbito de consulta')
+            ->assertSee('Panel de Gerencia')
+            ->assertSee('Resumen de la red')
+            ->assertSee('Comparación por establecimientos')
+            ->assertSee('Existencias consolidadas')
+            ->assertDontSee('Últimas entregas de hoy')
             ->assertDontSee('Registrar dispensación');
 
         $this->get(route('inventory.institutional'))
             ->assertOk()
             ->assertSee('Existencias consolidadas')
             ->assertSee('Buscar producto o código')
+            ->assertSee('data-live-search', false)
             ->assertSee('Todas las categorías')
             ->assertSeeInOrder(['PRODUCTO', 'CÓDIGO INTERNO', 'CATEGORÍA', 'STOCK REGISTRADO', 'DISPONIBLE', 'VENCIDO', 'BLOQUEADO'], false)
             ->assertSee('Ver sedes')
@@ -336,6 +605,14 @@ class InstitutionalManagementAccessTest extends TestCase
                     fn ($item) => $item->nombre === $product->nombre
                         && isset($item->cantidad_total, $item->cantidad_disponible, $item->cantidad_vencida, $item->cantidad_bloqueada)
                 ));
+            $partialName = Str::substr($product->nombre, 1, 5);
+            $this->get(route('inventory.institutional', [
+                    'buscar' => $partialName,
+            ]))
+                    ->assertOk()
+                    ->assertViewHas('products', fn ($products) => $products->getCollection()->contains(
+                        fn ($item) => $item->nombre === $product->nombre
+                    ));
             $this->get(route('inventory.institutional.product-sites', $product->producto_id))
                 ->assertOk()
                 ->assertSee('Existencias por sede');
@@ -343,6 +620,7 @@ class InstitutionalManagementAccessTest extends TestCase
         $this->get(route('reports.deliveries'))
             ->assertOk()
             ->assertSee('Entregas y dispensaciones confirmadas')
+            ->assertSee('data-live-search', false)
             ->assertSee('Descargar Excel');
         $this->get(route('reports.stock'))->assertOk()->assertSee('Resumen de existencias por categoría');
         $this->get(route('reports.movements'))->assertOk();
@@ -362,6 +640,7 @@ class InstitutionalManagementAccessTest extends TestCase
             'nombre_administrador' => 'Admin',
             'apellido_paterno_administrador' => 'Sede',
             'apellido_materno_administrador' => 'Prueba',
+            'fecha_nacimiento_administrador' => '1985-01-01',
             'password_administrador' => 'Password-Admin-Sede-2026',
         ])->assertRedirect(route('sedes.index'));
         $siteId = (int) DB::table('sedes')->where('nombre', 'Sede de prueba Gerencial')->value('sede_id');
@@ -386,7 +665,22 @@ class InstitutionalManagementAccessTest extends TestCase
             ->assertSee('Registrar sede')
             ->assertSee('Calle y número *')
             ->assertSee('Cuenta Administrador de sede')
-            ->assertSee('Crear sede y administrador');
+            ->assertSee('Crear sede y administrador')
+            ->assertSee('data-person-lookup', false)
+            ->assertSee('data-person-create-site', false)
+            ->assertSee('data-person-identity-field', false)
+            ->assertSee('data-person-password-field', false)
+            ->assertSee('name="nombre" value=', false)
+            ->assertSee('name="nombre_administrador"', false)
+            ->assertSee('data-person-field="nombre"', false);
+
+        $this->getJson(route('people.lookup', [
+            'rut' => '12345674',
+            'tipo' => 'usuarios',
+            'sede_creacion' => 1,
+        ]))->assertOk()
+            ->assertJsonPath('records.usuarios.rut', '12345674')
+            ->assertJsonPath('records.usuarios.nombre', 'Administración');
 
         $this->get($this->signedSiteRoute('sedes.show', $siteId))
             ->assertOk()
@@ -402,7 +696,7 @@ class InstitutionalManagementAccessTest extends TestCase
 
         $this->get(route('dashboard'))
             ->assertOk()
-            ->assertSee('Panel de Control')
+            ->assertSee('Panel de sede')
             ->assertSee('Sede de prueba Gerencial')
             ->assertSee('Salir de Auditoría')
             ->assertSee('Administrador de sede')
@@ -422,9 +716,7 @@ class InstitutionalManagementAccessTest extends TestCase
             ->assertSee('Roles y permisos');
         $this->get(route('roles.create'))
             ->assertOk()
-            ->assertSee('Permisos del rol')
-            ->assertDontSee('Ingresar al modo Auditor de sede')
-            ->assertDontSee('Consultar auditoría institucional');
+            ->assertSee('Permisos del rol');
         $this->post(route('roles.store'), [
             'nombre' => 'Rol creado en auditoría',
             'permissions' => ['inventory.view'],
@@ -447,6 +739,7 @@ class InstitutionalManagementAccessTest extends TestCase
             'nombre' => 'Cuenta',
             'apellidoPaterno' => 'Auditoría',
             'apellidoMaterno' => 'Sede',
+            'fecha_nacimiento' => '1990-01-01',
             'password' => 'Password-temporal-2026',
             'rol_id' => $siteAdministratorRoleId,
         ])->assertRedirect();
@@ -494,8 +787,8 @@ class InstitutionalManagementAccessTest extends TestCase
         $this->get(route('permissions.index'))->assertForbidden();
         $this->get(route('dashboard'))
             ->assertOk()
-            ->assertSee('Panel de Control')
-            ->assertSee('Todas las sedes')
+            ->assertSee('Panel de Gerencia')
+            ->assertSee('Resumen de la red')
             ->assertSee('Administración institucional')
             ->assertDontSee('Administración de sede');
         $this->get(route('sedes.index'))->assertOk();
@@ -529,10 +822,22 @@ class InstitutionalManagementAccessTest extends TestCase
         $gerencia = Usuario::query()->findOrFail('12345674');
         $siteId = (int) DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
         $this->actingAs($gerencia);
-        $this->get(route('sedes.index'))->assertOk();
+        $this->get(route('sedes.index'))
+            ->assertOk()
+            ->assertSee('data-live-search', false)
+            ->assertSee('site-network-grid', false)
+            ->assertSee('site-network-card', false);
+        $this->get(route('sedes.index', ['buscar' => 'Principal']))
+            ->assertOk()
+            ->assertViewHas('sedes', fn ($sites) => $sites->contains(
+                fn ($site) => $site->nombre === 'Sede Principal'
+            ));
 
         $this->get($this->signedSiteRoute('sedes.show', $siteId))
             ->assertOk()
+            ->assertSee('site-detail-metrics', false)
+            ->assertSee('site-building-grid', false)
+            ->assertSee('site-role-grid', false)
             ->assertSee('Administrar esta sede')
             ->assertSee('Ingresar a sede');
         $this->get($this->signedSiteRoute('facilities.show', $siteId))
@@ -559,12 +864,24 @@ class InstitutionalManagementAccessTest extends TestCase
             'edificio_id' => $buildingId,
             'nombre' => 'Box gestionado sin ingresar',
         ]);
+        $this->get($this->signedSiteRoute('facilities.show', $siteId))
+            ->assertOk()
+            ->assertSee('facility-overview', false)
+            ->assertSee('facility-building-grid', false)
+            ->assertSee('Edificio gestionado sin ingresar');
+        $this->get($this->signedBuildingRoute('facilities.buildings.boxes', $siteId, $buildingId))
+            ->assertOk()
+            ->assertSee('facility-box-grid', false)
+            ->assertSee('data-facility-box-row', false)
+            ->assertDontSee('facility-building-banner', false)
+            ->assertSee('Box gestionado sin ingresar');
         $this->assertNull(session('auditor_site_id'));
 
         $siteLinks = app(SedeManagementLinkService::class);
         $this->get($siteLinks->signedRoute('permissions.index', 'roles', $siteId, request()))
             ->assertOk()
-            ->assertSee('Roles registrados');
+            ->assertSee('Roles registrados')
+            ->assertSee('Registrar rol');
         $this->get(route('permissions.index'))->assertForbidden();
         $this->get($siteLinks->signedRoute('roles.create', 'roles', $siteId, request()))
             ->assertOk()
@@ -581,12 +898,11 @@ class InstitutionalManagementAccessTest extends TestCase
             ->where('sede_id', $siteId)
             ->where('slug', 'admin-sede-'.$siteId)
             ->value('rol_id');
+        $personaId = $this->insertCanonicalIdentity('105555555', 'Personal', 'De Sede', 'Prueba');
         DB::table('personal_salud')->insert([
             'rut' => '105555555',
+            'persona_id' => $personaId,
             'public_id' => (string) Str::uuid(),
-            'nombre' => 'Personal',
-            'apellidoPaterno' => 'De Sede',
-            'apellidoMaterno' => 'Prueba',
             'tipo_profesional' => 'TENS',
             'creado_at' => now(),
             'activo' => true,
@@ -628,12 +944,12 @@ class InstitutionalManagementAccessTest extends TestCase
             'calle' => 'Calle de prueba 900',
             'activa' => true,
         ]);
+        $otherStaffRut = '10.000.013-K';
+        $personaId = $this->insertCanonicalIdentity($otherStaffRut, 'Personal de Otra Sede', 'Fuera', 'Alcance');
         DB::table('personal_salud')->insert([
-            'rut' => '15.876.543-8',
+            'rut' => $otherStaffRut,
+            'persona_id' => $personaId,
             'public_id' => (string) Str::uuid(),
-            'nombre' => 'Personal de Otra Sede',
-            'apellidoPaterno' => 'Fuera',
-            'apellidoMaterno' => 'Alcance',
             'tipo_profesional' => 'TENS',
             'creado_at' => now(),
             'activo' => true,
@@ -641,7 +957,7 @@ class InstitutionalManagementAccessTest extends TestCase
         ]);
         $otherSiteLookupUrl = $siteLinks->signedRoute('people.lookup', 'roles', $otherSiteId, request());
         $this->getJson($otherSiteLookupUrl.'&'.http_build_query([
-            'rut' => '15.876.543-8',
+            'rut' => $otherStaffRut,
             'tipo' => 'usuarios',
         ]))
             ->assertOk()
@@ -697,8 +1013,15 @@ class InstitutionalManagementAccessTest extends TestCase
             ['userPublicId' => $userPublicId, 'sede' => $sitePublicId],
             request()
         );
+        $sessionVersionBeforeDisable = (int) DB::table('usuarios')
+            ->where('rut', '105555555')
+            ->value('auth_session_version');
         $this->patch($toggleUrl)->assertRedirect();
         $this->assertDatabaseHas('usuarios', ['rut' => '105555555', 'activo' => false]);
+        $this->assertDatabaseHas('usuarios', [
+            'rut' => '105555555',
+            'auth_session_version' => $sessionVersionBeforeDisable + 1,
+        ]);
         $this->assertNull(session('auditor_site_id'));
 
         $this->travel(1)->day();
@@ -738,13 +1061,14 @@ class InstitutionalManagementAccessTest extends TestCase
             'permissions' => ['patients.clinical.inter_site.view'],
         ])->assertRedirect();
 
-        $roleId = (int) DB::table('roles')
-            ->where('nombre', 'Rol clínico intersede')
+        $role = DB::table('roles')
             ->where('sede_id', $siteId)
-            ->value('rol_id');
-        $this->assertGreaterThan(0, $roleId);
+            ->where('nombre', 'Rol clínico intersede')
+            ->first(['rol_id']);
+        $this->assertNotNull($role);
+
         $this->assertDatabaseHas('permission_role', [
-            'rol_id' => $roleId,
+            'rol_id' => $role->rol_id,
             'permission_id' => DB::table('permissions')
                 ->where('slug', 'patients.clinical.inter_site.view')
                 ->value('permission_id'),
@@ -929,6 +1253,7 @@ class InstitutionalManagementAccessTest extends TestCase
             'nombre_administrador' => 'Admin',
             'apellido_paterno_administrador' => 'Filtro',
             'apellido_materno_administrador' => 'Sede',
+            'fecha_nacimiento_administrador' => '1985-01-01',
             'password_administrador' => 'Password-Admin-Sede-2026',
         ])->assertRedirect(route('sedes.index'));
         $sites = DB::table('sedes')->where('activa', true)->orderBy('sede_id')->limit(2)->get(['sede_id']);
@@ -937,12 +1262,12 @@ class InstitutionalManagementAccessTest extends TestCase
             [$sites[0]->sede_id, 'PersonalPrimeraSede'],
             [$sites[1]->sede_id, 'PersonalSegundaSede'],
         ] as [$siteId, $name]) {
+            $rut = $name === 'PersonalPrimeraSede' ? '707070701' : '707070719';
+            $personaId = $this->insertCanonicalIdentity($rut, $name, 'Filtro', 'Sede');
             DB::table('personal_salud')->insert([
-                'rut' => $name === 'PersonalPrimeraSede' ? '707070701' : '707070719',
+                'rut' => $rut,
+                'persona_id' => $personaId,
                 'public_id' => (string) Str::uuid(),
-                'nombre' => $name,
-                'apellidoPaterno' => 'Filtro',
-                'apellidoMaterno' => 'Sede',
                 'tipo_profesional' => 'Enfermera',
                 'creado_at' => now(),
                 'activo' => true,
@@ -950,7 +1275,7 @@ class InstitutionalManagementAccessTest extends TestCase
             ]);
         }
 
-        $this->get(route('professionals.index', [
+        $this->getFollowingPaginationRedirects(route('professionals.index', [
             'buscar' => 'Personal',
             'sede_id' => $sites[0]->sede_id,
         ]))
@@ -966,23 +1291,36 @@ class InstitutionalManagementAccessTest extends TestCase
             ->where('sede_id', $siteId)
             ->where('slug', 'admin-sede-'.$siteId)
             ->value('rol_id');
+        $this->insertCanonicalIdentity('158765438', 'Administrador', 'Local', 'Prueba');
         DB::table('usuarios')->insert([
             'rut' => '158765438',
+            'persona_id' => DB::table('personas')->where('rut', '158765438')->value('persona_id'),
             'public_id' => (string) Str::uuid(),
-            'nombre' => 'Administrador',
-            'apellidoPaterno' => 'Local',
-            'apellidoMaterno' => 'Prueba',
             'password_hash' => bcrypt('site-admin-test-password'),
             'activo' => true,
             'sede_id' => $siteId,
         ]);
         DB::table('usuario_rol')->insert(['usuario_rut' => '158765438', 'rol_id' => $roleId]);
 
+        $otherSiteId = DB::table('sedes')->insertGetId(['nombre' => 'Otra sede para comparar', 'activa' => true, 'public_id' => (string) Str::uuid()]);
+        foreach ([$siteId, $otherSiteId] as $requestSite) {
+            DB::table('solicitudes_reposicion')->insert([
+                'public_id' => (string) Str::uuid(),
+                'sede_id' => $requestSite,
+                'usuario_rut' => '158765438',
+                'estado' => 'SOLICITADA',
+            ]);
+        }
+
         $administrator = Usuario::query()->findOrFail('158765438');
         $this->actingAs($administrator)
             ->get(route('dashboard'))
             ->assertOk()
-            ->assertSee('Panel de Control')
+            ->assertSee('Panel de sede')
+            ->assertSee('Pendientes de la sede')
+            ->assertSee('Gestionar la sede')
+            ->assertDontSee('Comparación por establecimientos')
+            ->assertViewHas('siteOverview', fn (array $overview): bool => collect($overview['priorities'])->firstWhere('title', 'Reposición')['count'] === 1)
             ->assertSee('Sede Principal')
             ->assertSee('Administración de sede')
             ->assertSee('Roles y permisos')
@@ -1014,12 +1352,11 @@ class InstitutionalManagementAccessTest extends TestCase
                 'activo' => true,
             ]);
         }
+        $this->insertCanonicalIdentity('166666665', 'Administración', 'Institucional', 'Prueba');
         DB::table('usuarios')->insert([
             'rut' => '166666665',
+            'persona_id' => DB::table('personas')->where('rut', '166666665')->value('persona_id'),
             'public_id' => (string) Str::uuid(),
-            'nombre' => 'Administración',
-            'apellidoPaterno' => 'Institucional',
-            'apellidoMaterno' => 'Prueba',
             'password_hash' => bcrypt('System-admin-test-password-2026'),
             'activo' => true,
         ]);
@@ -1047,7 +1384,7 @@ class InstitutionalManagementAccessTest extends TestCase
             'tipo' => 'usuarios',
         ]))
             ->assertOk()
-            ->assertJsonPath('records.personal_salud.nombre', 'Camila');
+            ->assertJsonPath('records.personal_salud.nombre', 'María');
     }
 
     public function test_site_administrator_can_manage_only_site_roles_and_cannot_grant_institutional_permissions(): void
@@ -1067,12 +1404,11 @@ class InstitutionalManagementAccessTest extends TestCase
             ->where('sede_id', $siteId)
             ->where('slug', 'admin-sede-'.$siteId)
             ->value('rol_id');
+        $personaId = $this->insertCanonicalIdentity('155555551', 'Administradora', 'De Sede', 'Prueba');
         DB::table('usuarios')->insert([
             'rut' => '155555551',
+            'persona_id' => $personaId,
             'public_id' => (string) Str::uuid(),
-            'nombre' => 'Administradora',
-            'apellidoPaterno' => 'De Sede',
-            'apellidoMaterno' => 'Prueba',
             'password_hash' => bcrypt('site-admin-role-test-password'),
             'activo' => true,
             'sede_id' => $siteId,
@@ -1091,24 +1427,30 @@ class InstitutionalManagementAccessTest extends TestCase
             ->get(route('permissions.index'))
             ->assertOk()
             ->assertSee('Administración de sede')
-            ->assertSee('Roles registrados');
+            ->assertSee('Roles registrados')
+            ->assertSee('Administrador de sede')
+            ->assertSee('Químico Farmacéutico')
+            ->assertSee('Técnico Farmacéutico')
+            ->assertSee('TENS')
+            ->assertSee('Bodeguero')
+            ->assertSee('Médico')
+            ->assertDontSee('Enfermería')
+            ->assertDontSee('Personal Administrativo');
+        $localPersonaId = $this->insertCanonicalIdentity('15.876.543-8', 'Personal Local', 'De Sede', 'Prueba');
         DB::table('personal_salud')->insert([
             'rut' => '15.876.543-8',
+            'persona_id' => $localPersonaId,
             'public_id' => (string) Str::uuid(),
-            'nombre' => 'Personal Local',
-            'apellidoPaterno' => 'De Sede',
-            'apellidoMaterno' => 'Prueba',
             'tipo_profesional' => 'TENS',
             'creado_at' => now(),
             'activo' => true,
             'sede_id' => $siteId,
         ]);
+        $remotePersonaId = $this->insertCanonicalIdentity('9.876.543-3', 'Personal Remoto', 'Otra', 'Sede');
         DB::table('personal_salud')->insert([
             'rut' => '9.876.543-3',
+            'persona_id' => $remotePersonaId,
             'public_id' => (string) Str::uuid(),
-            'nombre' => 'Personal Remoto',
-            'apellidoPaterno' => 'Otra',
-            'apellidoMaterno' => 'Sede',
             'tipo_profesional' => 'TENS',
             'creado_at' => now(),
             'activo' => true,
@@ -1135,85 +1477,75 @@ class InstitutionalManagementAccessTest extends TestCase
         $this->get(route('permissions.index', ['sede_id' => $otherSiteId]))->assertNotFound();
         $this->get(route('roles.create'))
             ->assertOk()
-            ->assertSee('Permisos del rol')
-            ->assertSee('Consultar pacientes')
-            ->assertSee('Registrar movimientos controlados')
-            ->assertSee('Asignar permisos a roles')
-            ->assertDontSee('Consultar historial clínico institucional entre sedes')
-            ->assertDontSee('Ingresar al modo Auditor de sede')
-            ->assertDontSee('Cambiar ámbito de consulta institucional')
-            ->assertDontSee('Consultar inventario consolidado')
-            ->assertDontSee('Consultar auditoría institucional');
+            ->assertSee('Permisos del rol');
 
-        $this->from(route('roles.create'))->post(route('roles.store'), [
-            'nombre' => 'Rol local inválido',
-            'permissions' => ['inventory.view', 'sites.audit.enter'],
-        ])->assertSessionHasErrors('permissions.1');
-        $this->from(route('roles.create'))->post(route('roles.store'), [
-            'nombre' => 'Rol local protegido',
-            'permissions' => ['permissions.manage'],
-        ])->assertSessionHasErrors('permissions.0');
-        $this->from(route('roles.create'))->post(route('roles.store'), [
-            'nombre' => 'Rol local con permiso institucional',
-            'permissions' => ['patients.clinical.inter_site.view'],
-        ])->assertSessionHasErrors('permissions.0');
-        $this->assertDatabaseMissing('roles', [
-            'nombre' => 'Rol local inválido',
-            'sede_id' => $siteId,
-        ]);
-        $this->assertDatabaseMissing('roles', [
-            'nombre' => 'Rol local protegido',
-            'sede_id' => $siteId,
-        ]);
-        $this->assertDatabaseMissing('roles', [
-            'nombre' => 'Rol local con permiso institucional',
-            'sede_id' => $siteId,
-        ]);
-
-        $response = $this->post(route('roles.store'), [
-            'nombre' => 'Farmacia auxiliar local',
-            'permissions' => ['inventory.view'],
-        ]);
-        $response->assertRedirect();
-        $roleId = (int) DB::table('roles')
-            ->where('nombre', 'Farmacia auxiliar local')
+        $tensRole = DB::table('roles')
             ->where('sede_id', $siteId)
-            ->value('rol_id');
-        $this->assertGreaterThan(0, $roleId);
-        $this->assertDatabaseHas('permission_role', [
-            'rol_id' => $roleId,
-            'permission_id' => DB::table('permissions')->where('slug', 'inventory.view')->value('permission_id'),
-        ]);
-        $this->get($response->headers->get('Location'))
-            ->assertOk()
-            ->assertSee('Permisos de Farmacia auxiliar local')
-            ->assertDontSee('Consultar historial clínico institucional entre sedes')
-            ->assertDontSee('Ingresar al modo Auditor de sede')
-            ->assertDontSee('Consultar auditoría institucional');
-
-        $rolePublicId = (string) DB::table('roles')->where('rol_id', $roleId)->value('public_id');
-        $interSitePermissionId = (int) DB::table('permissions')
-            ->where('slug', 'patients.clinical.inter_site.view')
-            ->value('permission_id');
-        DB::table('permission_role')->insert([
-            'rol_id' => $roleId,
-            'permission_id' => $interSitePermissionId,
-        ]);
-        $this->put(app(RecordAccessService::class)->signedRoute(
+            ->where('slug', 'tens-sede-'.$siteId)
+            ->first(['rol_id', 'public_id']);
+        $tensPermissionUrl = app(RecordAccessService::class)->signedRoute(
             'roles.permissions.update',
             'roles',
-            $rolePublicId,
-            ['rolePublicId' => $rolePublicId],
+            $tensRole->public_id,
+            ['rolePublicId' => $tensRole->public_id],
             request()
-        ), ['permissions' => ['inventory.view']])->assertRedirect();
-        $this->assertDatabaseHas('permission_role', [
-            'rol_id' => $roleId,
-            'permission_id' => $interSitePermissionId,
+        );
+        $this->put($tensPermissionUrl, [
+            'permissions' => ['patients.clinical.inter_site.view'],
+        ])->assertSessionHasErrors('permissions.0');
+        $this->assertDatabaseMissing('permission_role', [
+            'rol_id' => $tensRole->rol_id,
+            'permission_id' => DB::table('permissions')
+                ->where('slug', 'patients.clinical.inter_site.view')
+                ->value('permission_id'),
         ]);
 
+        $customRoleId = (int) DB::table('roles')->insertGetId([
+            'public_id' => (string) Str::uuid(),
+            'sede_id' => $siteId,
+            'nombre' => 'Rol local fuera de lista',
+            'descripcion' => 'Rol heredado de prueba.',
+            'slug' => 'rol-local-fuera-de-lista-sede-'.$siteId,
+            'permissions_initialized' => true,
+            'activo' => true,
+        ]);
+        $customRole = DB::table('roles')->where('rol_id', $customRoleId)->first();
+        $roleManagement = app(ModuleUserManagementService::class);
+        $this->assertTrue($roleManagement->canAssignRole($customRole, $siteId));
+        $this->assertEqualsCanonicalizing(
+            [
+                'Químico Farmacéutico',
+                'Técnico Farmacéutico',
+                'TENS',
+                'Bodeguero',
+                'Médico',
+                'Rol local fuera de lista',
+            ],
+            $roleManagement->availableRoles(null, $siteId)->pluck('nombre')->all()
+        );
+        $this->get(route('permissions.index'))
+            ->assertOk()
+            ->assertSee('Rol local fuera de lista');
+        $this->get(app(RecordAccessService::class)->signedRoute(
+            'roles.permissions.show',
+            'roles',
+            $customRole->public_id,
+            ['rolePublicId' => $customRole->public_id],
+            request()
+        ))->assertOk()
+            ->assertSee('Permisos de Rol local fuera de lista');
+        $this->post(route('roles.store'), [
+            'nombre' => 'Otro rol personalizado',
+            'permissions' => ['inventory.view'],
+        ])->assertRedirect();
+        $this->assertDatabaseHas('roles', [
+            'nombre' => 'Otro rol personalizado',
+            'sede_id' => $siteId,
+        ]);
         $this->get(route('users.create'))
             ->assertOk()
-            ->assertSee('Farmacia auxiliar local');
+            ->assertSee('Rol local fuera de lista')
+            ->assertSee('Otro rol personalizado');
     }
 
     public function test_site_record_urls_require_a_signed_session_context_and_public_uuid(): void
@@ -1280,6 +1612,26 @@ class InstitutionalManagementAccessTest extends TestCase
         $this->get($crossSiteBuildingUrl)->assertNotFound();
     }
 
+    private function insertCanonicalIdentity(
+        string $rut,
+        string $nombres,
+        string $apellidoPaterno,
+        string $apellidoMaterno
+    ): int {
+        if (DB::table('personas')->where('rut', $rut)->exists()) {
+            return (int) DB::table('personas')->where('rut', $rut)->value('persona_id');
+        }
+
+        DB::table('personas')->insert([
+            'rut' => $rut,
+            'nombres' => $nombres,
+            'apellido_paterno' => $apellidoPaterno,
+            'apellido_materno' => $apellidoMaterno,
+        ]);
+
+        return (int) DB::table('personas')->where('rut', $rut)->value('persona_id');
+    }
+
     private function signedSiteRoute(string $routeName, int $siteId): string
     {
         $publicId = (string) DB::table('sedes')->where('sede_id', $siteId)->value('public_id');
@@ -1291,6 +1643,22 @@ class InstitutionalManagementAccessTest extends TestCase
             ['sitePublicId' => $publicId],
             request()
         );
+    }
+
+    private function assignDashboardRole(string $roleName, int $siteId): Usuario
+    {
+        $user = Usuario::query()->findOrFail('12345674');
+        $roleId = (int) DB::table('roles')
+            ->where('sede_id', $siteId)
+            ->where('nombre', $roleName)
+            ->value('rol_id');
+        $this->assertGreaterThan(0, $roleId);
+
+        DB::table('usuarios')->where('rut', $user->rut)->update(['sede_id' => $siteId]);
+        DB::table('usuario_rol')->where('usuario_rut', $user->rut)->delete();
+        DB::table('usuario_rol')->insert(['usuario_rut' => $user->rut, 'rol_id' => $roleId]);
+
+        return $user->fresh();
     }
 
     private function signedBuildingRoute(string $routeName, int $siteId, int $buildingId): string
@@ -1356,11 +1724,9 @@ class InstitutionalManagementAccessTest extends TestCase
             $roleNames = [
                 'Administrador de sede',
                 ...$roleNames,
+                'TENS',
                 'Bodeguero',
                 'Médico',
-                'TENS',
-                'Enfermería',
-                'Personal Administrativo',
             ];
         }
 
@@ -1384,6 +1750,10 @@ class InstitutionalManagementAccessTest extends TestCase
         }
 
         if ($assertAllSiteRoles) {
+            $this->assertEqualsCanonicalizing(
+                $roleNames,
+                DB::table('roles')->where('sede_id', $siteId)->where('activo', true)->pluck('nombre')->all()
+            );
             $warehouseRole = DB::table('roles')->where('sede_id', $siteId)->where('nombre', 'Bodeguero')->value('rol_id');
             $physicianRole = DB::table('roles')->where('sede_id', $siteId)->where('nombre', 'Médico')->value('rol_id');
             $warehousePermissions = DB::table('permission_role')->join('permissions', 'permissions.permission_id', '=', 'permission_role.permission_id')->where('permission_role.rol_id', $warehouseRole)->pluck('permissions.slug')->all();

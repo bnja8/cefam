@@ -1,4 +1,5 @@
 <?php
+// Propósito: Valida y normaliza los datos recibidos antes de ejecutar la operación solicitada.
 
 namespace App\Http\Requests\Account;
 

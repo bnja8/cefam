@@ -1,4 +1,5 @@
 <?php
+// Propósito: Migra incrementalmente la estructura o los datos y conserva una reversión segura cuando el contexto lo permite.
 // Actualiza el esquema de datos: 2026 11 03 000001 add active to categories.
 
 

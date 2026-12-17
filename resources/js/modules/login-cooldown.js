@@ -1,3 +1,4 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
 // Disables the login button for the server-assigned cooldown after rejected credentials.
 export const initializeLoginCooldown = () => {
     const form = document.querySelector('[data-login-form]');

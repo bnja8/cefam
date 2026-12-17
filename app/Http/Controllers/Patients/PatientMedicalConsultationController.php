@@ -1,4 +1,5 @@
 <?php
+// Propósito: Coordina las solicitudes HTTP, aplica autorización y transforma datos para una interfaz o respuesta JSON.
 
 namespace App\Http\Controllers\Patients;
 
@@ -45,14 +46,15 @@ class PatientMedicalConsultationController extends Controller
         $professional = $professionals->forAttendingUser($user, $sedeId);
 
         $patient = DB::table('pacientes')
-            ->where('public_id', $patientPublicId)
-            ->where('activo', true)
+            ->join('personas', 'personas.persona_id', '=', 'pacientes.persona_id')
+            ->where('pacientes.public_id', $patientPublicId)
+            ->where('pacientes.activo', true)
             ->first([
-                'rut',
-                'public_id',
+                'pacientes.rut',
+                'pacientes.public_id',
                 PersonName::expression('pacientes', 'nombre_completo'),
-                'fecha_nacimiento',
-                'sexo_registral',
+                'personas.fecha_nacimiento',
+                'pacientes.sexo_registral',
             ]);
         abort_unless($patient, 404);
 
@@ -68,7 +70,6 @@ class PatientMedicalConsultationController extends Controller
         $consultation = DB::table('consultas_medicas')
             ->where('public_id', $consultationPublicId)
             ->where('ingreso_id', $intake->ingreso_id)
-            ->where('sede_id', $sedeId)
             ->when(
                 $professional !== null,
                 fn ($query) => $query->where('profesional_rut', $professional->rut),
@@ -106,14 +107,15 @@ class PatientMedicalConsultationController extends Controller
             ]);
         $historyScope = $clinicalHistory->scopeForPatient($user, (string) $patient->rut);
         $background = DB::table('antecedentes_pacientes')
-            ->join('sedes', 'sedes.sede_id', '=', 'antecedentes_pacientes.sede_id')
+            ->join('ingresos_pacientes as background_intake', 'background_intake.ingreso_id', '=', 'antecedentes_pacientes.ingreso_id')
+            ->join('sedes', 'sedes.sede_id', '=', 'background_intake.sede_id')
             ->join('usuarios as background_registrador', 'background_registrador.rut', '=', 'antecedentes_pacientes.registrado_por_rut')
-            ->where('antecedentes_pacientes.paciente_rut', $patient->rut)
-            ->whereIn('antecedentes_pacientes.sede_id', $historyScope['clinical_site_ids'])
+            ->where('background_intake.paciente_rut', $patient->rut)
+            ->whereIn('background_intake.sede_id', $historyScope['clinical_site_ids'])
             ->orderByDesc('antecedente_id')
             ->first([
                 'antecedentes_pacientes.antecedente_id',
-                'antecedentes_pacientes.sede_id',
+                'background_intake.sede_id',
                 'sedes.nombre as sede_nombre',
                 'antecedentes_pacientes.created_at',
                 PersonName::expression('background_registrador', 'registrado_por'),
@@ -279,7 +281,6 @@ class PatientMedicalConsultationController extends Controller
         $consultation = DB::table('consultas_medicas')
             ->where('public_id', $consultationPublicId)
             ->where('ingreso_id', $intakeId)
-            ->where('sede_id', $sedeId)
             ->when(
                 $professional !== null,
                 fn ($query) => $query->where('profesional_rut', $professional->rut),

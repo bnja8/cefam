@@ -1,4 +1,5 @@
 <?php
+// Propósito: Orquesta reglas de negocio y operaciones de base de datos que mantienen la consistencia del dominio.
 
 namespace App\Services\Inventory;
 
@@ -19,7 +20,8 @@ class InventoryStockQueryService
         ?int $categoryId = null,
         ?string $psychotropic = null
     ): LengthAwarePaginator {
-        return $this->productStockQuery($term, $globalTerm, $categoryId, $psychotropic)->paginate(25);
+        return $this->productStockQuery($term, $globalTerm, $categoryId, $psychotropic)
+            ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('page'));
     }
 
     // Resume cuántos productos tienen existencias disponibles.
@@ -77,7 +79,12 @@ class InventoryStockQueryService
             return $query->where(function ($search) use ($searchTerm, $sedeId) {
                 $search->where('productos.numero_serie', 'like', $searchTerm)
                     ->orWhere('productos.nombre', 'like', $searchTerm)
-                    ->orWhereRaw('CAST(productos.presentaciones_comerciales AS CHAR) LIKE ?', [$searchTerm])
+                    ->orWhereExists(function ($commercialName) use ($searchTerm) {
+                        $commercialName->selectRaw('1')
+                            ->from('productos_nombres_comerciales')
+                            ->whereColumn('productos_nombres_comerciales.producto_id', 'productos.producto_id')
+                            ->where('productos_nombres_comerciales.nombre', 'like', $searchTerm);
+                    })
                     ->orWhere('categorias_producto.nombre', 'like', $searchTerm)
                     ->orWhereExists(function ($matchingStock) use ($searchTerm, $sedeId) {
                         $matchingStock->selectRaw('1')

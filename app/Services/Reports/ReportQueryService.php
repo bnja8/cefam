@@ -1,4 +1,5 @@
 <?php
+// Propósito: Orquesta reglas de negocio y operaciones de base de datos que mantienen la consistencia del dominio.
 
 namespace App\Services\Reports;
 
@@ -17,9 +18,9 @@ class ReportQueryService
         return $this->sedeContext->scope(DB::table('entregas'), 'entregas.sede_id')
             ->join('entrega_detalle', 'entrega_detalle.entrega_id', '=', 'entregas.entrega_id')
             ->join('pacientes', 'pacientes.rut', '=', 'entregas.paciente_rut')
-            ->join('productos', 'productos.producto_id', '=', 'entrega_detalle.producto_id')
-            ->leftJoin('unidades_medida as base_units', 'base_units.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
             ->join('lotes', 'lotes.lote_id', '=', 'entrega_detalle.lote_id')
+            ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
+            ->leftJoin('unidades_medida as base_units', 'base_units.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
             ->join('usuarios', 'usuarios.rut', '=', 'entregas.usuario_rut')
             ->where('entregas.estado', 'CONFIRMADA')
             ->when(isset($filters['sede_id']), fn ($query) => $query->where('entregas.sede_id', $filters['sede_id']))
@@ -199,9 +200,9 @@ class ReportQueryService
     public function controlledMovements(array $filters)
     {
         return $this->sedeContext->scope(DB::table('movimientos_controlados'), 'movimientos_controlados.sede_id')
-            ->join('productos', 'productos.producto_id', '=', 'movimientos_controlados.producto_id')
-            ->leftJoin('unidades_medida as base_units', 'base_units.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
             ->join('lotes', 'lotes.lote_id', '=', 'movimientos_controlados.lote_id')
+            ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
+            ->leftJoin('unidades_medida as base_units', 'base_units.unidad_medida_id', '=', 'productos.unidad_base_inventario_id')
             ->join('usuarios as responsible', 'responsible.rut', '=', 'movimientos_controlados.usuario_responsable_rut')
             ->leftJoin('usuarios as authorizer', 'authorizer.rut', '=', 'movimientos_controlados.usuario_autoriza_rut')
             ->when(isset($filters['desde']), fn ($query) => $query->where('movimientos_controlados.fecha_hora', '>=', $filters['desde']))
@@ -225,6 +226,74 @@ class ReportQueryService
     public function kardex(array $filters)
     {
         return $this->movements($filters);
+    }
+
+    public function kardexExport(array $filters)
+    {
+        $movements = DB::query()
+            ->fromSub($this->movements($filters)->reorder(), 'movement_records')
+            ->select([
+                'movement_records.fecha_hora',
+                'movement_records.movimiento_id',
+                'movement_records.sede',
+                'movement_records.ubicacion',
+                'movement_records.producto',
+                'movement_records.codigo_producto',
+                'movement_records.numero_lote',
+                'movement_records.tipo_movimiento',
+                'movement_records.direccion',
+                'movement_records.cantidad_firmada',
+                'movement_records.unidad_base_nombre',
+                'movement_records.unidad_base_codigo',
+                'movement_records.referencia_tipo',
+                'movement_records.referencia_id',
+                'movement_records.responsable',
+                'movement_records.observacion',
+            ])
+            ->selectRaw('NULL as documento_recepcion, NULL as motivo_archivado, \'MOVIMIENTO\' as tipo_registro');
+
+        $archived = DB::table('kardex_inventario')
+            ->join('lotes', 'lotes.lote_id', '=', 'kardex_inventario.lote_id')
+            ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
+            ->join('ubicaciones', 'ubicaciones.ubicacion_id', '=', 'kardex_inventario.ubicacion_id')
+            ->leftJoin('sedes', 'sedes.sede_id', '=', 'ubicaciones.sede_id')
+            ->when(isset($filters['sede_id']), fn ($query) => $query->where('ubicaciones.sede_id', $filters['sede_id']))
+            ->when(isset($filters['ubicacion_id']), fn ($query) => $query->where('ubicaciones.ubicacion_id', $filters['ubicacion_id']))
+            ->when(isset($filters['desde']), fn ($query) => $query->where('kardex_inventario.fecha_hora', '>=', $filters['desde']))
+            ->when(isset($filters['hasta']), fn ($query) => $query->where('kardex_inventario.fecha_hora', '<', Carbon::parse($filters['hasta'])->addDay()->toDateString()))
+            ->when(isset($filters['tipo_movimiento']), fn ($query) => $query->whereRaw('1 = 0'))
+            ->when($filters['buscar_kardex'] ?? null, function ($query, string $search): void {
+                $term = '%'.$search.'%';
+                $query->where(function ($searchQuery) use ($term): void {
+                    $searchQuery->where('productos.nombre', 'like', $term)
+                        ->orWhere('productos.numero_serie', 'like', $term)
+                        ->orWhere('lotes.numero_lote', 'like', $term)
+                        ->orWhere('ubicaciones.nombre', 'like', $term)
+                        ->orWhere('kardex_inventario.documento_recepcion', 'like', $term)
+                        ->orWhere('kardex_inventario.motivo', 'like', $term);
+                });
+            })
+            ->when($filters['buscar_producto'] ?? null, fn ($query, $search) => $query->where(function ($q) use ($search) {
+                $q->where('productos.nombre', 'like', '%'.$search.'%')->orWhere('productos.numero_serie', 'like', '%'.$search.'%');
+            }))
+            ->when($filters['buscar_lote'] ?? null, fn ($query, $search) => $query->where('lotes.numero_lote', 'like', '%'.$search.'%'))
+            ->selectRaw('kardex_inventario.fecha_hora, NULL as movimiento_id, sedes.nombre as sede, ubicaciones.nombre as ubicacion')
+            ->addSelect([
+                'productos.nombre as producto',
+                'productos.numero_serie as codigo_producto',
+                'lotes.numero_lote',
+            ])
+            ->selectRaw(
+                '\'SALDO_ARCHIVADO\' as tipo_movimiento, \'HISTORICO; NO ES MOVIMIENTO\' as direccion, '
+                .'kardex_inventario.cantidad_final as cantidad_firmada, NULL as unidad_base_nombre, NULL as unidad_base_codigo, '
+                .'NULL as referencia_tipo, NULL as referencia_id, NULL as responsable, kardex_inventario.observacion, '
+                .'kardex_inventario.documento_recepcion, kardex_inventario.motivo as motivo_archivado, \'ARCHIVO\' as tipo_registro'
+            );
+
+        return $this->sedeContext->scope($archived, 'ubicaciones.sede_id')
+            ->unionAll($movements)
+            ->orderByDesc('fecha_hora')
+            ->orderByDesc('movimiento_id');
     }
 
     public function archivedInventory(array $filters = [])

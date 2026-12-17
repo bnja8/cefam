@@ -1,4 +1,5 @@
 <?php
+// Propósito: Protege una etapa del flujo HTTP y valida permisos, sesión, identidad o contexto antes de continuar.
 
 namespace App\Http\Middleware;
 

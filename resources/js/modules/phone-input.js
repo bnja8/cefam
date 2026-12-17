@@ -1,3 +1,4 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
 const localMobileDigits = (value) => {
     let digits = value.replace(/\D/g, '');
     if (digits.startsWith('569') && digits.length === 11) digits = digits.slice(3);

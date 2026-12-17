@@ -36,7 +36,7 @@ body { margin: 0; background: var(--page-bg); color: var(--text); font-family: v
 .user-role { color: var(--muted); font-size: 10.5px; }
 .user-avatar { width: 37px; height: 37px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: #fff; background: #0f172a; font-size: 12px; font-weight: 700; }
 .topbar form { margin: 0; }
-.content-body { flex: 1; width: 100%; max-width: 1700px; margin: 0 auto; padding: 24px; }
+.content-body { flex: 1; width: 100%; max-width: none; margin: 0 auto; padding: 24px 28px; }
 .page-header { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-bottom: 22px; }
 .page-title h1 { margin: 0; font-size: 21px; letter-spacing: -.35px; }
 .page-title p { margin: 6px 0 0; color: var(--muted); font-size: 12.5px; }

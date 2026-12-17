@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends('layouts.app')
 @section('content')
     <x-page-header :title="in_array($screen, ['create', 'edit'], true) ? ($screen === 'edit' ? 'Editar programa' : 'Crear programa') : ($screen === 'affiliations' ? 'Afiliaciones de pacientes' : 'Programas de Salud')" description="Programas, vigencias y productos autorizados por paciente">
@@ -84,7 +85,8 @@
     <section class="card" id="afiliaciones-recientes">
         <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-users text-primary"></i> Consultar afiliaciones</h2><span class="muted">{{ number_format($enrollments->total(), 0, ',', '.') }} resultados</span></div>
         <div class="card-body">
-            <form action="{{ route('programs.affiliations.index') }}" method="get" class="form-grid" data-live-search>
+            <form action="{{ route('programs.affiliations.pagination.search') }}" method="post" class="form-grid" data-live-search>
+                @csrf
                 <div class="form-group"><label for="buscar-afiliacion">Buscar afiliación</label><input class="form-control" id="buscar-afiliacion" name="buscar_afiliacion" value="{{ $enrollmentFilters['buscar_afiliacion'] ?? '' }}" placeholder="Paciente, RUT, programa o cobertura"></div>
                 <div class="form-group"><label for="filtro-programa-afiliacion">Programa</label><select class="form-control" id="filtro-programa-afiliacion" name="programa_id_afiliacion"><option value="">Todos los programas</option>@foreach ($allPrograms as $program)<option value="{{ $program->programa_id }}" @selected((string) ($enrollmentFilters['programa_id_afiliacion'] ?? '') === (string) $program->programa_id)>{{ $program->nombre }}</option>@endforeach</select></div>
                 <div class="form-group"><label for="estado-afiliacion">Estado</label><select class="form-control" id="estado-afiliacion" name="estado_afiliacion"><option value="">Todos</option>@foreach (['VIGENTE' => 'Vigente', 'PROGRAMADA' => 'Programada', 'FINALIZADA' => 'Finalizada', 'INACTIVA' => 'Inactiva'] as $value => $label)<option value="{{ $value }}" @selected(($enrollmentFilters['estado_afiliacion'] ?? null) === $value)>{{ $label }}</option>@endforeach</select></div>

@@ -1,4 +1,5 @@
 <?php
+// Propósito: Centraliza las capacidades de autorización sobre una entidad.
 
 namespace App\Policies;
 

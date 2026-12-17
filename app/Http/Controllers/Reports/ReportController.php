@@ -1,4 +1,5 @@
 <?php
+// Propósito: Coordina las solicitudes HTTP, aplica autorización y transforma datos para una interfaz o respuesta JSON.
 
 namespace App\Http\Controllers\Reports;
 
@@ -30,6 +31,8 @@ class ReportController extends Controller
     {
         $this->authorizeReportAccess($audit, 'reports.view');
         $screen = $request->route('screen', 'deliveries');
+        $requestedListing = $request->header('X-Pagination-Listing');
+        $isFullPage = ! is_string($requestedListing) || $requestedListing === '';
         if ($screen === 'deliveries' && ! (Auth::user() instanceof Usuario && Auth::user()->isGerencia())) {
             $this->authorizeReportAccess($audit, 'dispensations.view');
         }
@@ -104,16 +107,25 @@ class ReportController extends Controller
             'ubicacion_id' => ['nullable', 'integer', Rule::in($kardexLocations->pluck('ubicacion_id')->all())],
         ]) : [];
         $movements = $screen === 'movements'
-            ? $queries->movements($filters + $movementFilters)->paginate(15)->withQueryString()
+            ? $queries->movements($filters + $movementFilters)
+                ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('page'))
+                ->withQueryString()
             : null;
         $deliveries = $screen === 'deliveries'
-            ? $queries->deliveries($filters + $deliveryFilters)->paginate(15)->withQueryString()
+            ? $queries->deliveries($filters + $deliveryFilters)
+                ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('page'))
+                ->withQueryString()
             : null;
         $controlledMovements = $screen === 'controlled'
-            ? $queries->controlledMovements($filters + $controlledFilters)->paginate(15)->withQueryString()
+            ? $queries->controlledMovements($filters + $controlledFilters)
+                ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('page'))
+                ->withQueryString()
             : null;
         $kardexEntries = $screen === 'kardex'
-            ? $queries->kardex($filters + $kardexFilters)->paginate(15)->withQueryString()
+            && ($isFullPage || $requestedListing === 'reports.kardex.page')
+            ? $queries->kardex($filters + $kardexFilters)
+                ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('page'))
+                ->withQueryString()
             : null;
         if ($kardexEntries) {
             $canViewInventoryContext = Auth::user()?->hasPermission('inventory.view') ?? false;
@@ -133,11 +145,15 @@ class ReportController extends Controller
             });
         }
         $archivedInventory = $screen === 'kardex'
-            ? $queries->archivedInventory($filters + $kardexFilters)->paginate(10, ['*'], 'archived_page')->withQueryString()
+            && ($isFullPage || $requestedListing === 'reports.kardex.archived_page')
+            ? $queries->archivedInventory($filters + $kardexFilters)
+                ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('archived_page'), ['*'], 'archived_page')
+                ->withQueryString()
             : null;
         $reconciliationRows = $screen === 'kardex'
+            && ($isFullPage || $requestedListing === 'reports.kardex.reconciliation_page')
             ? $queries->inventoryReconciliation($kardexFilters)
-                ->paginate(15, ['*'], 'reconciliation_page')
+                ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('reconciliation_page'), ['*'], 'reconciliation_page')
                 ->withQueryString()
             : null;
         $stockByCategory = $screen === 'stock' ? DB::table('categorias_producto')
@@ -171,7 +187,7 @@ class ReportController extends Controller
             ->when(($stockFilters['disponibilidad'] ?? null) === 'con_existencias', fn ($query) => $query->havingRaw('COUNT(DISTINCT CASE WHEN inventario.inventario_id IS NOT NULL THEN productos.producto_id END) > 0'))
             ->when(($stockFilters['disponibilidad'] ?? null) === 'sin_existencias', fn ($query) => $query->havingRaw('COUNT(DISTINCT CASE WHEN inventario.inventario_id IS NOT NULL THEN productos.producto_id END) = 0'))
             ->orderBy('categorias_producto.nombre')
-            ->paginate(15)
+            ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('page'))
             ->withQueryString() : null;
         $titles = [
             'deliveries' => 'Entregas y dispensaciones confirmadas',
@@ -193,6 +209,7 @@ class ReportController extends Controller
             'title' => $titles[$screen] ?? 'Reportes',
             'description' => $descriptions[$screen] ?? 'Consulta reportes de farmacia e inventario.',
             'canExport' => Auth::user()?->hasPermission('reports.export') ?? false,
+            'partialListingId' => $isFullPage ? null : $requestedListing,
             'movements' => $movements,
             'filters' => $filters,
             'stockByCategory' => $stockByCategory,
@@ -374,11 +391,11 @@ class ReportController extends Controller
                 'filename' => 'reporte-kardex-movimientos.xlsx',
                 'sheet' => 'Kardex',
                 'entity' => 'movimientos_inventario',
-                'headers' => ['Fecha y hora', 'Movimiento', 'Establecimiento', 'Ubicación', 'Producto', 'Código de producto', 'Lote', 'Tipo', 'Dirección', 'Cantidad', 'Unidad', 'Referencia', 'Responsable', 'Observación'],
-                'query' => fn () => $queries->kardex($filters),
+                'headers' => ['Fecha y hora', 'Movimiento', 'Establecimiento', 'Ubicación', 'Producto', 'Código de producto', 'Lote', 'Tipo', 'Dirección', 'Cantidad', 'Unidad', 'Referencia', 'Responsable', 'Observación', 'Registro'],
+                'query' => fn () => $queries->kardexExport($filters),
                 'row' => fn ($row) => [
                     $this->formatDateTime($row->fecha_hora),
-                    (int) $row->movimiento_id,
+                    $row->movimiento_id === null ? '' : (int) $row->movimiento_id,
                     $row->sede,
                     $row->ubicacion,
                     $row->producto,
@@ -388,11 +405,14 @@ class ReportController extends Controller
                     $row->direccion,
                     $this->spreadsheetNumber($row->cantidad_firmada),
                     $row->unidad_base_nombre ?? $row->unidad_base_codigo,
-                    $row->referencia_tipo
-                        ? $row->referencia_tipo.($row->referencia_id ? ' #'.$row->referencia_id : '')
-                        : 'Sin referencia registrada',
+                    $row->tipo_registro === 'ARCHIVO'
+                        ? trim(($row->documento_recepcion ?: 'Sin documento de recepción').' - '.$this->humanize($row->motivo_archivado))
+                        : ($row->referencia_tipo
+                            ? $row->referencia_tipo.($row->referencia_id ? ' #'.$row->referencia_id : '')
+                            : 'Sin referencia registrada'),
                     $row->responsable ?? 'No registrado',
                     $row->observacion,
+                    $row->tipo_registro === 'ARCHIVO' ? 'Saldo histórico archivado' : 'Movimiento',
                 ],
             ],
         ];

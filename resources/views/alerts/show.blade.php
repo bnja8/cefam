@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 {{-- Muestra el detalle y las acciones de una alerta operativa. --}}
 @extends('layouts.app')
 @section('content')

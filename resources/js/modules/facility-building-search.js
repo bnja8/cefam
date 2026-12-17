@@ -1,3 +1,4 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
 const normalizeSearchText = (value) => String(value ?? '')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -5,38 +6,57 @@ const normalizeSearchText = (value) => String(value ?? '')
     .trim();
 
 export const initializeFacilityBuildingSearch = () => {
-    document.querySelectorAll('[data-facility-search]').forEach((toolbar) => {
-        const input = toolbar.querySelector('[data-facility-search-input]');
-        const clearButton = toolbar.querySelector('[data-facility-search-clear]');
-        const status = toolbar.querySelector('[data-facility-search-status]');
-        const tableBody = toolbar.closest('.card')?.querySelector('[data-facility-building-rows]');
-        const rows = [...(tableBody?.querySelectorAll('[data-facility-building-row]') ?? [])];
-        const emptyState = tableBody?.querySelector('[data-facility-search-empty]');
+    const searchModes = [
+        {
+            toolbar: '[data-facility-search]',
+            rows: '[data-facility-building-row]',
+            searchText: 'buildingSearch',
+            singular: 'edificio',
+            plural: 'edificios',
+        },
+        {
+            toolbar: '[data-box-search]',
+            rows: '[data-facility-box-row]',
+            searchText: 'boxSearch',
+            singular: 'box',
+            plural: 'boxes',
+        },
+    ];
 
-        if (!input || !status || !tableBody || rows.length === 0) return;
+    searchModes.forEach((mode) => {
+        document.querySelectorAll(mode.toolbar).forEach((toolbar) => {
+            const input = toolbar.querySelector('[data-facility-search-input]');
+            const clearButton = toolbar.querySelector('[data-facility-search-clear]');
+            const status = toolbar.querySelector('[data-facility-search-status]');
+            const panel = toolbar.closest('.facility-directory-card');
+            const rows = [...(panel?.querySelectorAll(mode.rows) ?? [])];
+            const emptyState = panel?.querySelector('[data-facility-search-empty]');
 
-        const updateVisibleBuildings = () => {
-            const query = normalizeSearchText(input.value);
-            let visibleCount = 0;
+            if (!input || !status || !panel || rows.length === 0) return;
 
-            rows.forEach((row) => {
-                const searchableText = normalizeSearchText(row.dataset.buildingSearch);
-                const matches = searchableText.includes(query);
-                row.hidden = !matches;
-                if (matches) visibleCount += 1;
+            const updateVisibleRows = () => {
+                const query = normalizeSearchText(input.value);
+                let visibleCount = 0;
+
+                rows.forEach((row) => {
+                    const searchableText = normalizeSearchText(row.dataset[mode.searchText]);
+                    const matches = searchableText.includes(query);
+                    row.hidden = !matches;
+                    if (matches) visibleCount += 1;
+                });
+
+                if (emptyState) emptyState.hidden = visibleCount > 0;
+                status.textContent = visibleCount === rows.length
+                    ? `${rows.length} ${rows.length === 1 ? mode.singular : mode.plural}`
+                    : `Mostrando ${visibleCount} de ${rows.length} ${mode.plural}`;
+            };
+
+            input.addEventListener('input', updateVisibleRows);
+            clearButton?.addEventListener('click', () => {
+                input.value = '';
+                updateVisibleRows();
+                input.focus();
             });
-
-            if (emptyState) emptyState.hidden = visibleCount > 0;
-            status.textContent = visibleCount === rows.length
-                ? `${rows.length} edificios`
-                : `Mostrando ${visibleCount} de ${rows.length} edificios`;
-        };
-
-        input.addEventListener('input', updateVisibleBuildings);
-        clearButton?.addEventListener('click', () => {
-            input.value = '';
-            updateVisibleBuildings();
-            input.focus();
         });
     });
 };

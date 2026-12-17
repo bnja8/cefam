@@ -9,19 +9,6 @@
 .metric-icon.green { color: #26734d; background: #edf7f1; }
 .metric-icon.teal { color: #2d7779; background: #eef7f7; }
 .metric-icon.red { color: #b4232f; background: #fff0ef; }
-.dashboard-quick-actions { margin: 0 0 20px; }
-.quick-actions-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
-.quick-actions-heading h2 { margin: 0; color: var(--text); font-size: 15px; font-weight: 700; }
-.quick-actions-heading p { margin: 0; color: var(--muted); font-size: 12px; }
-.quick-actions-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 14px; }
-.quick-action-link { min-width: 0; min-height: 84px; display: flex; align-items: center; gap: 12px; padding: 14px; border: 1px solid var(--border); border-radius: 9px; color: inherit; background: #fff; text-decoration: none; transition: border-color .15s ease, box-shadow .15s ease, transform .15s ease; }
-.quick-action-link:hover, .quick-action-link:focus-visible { transform: translateY(-1px); border-color: #a9c2d1; box-shadow: 0 5px 14px rgba(16,45,62,.08); }
-.quick-action-link:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
-.quick-action-icon { width: 40px; height: 40px; flex: 0 0 40px; display: inline-flex; align-items: center; justify-content: center; border-radius: 7px; color: var(--primary); background: #edf4f8; font-size: 16px; }
-.quick-action-copy { min-width: 0; display: grid; gap: 4px; }
-.quick-action-copy strong { color: var(--text); font-size: 12.5px; line-height: 1.4; }
-.quick-action-copy small { color: var(--muted); font-size: 11.5px; line-height: 1.4; }
-.quick-action-arrow { margin-left: auto; color: var(--muted); font-size: 11px; }
 .dashboard-analytics-grid { display: grid; grid-template-columns: minmax(0,1.7fr) minmax(285px,.9fr); align-items: stretch; gap: 18px; margin-bottom: 18px; }
 .dashboard-secondary-charts { display: grid; grid-template-columns: minmax(0,1.7fr) minmax(285px,.9fr); align-items: stretch; gap: 18px; margin-bottom: 18px; }
 .dashboard-secondary-charts { grid-template-columns: repeat(2,minmax(0,1fr)); }

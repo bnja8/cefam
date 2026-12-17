@@ -1,4 +1,5 @@
 <?php
+// Propósito: Orquesta reglas de negocio y operaciones de base de datos que mantienen la consistencia del dominio.
 
 namespace App\Services\Modules;
 
@@ -44,7 +45,9 @@ class ModuleQueryService
                     'ubicaciones.nombre as ubicacion',
                     PersonName::expression('usuarios', 'responsable'),
                 ]),
-            'administracion' => $this->sedeContext->scope(DB::table('usuarios')->leftJoin('usuario_rol', 'usuario_rol.usuario_rut', '=', 'usuarios.rut')
+            'administracion' => $this->sedeContext->scope(DB::table('usuarios')
+                ->join('personas', 'personas.persona_id', '=', 'usuarios.persona_id')
+                ->leftJoin('usuario_rol', 'usuario_rol.usuario_rut', '=', 'usuarios.rut')
                 ->leftJoin('roles', 'roles.rol_id', '=', 'usuario_rol.rol_id')
                 ->leftJoin('personal_salud', 'personal_salud.usuario_rut', '=', 'usuarios.rut'), 'usuarios.sede_id')
                 ->when($managementSedeId !== null, fn ($query) => $query->where('usuarios.sede_id', $managementSedeId))
@@ -55,7 +58,7 @@ class ModuleQueryService
                     $term = '%'.$search.'%';
                     $query->where(function ($query) use ($search, $term) {
                         $query->where(fn ($rutQuery) => Rut::whereMatches($rutQuery, 'usuarios.rut', $search))
-                            ->orWhere('usuarios.telefono', 'like', $term)
+                            ->orWhere('personas.telefono', 'like', $term)
                             ->orWhere('roles.nombre', 'like', $term)
                             ->orWhere(function ($nameQuery) use ($search) {
                                 PersonName::whereMatches($nameQuery, 'usuarios', $search);
@@ -63,11 +66,11 @@ class ModuleQueryService
                     });
                 })
                 ->orderByDesc('usuarios.creado_at')->orderByDesc('usuarios.rut')
-                ->paginate(15, [
+                ->paginate(app(\App\Support\Pagination\PaginationPageSize::class)->resolve('page'), [
                     'usuarios.rut',
                     'usuarios.public_id',
                     PersonName::expression('usuarios', 'nombre_completo'),
-                    'usuarios.telefono',
+                    'personas.telefono as telefono',
                     'usuarios.activo',
                     'roles.nombre as rol',
                     'roles.activo as rol_activo',
@@ -75,8 +78,9 @@ class ModuleQueryService
                     PersonName::expression('personal_salud', 'personal_nombre'),
                 ])
                 ->withQueryString(),
-            'libro-digital' => $this->sedeContext->scope(DB::table('movimientos_controlados'), 'movimientos_controlados.sede_id')->join('productos', 'productos.producto_id', '=', 'movimientos_controlados.producto_id')
+            'libro-digital' => $this->sedeContext->scope(DB::table('movimientos_controlados'), 'movimientos_controlados.sede_id')
                 ->join('lotes', 'lotes.lote_id', '=', 'movimientos_controlados.lote_id')
+                ->join('productos', 'productos.producto_id', '=', 'lotes.producto_id')
                 ->join('usuarios', 'usuarios.rut', '=', 'movimientos_controlados.usuario_responsable_rut')
                 ->orderByDesc('movimientos_controlados.fecha_hora')->orderByDesc('movimientos_controlados.movimiento_controlado_id')->limit(100)
                 ->get(['movimientos_controlados.fecha_hora', 'productos.nombre as producto', 'lotes.numero_lote', 'movimientos_controlados.tipo_movimiento', 'movimientos_controlados.cantidad', PersonName::expression('usuarios', 'responsable'), 'movimientos_controlados.firmado']),

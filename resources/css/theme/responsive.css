@@ -48,7 +48,6 @@
     .content-body { padding: 18px 12px; }
     .dashboard-metrics-grid { grid-template-columns: minmax(0,1fr); }
     .dashboard-analytics-grid, .dashboard-secondary-charts { grid-template-columns: minmax(0,1fr); }
-    .quick-actions-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
     .page-header { align-items: flex-start; }
     .page-header .header-actions { width: 100%; flex-wrap: wrap; }
     .page-header .header-actions > .btn { flex: 1 1 145px; }
@@ -143,11 +142,6 @@
             "remove remove remove";
     }
     .prescription-field-remove { justify-self: end; margin-top: 0; }
-}
-
-@media (max-width: 420px) {
-    .quick-actions-grid { grid-template-columns: minmax(0,1fr); }
-    .quick-actions-heading { align-items: flex-start; flex-direction: column; gap: 4px; }
 }
 
 @media (max-width: 480px) {

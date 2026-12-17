@@ -1,4 +1,5 @@
 <?php
+// Propósito: Implementa un caso de uso concreto y reutilizable sobre el dominio de la aplicación.
 
 namespace App\Actions\Patients;
 
@@ -34,7 +35,6 @@ class ClaimMedicalConsultationAction
                 && (string) $intake->atendido_por_rut === $userId) {
                 $assignedConsultation = DB::table('consultas_medicas')
                     ->where('ingreso_id', $intake->ingreso_id)
-                    ->where('sede_id', $sedeId)
                     ->where('usuario_rut', $userId)
                     ->where('estado', 'ASIGNADA')
                     ->orderByDesc('consulta_id')
@@ -53,7 +53,6 @@ class ClaimMedicalConsultationAction
                 && (string) $intake->atendido_por_rut === $userId) {
                 $activeConsultation = DB::table('consultas_medicas')
                     ->where('ingreso_id', $intake->ingreso_id)
-                    ->where('sede_id', $sedeId)
                     ->where('usuario_rut', $userId)
                     ->where('estado', 'BORRADOR')
                     ->orderByDesc('consulta_id')
@@ -87,7 +86,6 @@ class ClaimMedicalConsultationAction
             $consultationId = DB::table('consultas_medicas')->insertGetId([
                 'public_id' => $consultationPublicId,
                 'ingreso_id' => $intake->ingreso_id,
-                'sede_id' => $sedeId,
                 'profesional_rut' => $professional?->rut,
                 'usuario_rut' => $userId,
                 'estado' => 'ASIGNADA',

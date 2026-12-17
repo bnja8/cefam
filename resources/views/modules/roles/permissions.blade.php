@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends('layouts.app')
 @section('content')
     <x-page-header :title="'Permisos de '.$role->nombre" description="Revisa y modifica las vistas y acciones permitidas para este rol.">

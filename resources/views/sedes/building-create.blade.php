@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends('layouts.app')
 @section('content')
     <x-page-header :title="'Agregar edificio · '.$sede->nombre" description="Ingresa la información del nuevo edificio.">

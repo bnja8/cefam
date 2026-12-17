@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends('layouts.app')
 @section('content')
     <x-page-header :title="$screen === 'create' ? 'Registrar receta' : 'Recetas Médicas'" description="Registro y consulta de prescripciones estándar y retenidas">
@@ -8,7 +9,8 @@
     <section class="card" id="recetas-registradas" data-print-status-scope>
         <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-file-prescription text-primary"></i> Recetas registradas</h2><span class="muted">{{ number_format($prescriptions->total(), 0, ',', '.') }} resultados</span></div>
         <div class="card-body">
-            <form action="{{ route('recipes.index') }}" method="get" class="form-grid" data-live-search>
+            <form action="{{ route('recipes.pagination.search') }}" method="post" class="form-grid" data-live-search>
+                @csrf
                 <div class="form-group form-span"><label for="buscar-receta">Buscar receta</label><input class="form-control" id="buscar-receta" name="buscar" value="{{ $filters['buscar'] ?? '' }}" placeholder="Paciente, profesional, número o estado"></div>
                 <div class="form-group"><label for="estado-receta">Estado</label><select class="form-control" id="estado-receta" name="estado"><option value="">Todos</option>@foreach (['VIGENTE', 'VENCIDA', 'UTILIZADA', 'ANULADA'] as $state)<option value="{{ $state }}" @selected(($filters['estado'] ?? '') === $state)>{{ $state }}</option>@endforeach</select></div>
                 <div class="form-group"><label for="tipo-receta-filtro">Tipo</label><select class="form-control" id="tipo-receta-filtro" name="tipo_receta"><option value="">Todos</option>@foreach (['ESTANDAR' => 'Estándar', 'RETENIDA' => 'Retenida'] as $type => $label)<option value="{{ $type }}" @selected(($filters['tipo_receta'] ?? '') === $type)>{{ $label }}</option>@endforeach</select></div>
@@ -119,17 +121,17 @@
         <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-file-circle-plus text-primary"></i> Registrar receta y detalle</h2></div>
         <div class="card-body">
             @if ($activeSedeName)
-                <div class="notice notice-info" role="status"><i class="fa-solid fa-hospital" aria-hidden="true"></i><span>Sede operativa: <strong>{{ $activeSedeName }}</strong>. El profesional emisor debe estar activo y asignado a esta sede.</span></div>
+                <div class="notice notice-info" role="status"><i class="fa-solid fa-hospital" aria-hidden="true"></i><span>Sede operativa: <strong>{{ $activeSedeName }}</strong>. La receta se asociará automáticamente a tu perfil profesional.</span></div>
             @endif
             @if (! $hasActivePatients)
                 <div class="notice notice-warning" role="status"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><span>No hay pacientes activos en el padrón institucional compartido. Registra o activa un paciente antes de emitir una receta.</span></div>
             @endif
             @if (! $activeSedeName)
-                <div class="notice notice-warning" role="status"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><span>Selecciona una sede operativa para cargar los profesionales asignados y registrar la receta.</span></div>
-            @elseif ($professionals->isEmpty())
-                <div class="notice notice-warning" role="status"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><span>No hay profesionales activos asignados a {{ $activeSedeName }}. Revisa el personal disponible de esa sede.</span></div>
+                <div class="notice notice-warning" role="status"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><span>Selecciona una sede operativa para registrar la receta.</span></div>
+            @elseif (! $currentProfessional)
+                <div class="notice notice-warning" role="status"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><span>No se encontró un perfil profesional activo para tu cuenta en {{ $activeSedeName }}. Verifica que tu personal de salud esté registrado con tu RUT en Personal por sede.</span></div>
             @endif
-            @if ($hasActivePatients && $activeSedeName && $professionals->isNotEmpty())
+            @if ($hasActivePatients && $activeSedeName && $currentProfessional)
                 <form action="{{ $selectedPatientStoreUrl ?: route('recipes.create') }}" method="post" class="stack-form" data-prescription-form data-fallback-action="{{ route('recipes.create') }}" data-treatment-options-url="{{ route('treatments.patient-options') }}">
                     @csrf
                     @isset($consultationContext)
@@ -138,26 +140,12 @@
                     <div class="form-grid">
                         @isset($consultationContext)
                             <div class="form-group"><label>Paciente del episodio</label><input class="form-control" value="{{ $consultationContext->paciente_nombre }} · RUT {{ $consultationContext->paciente_rut }}" disabled><input type="hidden" name="paciente_rut" value="{{ $consultationContext->paciente_rut }}"></div>
-                            @if ($consultationContext->profesional_rut)
-                                <div class="form-group"><label>Profesional emisor</label><input class="form-control" value="{{ $consultationContext->profesional_nombre }}" disabled><input type="hidden" name="profesional_rut" value="{{ $consultationContext->profesional_rut }}"></div>
-                            @else
-                                <div class="form-group">
-                                    <label for="receta-profesional">Profesional emisor *</label>
-                                    <select class="form-control" id="receta-profesional" name="profesional_rut" required>
-                                        <option value="">Selecciona profesional</option>
-                                        @foreach ($professionals as $professional)
-                                            <option value="{{ $professional->rut }}" @selected(old('profesional_rut', $selectedProfessionalRut) === $professional->rut)>{{ $professional->nombre_completo }} · {{ $professional->tipo_profesional }}</option>
-                                        @endforeach
-                                    </select>
-                                </div>
-                            @endif
                         @else
                             <x-patient-search id="receta-paciente" :selected-patient="$selectedPatient" :prescription-store-url="$selectedPatientStoreUrl" selected-rut-only required />
-                            <div class="form-group"><label for="receta-profesional">Profesional emisor *</label><select class="form-control" id="receta-profesional" name="profesional_rut" required><option value="">Selecciona profesional</option>@foreach ($professionals as $professional)<option value="{{ $professional->rut }}" @selected(old('profesional_rut', $selectedProfessionalRut) === $professional->rut)>{{ $professional->nombre_completo }} · {{ $professional->tipo_profesional }}</option>@endforeach</select></div>
                         @endisset
-                        <div class="form-group"><label for="tipo-receta">Tipo *</label><select class="form-control" id="tipo-receta" name="tipo_receta" required><option value="ESTANDAR">Estándar</option><option value="RETENIDA">Retenida</option></select></div>
-                        <div class="form-group"><label>Fecha de emisión</label><p class="form-control-static" role="status">{{ now()->format('d/m/Y') }} · Automática</p></div>
+                        <div class="form-group"><label>Fecha de emisión</label><p class="form-control-static" role="status">{{ now()->format('d/m/Y') }}</p></div>
                         <div class="form-group"><label for="fecha-vencimiento">Fecha de vencimiento *</label><input class="form-control" id="fecha-vencimiento" name="fecha_vencimiento" type="date" min="{{ now()->toDateString() }}" value="{{ old('fecha_vencimiento', now()->toDateString()) }}" required></div>
+                        <div class="form-group"><label for="tipo-receta">Tipo *</label><select class="form-control" id="tipo-receta" name="tipo_receta" required><option value="ESTANDAR">Estándar</option><option value="RETENIDA">Retenida</option></select></div>
                         <div class="form-group form-span"><label for="receta-observacion">Observaciones</label><textarea class="form-control" id="receta-observacion" name="observacion" rows="2"></textarea></div>
                     </div>
                     <section class="prescription-treatment-card" aria-labelledby="prescription-treatment-title">

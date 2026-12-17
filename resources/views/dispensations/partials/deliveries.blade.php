@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
     @if ($screen === 'deliveries')
     <section class="card" id="entregas-recientes" data-print-status-scope>
         <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-clock-rotate-left text-primary"></i> Consultar entregas recientes</h2></span></div>

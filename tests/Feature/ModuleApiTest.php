@@ -1,4 +1,5 @@
 <?php
+// Propósito: Verifica una conducta funcional o estructural y protege una regla frente a regresiones.
 
 namespace Tests\Feature;
 
@@ -91,7 +92,18 @@ class ModuleApiTest extends TestCase
             $patientPublicId,
             'patientPublicId'
         );
-        $professionalRut = DB::table('personal_salud')->value('rut');
+        $siteId = (int) DB::table('sedes')->where('nombre', 'Sede Principal')->value('sede_id');
+        $professionalRut = '12345674';
+        DB::table('personal_salud')->insert([
+            'rut' => $professionalRut,
+            'persona_id' => DB::table('personas')->where('rut', $professionalRut)->value('persona_id'),
+            'public_id' => (string) \Illuminate\Support\Str::uuid(),
+            'tipo_profesional' => 'Médico Cirujano',
+            'creado_at' => now(),
+            'activo' => true,
+            'sede_id' => $siteId,
+            'usuario_rut' => $professionalRut,
+        ]);
         $productId = DB::table('productos')->where('numero_serie', 'MED-001')->value('producto_id');
         $treatmentId = DB::table('tratamientos')->insertGetId([
             'paciente_rut' => $patientRut,

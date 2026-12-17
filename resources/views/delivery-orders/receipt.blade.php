@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends('layouts.app')
 @section('content')
     <style data-delivery-order-page-size>
@@ -25,7 +26,7 @@
 
     <article class="delivery-order-print-sheet" data-delivery-order-receipt data-page-width-mm="210">
         <header class="delivery-order-print-header">
-            <span class="delivery-order-print-icon" aria-hidden="true"><img src="{{ asset('logo.jpg') }}" alt=""></span>
+            <span class="delivery-order-print-icon" aria-hidden="true"><img src="{{ asset('icono.jpg') }}" alt=""></span>
             <div>
                 <h1>{{ $order->es_sos ? 'Dispensación de tratamiento SOS' : 'Receta Médica' }}</h1>
                 <p>CESFAM Central · Atención Primaria de Salud · Operación auditada</p>

@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends('layouts.app')
 @section('content')
     <x-page-header :title="'Nuevo ingreso de '.$patient->nombre.' '.$patient->apellidoPaterno" description="Los datos personales provienen de la ficha existente; este formulario agrega una atención al historial.">
@@ -30,6 +31,31 @@
                 <div class="form-group form-span"><label for="motivo_consulta">Motivo de consulta *</label><textarea class="form-control" id="motivo_consulta" name="motivo_consulta" rows="3" maxlength="3000" required>{{ old('motivo_consulta') }}</textarea>@error('motivo_consulta')<small class="field-error">{{ $message }}</small>@enderror</div>
                 <div class="form-group form-span"><label for="sintomas_principales">Síntomas principales</label><textarea class="form-control" id="sintomas_principales" name="sintomas_principales" rows="3" maxlength="3000">{{ old('sintomas_principales') }}</textarea></div>
                 <div class="form-group"><label for="acompanante">¿Llega con acompañante?</label><select class="form-control" id="acompanante" name="acompanante" required><option value="0" @selected(old('acompanante', '0') === '0')>No</option><option value="1" @selected(old('acompanante') === '1')>Sí</option></select></div>
+                <fieldset class="form-span product-section">
+                    <legend>Atención preferente</legend>
+                    <p class="muted">La preferencia no se acredita automáticamente. Por verificar permite continuar y revisar sin retrasar una atención urgente.</p>
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label for="atencion-preferente-estado">Estado de atención preferente *</label>
+                            <select class="form-control" id="atencion-preferente-estado" name="atencion_preferente_estado" required>
+                                <option value="POR_VERIFICAR" @selected(old('atencion_preferente_estado', 'POR_VERIFICAR') === 'POR_VERIFICAR')>Por verificar</option>
+                                <option value="ACREDITADA" @selected(old('atencion_preferente_estado') === 'ACREDITADA')>Acreditada</option>
+                                <option value="NO_APLICA" @selected(old('atencion_preferente_estado') === 'NO_APLICA')>No aplica</option>
+                            </select>
+                        </div>
+                        <div class="form-group" data-attention-preference-fields @if (old('atencion_preferente_estado') !== 'ACREDITADA') hidden @endif>
+                            <label for="atencion-preferente-tipo">Tipo de preferencia acreditada *</label>
+                            <input class="form-control" id="atencion-preferente-tipo" name="atencion_preferente_tipo" maxlength="80" value="{{ old('atencion_preferente_tipo') }}" @if (old('atencion_preferente_estado') !== 'ACREDITADA') disabled @endif>
+                        </div>
+                        <div class="form-group form-span" data-attention-preference-fields @if (old('atencion_preferente_estado') !== 'ACREDITADA') hidden @endif>
+                            <label for="atencion-preferente-fundamento">Fundamento verificable *</label>
+                            <textarea class="form-control" id="atencion-preferente-fundamento" name="atencion_preferente_fundamento" rows="2" maxlength="3000" @if (old('atencion_preferente_estado') !== 'ACREDITADA') disabled @endif>{{ old('atencion_preferente_fundamento') }}</textarea>
+                        </div>
+                    </div>
+                    @error('atencion_preferente_estado')<small class="field-error">{{ $message }}</small>@enderror
+                    @error('atencion_preferente_tipo')<small class="field-error">{{ $message }}</small>@enderror
+                    @error('atencion_preferente_fundamento')<small class="field-error">{{ $message }}</small>@enderror
+                </fieldset>
             </div>
         </section>
 

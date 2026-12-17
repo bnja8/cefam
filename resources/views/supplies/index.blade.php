@@ -1,3 +1,4 @@
+{{-- Propósito: Renderiza la interfaz y presenta los datos preparados por el controlador o la vista. --}}
 @extends('layouts.app')
 @section('content')
     <x-page-header :title="$screen === 'request-create' ? 'Solicitar reposición' : ($screen === 'receive' ? 'Recepcionar remesa' : ($screen === 'requests' ? 'Solicitudes de reposición' : 'Remesas'))" description="Solicitudes de abastecimiento y recepción trazable por sede, lote y unidad base">
@@ -12,7 +13,8 @@
     <section class="card" id="remesas-recibidas">
         <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-truck text-primary"></i> Consultar remesas</h2><span class="muted">{{ number_format($shipments->total(), 0, ',', '.') }} resultados</span></div>
         <div class="card-body">
-            <form action="{{ route('supplies.index') }}" method="get" class="form-grid" data-live-search>
+            <form action="{{ route('supplies.pagination.search') }}" method="post" class="form-grid" data-live-search>
+                @csrf
                 <div class="form-group"><label for="buscar-remesa">Buscar remesa</label><input class="form-control" id="buscar-remesa" name="buscar_remesa" value="{{ $shipmentFilters['buscar_remesa'] ?? '' }}" placeholder="Código, origen, producto o responsable"></div>
                 <div class="form-group"><label for="estado-remesa">Estado de recepción</label><select class="form-control" id="estado-remesa" name="estado_solicitud"><option value="">Todos</option><option value="sin_solicitud" @selected(($shipmentFilters['estado_solicitud'] ?? null) === 'sin_solicitud')>Sin solicitud asociada</option>@foreach (['EN_REVISION', 'PARCIALMENTE_ACEPTADA', 'ACEPTADA_CON_OBSERVACIONES', 'EN_CUARENTENA', 'RECHAZADA', 'FINALIZADA'] as $state)<option value="{{ $state }}" @selected(($shipmentFilters['estado_solicitud'] ?? null) === $state)>{{ $state }}</option>@endforeach</select></div>
                 <div class="form-group"><label for="desde-remesa">Desde</label><input class="form-control" id="desde-remesa" name="desde_remesa" type="date" value="{{ $shipmentFilters['desde_remesa'] ?? '' }}"></div>
@@ -76,7 +78,8 @@
     <section class="card" id="solicitudes-reposicion">
         <div class="card-header"><h2 class="card-title"><i class="fa-solid fa-clipboard-list text-primary"></i> Consultar solicitudes</h2><span class="muted">{{ number_format($reorderRequests->total(), 0, ',', '.') }} resultados</span></div>
         <div class="card-body">
-            <form action="{{ route('supplies.requests.index') }}" method="get" class="form-grid" data-live-search>
+            <form action="{{ route('supplies.requests.pagination.search') }}" method="post" class="form-grid" data-live-search>
+                @csrf
                 <div class="form-group"><label for="buscar-solicitud">Buscar solicitud</label><input class="form-control" id="buscar-solicitud" name="buscar_solicitud" value="{{ $requestFilters['buscar_solicitud'] ?? '' }}" placeholder="Número, producto o responsable"></div>
                 <div class="form-group"><label for="estado-solicitud-lista">Estado</label><select class="form-control" id="estado-solicitud-lista" name="estado_solicitud_lista"><option value="">Todos</option>@foreach (['BORRADOR', 'SOLICITADA', 'AUTORIZADA', 'RECHAZADA', 'PARCIALMENTE_ATENDIDA', 'ATENDIDA', 'CANCELADA'] as $state)<option value="{{ $state }}" @selected(($requestFilters['estado_solicitud_lista'] ?? null) === $state)>{{ $state }}</option>@endforeach</select></div>
                 <div class="form-group"><label for="tipo-solicitud-lista">Tipo de producto</label><select class="form-control" id="tipo-solicitud-lista" name="tipo"><option value="">Todos los tipos</option><option value="MEDICAMENTO" @selected(($requestFilters['tipo'] ?? '') === 'MEDICAMENTO')>Medicamento</option><option value="INSUMO_CLINICO" @selected(($requestFilters['tipo'] ?? '') === 'INSUMO_CLINICO')>Insumo clínico</option><option value="DISPOSITIVO_MEDICO" @selected(($requestFilters['tipo'] ?? '') === 'DISPOSITIVO_MEDICO')>Dispositivo médico</option></select></div>
@@ -166,51 +169,29 @@
             <form action="{{ route('supplies.requests.store') }}" method="post" class="stack-form">
                 @csrf
                 <div class="form-grid supply-request-meta-grid">
-                    <div class="form-group"><label for="request-unit">Unidad solicitante (servicio o área)</label><input class="form-control" id="request-unit" name="unidad_solicitante" value="{{ old('unidad_solicitante') }}" maxlength="120" placeholder="Ej.: Farmacia, Urgencia o Bodega" aria-describedby="request-unit-help"><small id="request-unit-help">Indica qué servicio necesita el abastecimiento; no es la unidad de medida del producto.</small></div>
+                    <div class="form-group"><label for="request-unit">Unidad solicitante (servicio o área)</label><input class="form-control" id="request-unit" name="unidad_solicitante" value="{{ old('unidad_solicitante') }}" maxlength="120" placeholder="Ej.: Farmacia, Urgencia o Bodega" aria-describedby="request-unit-help"><small id="request-unit-help">Indica el servicio que necesita recibir el abastecimiento.</small></div>
                     <div class="form-group"><label for="request-priority">Prioridad</label><select class="form-control" id="request-priority" name="prioridad"><option value="NORMAL">Normal</option>@foreach (['BAJA' => 'Baja', 'ALTA' => 'Alta', 'URGENTE' => 'Urgente'] as $value => $label)<option value="{{ $value }}" @selected(old('prioridad') === $value)>{{ $label }}</option>@endforeach</select></div>
                     <div class="form-group"><label for="request-required-date">Fecha requerida</label><input class="form-control" id="request-required-date" name="fecha_requerida" type="date" min="{{ today()->toDateString() }}" value="{{ old('fecha_requerida') }}"></div>
                     <div class="form-group"><label for="request-reason">Motivo *</label><textarea class="form-control" id="request-reason" name="motivo" maxlength="2000" required>{{ old('motivo') }}</textarea></div>
                     <div class="form-group supply-request-observations"><label for="request-observations">Observaciones</label><textarea class="form-control" id="request-observations" name="observaciones" maxlength="4000">{{ old('observaciones') }}</textarea></div>
                 </div>
-                <div class="detail-heading"><h3>Productos solicitados</h3><button class="btn btn-outline btn-small" type="button" data-add-row="shipment-request-details"><i class="fa-solid fa-plus"></i> Agregar producto</button></div>
-                <div id="shipment-request-details" class="detail-rows" data-distinct-products-list>
-                    <div class="detail-row request-row supply-detail-row">
-                        <x-product-search
-                            id="shipment-request-product-0"
-                            name="detalles[0][producto_id]"
-                            search-label="Producto *"
-                            search-placeholder="Buscar producto por nombre"
-                            search-help="La cantidad se expresa en la unidad base indicada para el producto."
-                            :search-url="route('supplies.requests.products.search')"
-                            field-class="supply-request-product"
-                        />
-                        <div class="form-group supply-request-quantity"><label>Cantidad solicitada *</label><input class="form-control" name="detalles[0][cantidad_solicitada]" type="number" min="0.01" step="0.01" value="{{ old('detalles.0.cantidad_solicitada') }}" required></div>
-                        <div class="form-group supply-request-target"><label>Cantidad objetivo</label><input class="form-control" name="detalles[0][cantidad_objetivo]" type="number" min="0" step="0.01"></div>
-                        <div class="form-group supply-request-minimum-life"><label>Vida útil mínima requerida (días, si aplica)</label><input class="form-control" name="detalles[0][vida_util_minima_dias]" type="number" min="0" max="3650"></div>
-                        <div class="form-group supply-request-location"><label>Ubicación de destino</label><select class="form-control" name="detalles[0][ubicacion_destino_id]"><option value="">Selecciona ubicación</option>@foreach ($locations as $location)<option value="{{ $location->ubicacion_id }}">{{ $location->nombre }}</option>@endforeach</select></div>
-                        <button class="icon-btn detail-remove" type="button" aria-label="Eliminar producto" disabled><i class="fa-solid fa-trash"></i></button>
-                    </div>
+                <div class="detail-heading">
+                    <h3>Productos solicitados</h3>
+                    <button class="btn btn-outline btn-small" type="button" data-add-row="shipment-request-details"><i class="fa-solid fa-plus" aria-hidden="true"></i> Agregar producto</button>
                 </div>
-                <button class="btn btn-outline" type="submit"><i class="fa-solid fa-paper-plane"></i> Crear solicitud</button>
+                <p class="muted">Incluye cada producto una sola vez. El stock objetivo y la vida útil mínima son referencias para quien apruebe y reciba el pedido.</p>
+                <div id="shipment-request-details" class="detail-rows" data-distinct-products-list data-min-rows="1" data-max-rows="100" data-next-index="{{ $requestDetails->keys()->max() + 1 }}">
+                    @foreach ($requestDetails as $index => $detail)
+                        @include('supplies.partials.request-line', ['index' => $index, 'detail' => $detail])
+                    @endforeach
+                </div>
+                <div class="form-actions">
+                    <a class="btn btn-outline" href="{{ route('supplies.requests.index') }}">Volver a solicitudes</a>
+                    <button class="btn btn-primary" type="submit"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Enviar para autorización</button>
+                </div>
             </form>
             <template id="shipment-request-detail-template">
-                <div class="detail-row request-row supply-detail-row">
-                    <x-product-search
-                        id="shipment-request-product-template"
-                        field-key="producto_id"
-                        search-label="Producto *"
-                        search-placeholder="Buscar producto por nombre"
-                        search-help="La cantidad se expresa en la unidad base indicada para el producto."
-                        :search-url="route('supplies.requests.products.search')"
-                        :show-availability="false"
-                        field-class="supply-request-product"
-                    />
-                    <div class="form-group supply-request-quantity"><label>Cantidad solicitada *</label><input class="form-control" data-name="cantidad_solicitada" type="number" min="0.01" step="0.01" required></div>
-                    <div class="form-group supply-request-target"><label>Cantidad objetivo</label><input class="form-control" data-name="cantidad_objetivo" type="number" min="0" step="0.01"></div>
-                    <div class="form-group supply-request-minimum-life"><label>Vida útil mínima requerida (días, si aplica)</label><input class="form-control" data-name="vida_util_minima_dias" type="number" min="0" max="3650"></div>
-                    <div class="form-group supply-request-location"><label>Ubicación de destino</label><select class="form-control" data-name="ubicacion_destino_id"><option value="">Selecciona ubicación</option>@foreach ($locations as $location)<option value="{{ $location->ubicacion_id }}">{{ $location->nombre }}</option>@endforeach</select></div>
-                    <button class="icon-btn detail-remove" type="button" aria-label="Eliminar producto"><i class="fa-solid fa-trash"></i></button>
-                </div>
+                @include('supplies.partials.request-line', ['index' => null, 'detail' => []])
             </template>
         </div>
     </section>

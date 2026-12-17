@@ -1,4 +1,5 @@
 <?php
+// Propósito: Migra incrementalmente la estructura o los datos y conserva una reversión segura cuando el contexto lo permite.
 
 use App\Services\Inventory\Catalog\InstitutionalCatalogPreflight;
 use Illuminate\Database\Migrations\Migration;

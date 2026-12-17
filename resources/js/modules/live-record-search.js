@@ -1,4 +1,16 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
+import { beginListingRequest, finishListingRequest } from './listing-requests';
+
 const SEARCH_DELAY = 450;
+
+const navigateTo = (url) => {
+    const navigationEvent = new CustomEvent('app:navigate', {
+        cancelable: true,
+        detail: { url: url.toString() },
+    });
+    document.dispatchEvent(navigationEvent);
+    if (!navigationEvent.defaultPrevented) window.location.assign(url.toString());
+};
 
 const replaceMatchingNodes = (currentSection, nextSection, selector) => {
     const currentNodes = [...currentSection.querySelectorAll(selector)];
@@ -36,6 +48,7 @@ const updateSectionResults = (form, input, html) => {
     replaceMatchingNodes(currentSection, nextSection, '.searchable-cards');
     replaceMatchingNodes(currentSection, nextSection, '.table-responsive');
     replaceMatchingNodes(currentSection, nextSection, '.record-pagination');
+    replaceMatchingNodes(currentSection, nextSection, '[data-live-search-count]');
 
     const currentHeader = currentSection.querySelector('.card-header');
     const nextHeader = nextSection.querySelector('.card-header');
@@ -54,15 +67,79 @@ export const initializeLiveRecordSearch = () => {
     const controllers = new WeakMap();
     const searchInputSelector = 'input[name*="buscar"]';
 
+    document.addEventListener('submit', async (event) => {
+        const form = event.target;
+        if (!(form instanceof HTMLFormElement) || form.method.toLowerCase() !== 'post'
+            || !form.hasAttribute('data-live-search') || form.hasAttribute('data-no-partial-navigation')) return;
+
+        const section = form.closest('section');
+        const navigation = section?.querySelector('[data-pagination-listing]');
+        if (!navigation) return;
+
+        event.preventDefault();
+        const listingId = navigation.dataset.paginationListing;
+        const container = navigation.closest('[data-record-list]') || navigation.closest('section') || navigation.closest('.card');
+        if (!container) return;
+        const controller = beginListingRequest(listingId);
+        controllers.set(form, controller);
+        const formData = new FormData(form);
+        container.setAttribute('aria-busy', 'true');
+
+        try {
+            const response = await fetch(form.action, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    Accept: 'text/html',
+                    'X-Pagination-Listing': navigation.dataset.paginationListing,
+                },
+                body: formData,
+                signal: controller.signal,
+            });
+            if ((response.redirected && ['/login', '/contrasena-temporal'].includes(new URL(response.url).pathname))
+                || response.status === 401 || response.status === 403) {
+                window.location.assign(response.url || form.action);
+                return;
+            }
+            if (!response.ok || !(response.headers.get('content-type') || '').includes('text/html')) {
+                throw new Error(`Búsqueda no disponible (${response.status})`);
+            }
+            const fragment = document.createRange().createContextualFragment(await response.text());
+            const replacement = fragment.querySelector(`[data-record-list="${CSS.escape(listingId)}"]`);
+            if (!replacement || controller.signal.aborted) throw new Error('No se pudo actualizar el listado.');
+            container.replaceWith(replacement);
+            window.history.pushState({ ...(window.history.state || {}), paginationListing: listingId }, '', response.url);
+            replacement.dispatchEvent(new CustomEvent('app:listing-updated', { bubbles: true }));
+        } catch (error) {
+            if (error.name === 'AbortError') return;
+            console.error('No se pudo actualizar la búsqueda.', error);
+            const status = navigation.querySelector('[data-pagination-status]');
+            if (status) {
+                status.textContent = 'No se pudo actualizar la búsqueda. Intenta nuevamente.';
+                status.setAttribute('role', 'alert');
+            }
+        } finally {
+            finishListingRequest(listingId, controller);
+            controllers.delete(form);
+            container.removeAttribute('aria-busy');
+        }
+    });
+
     document.addEventListener('input', (event) => {
         const input = event.target;
         if (!(input instanceof HTMLInputElement) || !input.matches(searchInputSelector)) return;
 
         const form = input.form;
-        if (!form?.hasAttribute('data-live-search') || form.method.toLowerCase() !== 'get') return;
+        if (!form?.hasAttribute('data-live-search')) return;
 
         const previousTimer = timers.get(form);
         if (previousTimer !== undefined) window.clearTimeout(previousTimer);
+
+        if (form.method.toLowerCase() === 'post') {
+            timers.set(form, window.setTimeout(() => form.requestSubmit(), SEARCH_DELAY));
+            return;
+        }
+        if (form.method.toLowerCase() !== 'get') return;
 
         timers.set(form, window.setTimeout(async () => {
             const previousController = controllers.get(form);
@@ -83,27 +160,27 @@ export const initializeLiveRecordSearch = () => {
                 const html = await response.text();
                 if (!input.isConnected || input.value.trim() !== url.searchParams.get(input.name)?.trim()) return;
                 if (!updateSectionResults(form, input, html)) {
-                    window.location.assign(url.toString());
+                    navigateTo(url);
                     return;
                 }
                 window.history.replaceState({}, '', `${url.pathname}${url.search}${window.location.hash}`);
             } catch (error) {
                 if (error.name === 'AbortError') return;
                 console.error('No se pudo actualizar la búsqueda.', error);
-                window.location.assign(url.toString());
+                navigateTo(url);
             }
         }, SEARCH_DELAY));
     });
 
     document.addEventListener('click', (event) => {
         const link = event.target.closest('.record-pagination a');
-        if (!link) return;
+        if (!link || link.hasAttribute('data-pagination-link')) return;
 
         event.preventDefault();
         const section = link.closest('section');
         const form = section?.querySelector('form[data-live-search][method="get"]');
         if (!form) {
-            window.location.assign(link.href);
+            navigateTo(link.href);
             return;
         }
 
@@ -116,13 +193,13 @@ export const initializeLiveRecordSearch = () => {
         }).then((html) => {
             const input = form.querySelector(searchInputSelector);
             if (!input || !updateSectionResults(form, input, html)) {
-                window.location.assign(url.toString());
+                navigateTo(url);
                 return;
             }
             window.history.replaceState({}, '', `${url.pathname}${url.search}${window.location.hash}`);
         }).catch((error) => {
             console.error('No se pudo cargar la página solicitada.', error);
-            window.location.assign(url.toString());
+            navigateTo(url);
         });
     });
 };

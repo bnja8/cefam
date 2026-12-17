@@ -1,5 +1,23 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
 import { formatQuantity } from './format';
+
+let activeInventoryPopstate = null;
+let activeInventoryCleanup = null;
+let inventoryPopstateInitialized = false;
+
 export const initializeInventoryCatalog = () => {
+    activeInventoryCleanup?.();
+    activeInventoryCleanup = null;
+
+    if (!inventoryPopstateInitialized) {
+        window.addEventListener('popstate', (event) => {
+            if (event.state?.inventoryCatalog && !event.state?.paginationListing) activeInventoryPopstate?.();
+        });
+        document.addEventListener('app:before-navigation', () => activeInventoryCleanup?.());
+        inventoryPopstateInitialized = true;
+    }
+
+    activeInventoryPopstate = null;
     const inventoryTable = document.querySelector('[data-inventory-api]');
     const inventoryRows = document.querySelector('#inventory-product-rows');
     const inventoryStatus = document.querySelector('[data-inventory-status]');
@@ -7,39 +25,18 @@ export const initializeInventoryCatalog = () => {
     const categoryFilter = document.querySelector('#inventory-category-filter');
     const psychotropicFilter = document.querySelector('#inventory-psychotropic-filter');
     const inventoryCount = document.querySelector('[data-inventory-count]');
-    const pagination = document.querySelector('[data-inventory-pagination]');
-    const pageLabel = document.querySelector('[data-inventory-page-label]');
-    const previousButton = document.querySelector('[data-inventory-previous]');
-    const nextButton = document.querySelector('[data-inventory-next]');
+    let pagination = document.querySelector('#existencias-inventario [data-pagination-listing]');
     if (!inventoryTable || !inventoryRows || !inventoryStatus || !pagination) return;
 
     let timer;
     let controller;
-    const pageUrl = (page) => {
-        const url = new URL(inventoryTable.dataset.inventoryPageUrl, window.location.origin);
-        const term = inventorySearch?.value.trim() ?? '';
-        const categoryId = categoryFilter?.value ?? '';
-        const psychotropic = psychotropicFilter?.value ?? '';
-        if (term) url.searchParams.set('buscar', term);
-        if (categoryId) url.searchParams.set('categoria_id', categoryId);
-        if (psychotropic) url.searchParams.set('psicotropico', psychotropic);
-        url.searchParams.set('page', String(page));
-
-        return url;
+    let paginationClickHandler = null;
+    activeInventoryCleanup = () => {
+        window.clearTimeout(timer);
+        controller?.abort();
+        if (paginationClickHandler) document.removeEventListener('click', paginationClickHandler);
     };
-    const syncPageLinks = (currentPage, lastPage) => {
-        [
-            [previousButton, currentPage > 1, Math.max(1, currentPage - 1)],
-            [nextButton, currentPage < lastPage, Math.min(lastPage, currentPage + 1)],
-        ].forEach(([link, enabled, targetPage]) => {
-            if (!link) return;
-            link.href = pageUrl(targetPage).toString();
-            link.setAttribute('aria-disabled', enabled ? 'false' : 'true');
-            link.classList.toggle('pagination-disabled', !enabled);
-            if (enabled) link.removeAttribute('tabindex');
-            else link.setAttribute('tabindex', '-1');
-        });
-    };
+    const listingId = pagination.dataset.paginationListing;
     const renderProduct = (product) => {
         const row = document.createElement('tr');
         const nameCell = document.createElement('td');
@@ -131,7 +128,6 @@ export const initializeInventoryCatalog = () => {
     const loadInventoryPage = async (page = 1, addHistoryEntry = false) => {
         controller?.abort();
         controller = new AbortController();
-        syncPageLinks(page, Math.max(page, Number(pagination.dataset.lastPage) || page));
         inventoryStatus.textContent = 'Cargando inventario…';
         inventoryStatus.classList.remove('text-danger');
         try {
@@ -149,7 +145,9 @@ export const initializeInventoryCatalog = () => {
             });
             const result = await response.json();
             if (!response.ok) throw new Error(result.message || 'No se pudo cargar el inventario agrupado.');
-            if (!Array.isArray(result.data)) throw new Error('La respuesta del inventario no tiene el formato esperado.');
+            if (!Array.isArray(result.data) || !result.links?.current || !result.pagination_html) {
+                throw new Error('La respuesta del inventario no tiene el formato esperado.');
+            }
             if (controller.signal.aborted) return;
 
             if (result.data.length === 0) {
@@ -164,19 +162,30 @@ export const initializeInventoryCatalog = () => {
                 inventoryRows.replaceChildren(...result.data.map(renderProduct));
             }
 
-            pagination.dataset.currentPage = String(result.current_page);
-            pagination.dataset.lastPage = String(result.last_page);
-            syncPageLinks(Number(result.current_page), Number(result.last_page));
-            if (pageLabel) pageLabel.textContent = `Página ${result.current_page} de ${result.last_page}`;
+            const paginationFragment = document.createRange().createContextualFragment(result.pagination_html);
+            const replacementPagination = [...paginationFragment.querySelectorAll('[data-pagination-listing]')]
+                .find((element) => element.dataset.paginationListing === listingId);
+            if (!replacementPagination) throw new Error('No se pudo actualizar el control de paginación.');
+            pagination.replaceWith(replacementPagination);
+            pagination = replacementPagination;
             if (inventoryCount) {
                 inventoryCount.textContent = result.total > 0
                     ? `Mostrando ${result.from}–${result.to} de ${result.total} productos`
                     : '0 productos';
             }
-            const currentUrl = pageUrl(Number(result.current_page));
+            const currentUrl = new URL(result.links.current, window.location.origin);
             const historyUrl = `${currentUrl.pathname}${currentUrl.search}${window.location.hash}`;
-            if (addHistoryEntry) window.history.pushState({}, '', historyUrl);
-            else window.history.replaceState({}, '', historyUrl);
+            const state = {
+                ...(window.history.state || {}),
+                inventoryCatalog: true,
+                inventoryCatalogPage: Number(result.current_page),
+            };
+            delete state.paginationListing;
+            if (addHistoryEntry) {
+                window.history.pushState(state, '', historyUrl);
+            } else {
+                window.history.replaceState(state, '', historyUrl);
+            }
             inventoryStatus.textContent = '';
         } catch (error) {
             if (error.name === 'AbortError') return;
@@ -186,6 +195,20 @@ export const initializeInventoryCatalog = () => {
         }
     };
 
+    paginationClickHandler = (event) => {
+        const target = event.target;
+        if (!(target instanceof Element)) return;
+        const link = target.closest('#existencias-inventario .record-pagination a[data-pagination-link]');
+        if (!link || link.closest('[data-pagination-listing]')?.dataset.paginationListing !== listingId
+            || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey
+            || event.shiftKey || event.altKey || link.target && link.target !== '_self') return;
+
+        const page = Number(link.dataset.paginationPage);
+        if (!Number.isInteger(page) || page < 1) return;
+        event.preventDefault();
+        loadInventoryPage(page, true);
+    };
+    document.addEventListener('click', paginationClickHandler);
     const scheduleSearch = () => {
         window.clearTimeout(timer);
         timer = window.setTimeout(() /* Ejecuta la acción al finalizar la espera. */ => loadInventoryPage(1), 250);
@@ -193,29 +216,16 @@ export const initializeInventoryCatalog = () => {
     inventorySearch?.addEventListener('input', scheduleSearch);
     categoryFilter?.addEventListener('change', scheduleSearch);
     psychotropicFilter?.addEventListener('change', scheduleSearch);
-    previousButton?.addEventListener('click', (event) => {
-        if (previousButton.getAttribute('aria-disabled') === 'true') {
-            event.preventDefault();
-            return;
-        }
-        event.preventDefault();
-        const page = Number(new URL(previousButton.href).searchParams.get('page') || 1);
-        loadInventoryPage(page, true);
-    });
-    nextButton?.addEventListener('click', (event) => {
-        if (nextButton.getAttribute('aria-disabled') === 'true') {
-            event.preventDefault();
-            return;
-        }
-        event.preventDefault();
-        const page = Number(new URL(nextButton.href).searchParams.get('page') || 1);
-        loadInventoryPage(page, true);
-    });
-    window.addEventListener('popstate', () => {
+    window.history.replaceState({
+        ...(window.history.state || {}),
+        inventoryCatalog: true,
+        inventoryCatalogPage: Number(pagination.dataset.currentPage || 1),
+    }, '', window.location.href);
+    activeInventoryPopstate = () => {
         const currentUrl = new URL(window.location.href);
         if (inventorySearch) inventorySearch.value = currentUrl.searchParams.get('buscar') ?? '';
         if (categoryFilter) categoryFilter.value = currentUrl.searchParams.get('categoria_id') ?? '';
         if (psychotropicFilter) psychotropicFilter.value = currentUrl.searchParams.get('psicotropico') ?? '';
-        loadInventoryPage(Number(currentUrl.searchParams.get('page') || 1));
-    });
+        loadInventoryPage(Number(window.history.state?.inventoryCatalogPage || 1));
+    };
 };

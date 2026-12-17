@@ -1,3 +1,4 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
 export const initializeDigitLimitedInputs = () => {
     document.querySelectorAll('[data-digit-limit]').forEach((input) => {
         const digitLimit = Number.parseInt(input.dataset.digitLimit ?? '', 10);

@@ -1,3 +1,4 @@
+// Propósito: Controla la interacción del navegador y sincroniza el módulo con los formularios o APIs existentes.
 export const initializeUnidosisForm = () => {
     const form = document.querySelector('[data-unidosis-form]');
     if (!form) return;

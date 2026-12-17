@@ -1,4 +1,5 @@
 <?php
+// Propósito: Coordina las solicitudes HTTP, aplica autorización y transforma datos para una interfaz o respuesta JSON.
 
 namespace App\Http\Controllers\Account;
 
@@ -33,12 +34,14 @@ class ProfileController extends Controller
 
         DB::transaction(function () use ($user, $data, $audit): void {
             $user->password_hash = Hash::make($data['password']);
+            $user->auth_session_version = (int) $user->auth_session_version + 1;
             $user->save();
 
             $audit->record('CAMBIO_CONTRASENA', 'usuarios', null, 'EXITOSO');
         });
 
         $request->session()->regenerate();
+        $request->session()->put('auth_session_version', (int) $user->auth_session_version);
 
         return redirect()->route('profile.show')->with('status', 'Tu contraseña se actualizó correctamente.');
     }
