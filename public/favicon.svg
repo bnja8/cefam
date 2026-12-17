@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<!-- Favicon del portal: colores de junaeb.cl (azul #0F69B5, rojo #EB3B46) y estrella blanca -->
+<clipPath id="c"><rect width="64" height="64" rx="12"/></clipPath>
+<g clip-path="url(#c)"><rect width="32" height="64" fill="#0F69B5"/><rect x="32" width="32" height="64" fill="#EB3B46"/></g>
+<polygon fill="#FFFFFF" points="32.00,10.50 37.64,26.73 54.83,27.08 41.13,37.47 46.11,53.92 32.00,44.10 17.89,53.92 22.87,37.47 9.17,27.08 26.36,26.73"/>
+</svg>

@@ -96,8 +96,9 @@ body {
 }
 
 .sidebar-logo-icon {
-    border: 1px solid #d6e1e7;
-    border-radius: 13px;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    box-shadow: 0 4px 12px rgba(15,50,70,.16);
 }
 
 .sidebar-nav-container {

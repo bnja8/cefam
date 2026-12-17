@@ -5,7 +5,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Iniciar sesión | Farmacia Asistencial</title>
-    <link rel="icon" type="image/jpeg" href="{{ asset('icono.jpg') }}?v={{ filemtime(public_path('icono.jpg')) }}">
+    <link rel="icon" type="image/svg+xml" href="{{ asset('favicon.svg') }}?v={{ filemtime(public_path('favicon.svg')) }}">
     @include('partials.resource-preloads')
     @unless (app()->environment('testing'))
         @vite(['resources/css/app.css', 'resources/js/app.js'])
@@ -20,22 +20,13 @@
     @endphp
     @include('partials.flash')
     <main class="login-shell" aria-labelledby="login-title">
-        <section class="login-institutional" aria-label="Información institucional">
+        <section class="login-institutional" aria-label="Imagen institucional">
             <div class="login-institutional-header">
                 <span class="login-institutional-mark"><img src="{{ asset('icono.jpg') }}" alt="CESFAM"></span>
                 <div>
                     <strong>Farmacia Asistencial</strong>
                     <small>CESFAM · Servicio de salud</small>
                 </div>
-            </div>
-            <div class="login-institutional-copy">
-                <span class="login-eyebrow">Plataforma institucional</span>
-                <h2>Gestión segura de atención y farmacia</h2>
-                <p>Accede a los módulos clínicos y administrativos con tu cuenta autorizada.</p>
-                <ul>
-                    <li><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Acceso protegido</li>
-                    <li><i class="fa-solid fa-user-check" aria-hidden="true"></i> Personal autorizado</li>
-                </ul>
             </div>
         </section>
         <section class="login-card">

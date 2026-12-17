@@ -34,7 +34,7 @@
         @unless (app()->environment('testing'))
             @vite(['resources/css/app.css', 'resources/js/app.js'])
         @endunless
-        <link rel="icon" type="image/jpeg" href="{{ asset('icono.jpg') }}?v={{ filemtime(public_path('icono.jpg')) }}">
+        <link rel="icon" type="image/svg+xml" href="{{ asset('favicon.svg') }}?v={{ filemtime(public_path('favicon.svg')) }}">
     </head>
 
     <body class="{{ trim($bodyClasses) }}">
